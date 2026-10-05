@@ -1,4 +1,7 @@
-import type { Role } from '../../config/constants.js';
+// Tu `src/types/` phai len mot cap moi den `src/config/` — `../../` se tro
+// toi `config/` o goc repo (khong ton tai), kien `Request.user.role` bi phai
+// "error typed" va moi truy cap no deu bao unsafe.
+import type { Role } from '../config/constants.js';
 
 export interface AuthenticatedUser {
   id: string;

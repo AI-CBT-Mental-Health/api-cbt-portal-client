@@ -14,7 +14,7 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { Quiz, QuizAssignment, QuizAttempt, QuizQuestion, User } from '../../../database/entities/index.js';
-import { gradeQuiz, type QuizQuestionLike } from '../domain/grader.js';
+import { gradeQuiz } from '../domain/grader.js';
 import { QUIZ_QUESTION_TYPES } from '../../../config/constants.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');

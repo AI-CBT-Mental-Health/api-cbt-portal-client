@@ -17,7 +17,7 @@ import { logger } from '../../../core/logger/logger.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { CrisisResource, SafetyPlanEntity, User } from '../../../database/entities/index.js';
-import { CRISIS_RESPONSE_NOTE } from '../../../config/constants.js';
+import { CRISIS_RESPONSE_NOTE, type Role } from '../../../config/constants.js';
 import { detectCrisis } from '../domain/crisisDetector.js';
 import {
   calculateSafetyPlanCompletion,
@@ -280,7 +280,7 @@ export function createCrisisRouter(dataSource: DataSource): Router {
  * Nhan vien y te duoc chi dinh clientId.
  */
 function resolveClientId(
-  role: string | undefined,
+  role: Role | undefined,
   requested: string,
   selfId: string | undefined,
 ): string {

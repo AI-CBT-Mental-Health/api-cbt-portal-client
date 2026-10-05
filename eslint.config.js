@@ -7,7 +7,8 @@ export default tseslint.config(
   {
     // File CommonJS/ESM `.cjs`/`.mjs` la cong cu Node chay doc lap, khong thuoc
     // app nen khong nam trong tsconfig. `scripts/**/*.ts` thi CO trong tsconfig
-    // va duoc lint binh thuong.
+    // va duoc lint binh thuong. `eslint.config.js` tu tham chieu nen type-aware
+    // parser khong the resolve no.
     ignores: [
       'dist/**',
       'node_modules/**',
@@ -15,6 +16,7 @@ export default tseslint.config(
       'docker/**',
       'scripts/**/*.cjs',
       'scripts/**/*.mjs',
+      'eslint.config.js',
     ],
   },
   eslint.configs.recommended,

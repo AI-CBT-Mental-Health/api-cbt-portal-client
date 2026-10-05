@@ -1,6 +1,9 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { ROLES, type Role } from '../../../config/constants.js';
+
+/** Set tra loi O(1) va tranh warning cua ESLint ve `readonly` array `includes`. */
+const ROLE_SET: ReadonlySet<Role> = new Set(ROLES);
 import { verifyAccessToken } from '../domain/token.js';
 
 /** Lay access token tu Authorization header. */
@@ -66,7 +69,7 @@ export function roleGuard(...allowed: Role[]): RequestHandler {
       next(new AppError(ERROR_CODES.UNAUTHENTICATED));
       return;
     }
-    if (!ROLES.includes(req.user.role) || !allowed.includes(req.user.role)) {
+    if (!ROLE_SET.has(req.user.role) || !allowed.includes(req.user.role)) {
       next(
         new AppError(
           ERROR_CODES.FORBIDDEN,

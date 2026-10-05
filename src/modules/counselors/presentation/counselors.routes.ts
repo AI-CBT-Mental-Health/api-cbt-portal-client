@@ -47,10 +47,20 @@ const updateProfileSchema = z
     location: z.string().max(200).optional(),
     responseTime: z.string().max(120).optional(),
     nextAvailableAt: z.coerce.date().nullable().optional(),
-    specialty: z.string().max(500).optional(),
+    specialty: z.array(z.string().max(120)).max(50).optional(),
     languages: z.array(z.string().max(64)).max(20).optional(),
     certifications: z.array(z.string().max(200)).max(20).optional(),
-    education: z.string().max(2000).optional(),
+    // `simple-json`: mang object, khop `CounselorProfile.education`.
+    education: z
+      .array(
+        z.object({
+          year: z.number().int().min(1900).max(2200),
+          degree: z.string().max(200),
+          institution: z.string().max(200),
+        }),
+      )
+      .max(20)
+      .optional(),
     populationSuitability: z.array(z.string().max(64)).max(20).optional(),
     treatmentModalities: z.array(z.string().max(64)).max(20).optional(),
     sessionFormats: z.array(z.string().max(64)).max(20).optional(),
@@ -160,6 +170,7 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
   router.patch(
     '/:id',
     roleGuard('therapist', 'admin', 'supervisor'),
+    validate({ body: updateProfileSchema }),
     asyncHandler(async (req, res) => {
       const user = req.user;
       const targetId = req.params.id as string;
@@ -169,29 +180,10 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
         throw AppError.forbidden('Chi sua duoc ho so cua chinh minh');
       }
 
-      const allowed = [
-        'title',
-        'bio',
-        'approach',
-        'pricePerSession',
-        'location',
-        'responseTime',
-        'nextAvailableAt',
-        'specialty',
-        'languages',
-        'certifications',
-        'education',
-        'populationSuitability',
-        'treatmentModalities',
-        'sessionFormats',
-        'crisisCompetent',
-        'maxSeverity',
-      ] as const;
-
-      const patch: Record<string, unknown> = {};
-      for (const key of allowed) {
-        if (req.body[key] !== undefined) patch[key] = req.body[key];
-      }
+      // Schema `.strict()` da loai truong la thay va con duoc gui, nen body
+      // con la chinh la tap truong hop le. `req.body` khai bao la `any` trong
+      // Express 5 nen phai ep qua kieu da validate, khong lan `any` vao DB.
+      const patch = req.body as z.infer<typeof updateProfileSchema>;
       if (Object.keys(patch).length === 0) {
         throw AppError.validation({}, 'Khong co truong nao de cap nhat');
       }
