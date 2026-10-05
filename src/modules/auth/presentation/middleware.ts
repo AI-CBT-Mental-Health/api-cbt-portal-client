@@ -5,9 +5,19 @@ import { ROLES, type Role } from '../../../config/constants.js';
 /** Set tra loi O(1) va tranh warning cua ESLint ve `readonly` array `includes`. */
 const ROLE_SET: ReadonlySet<Role> = new Set(ROLES);
 import { verifyAccessToken } from '../domain/token.js';
+import { readAccessCookie } from './cookieAuth.js';
 
-/** Lay access token tu Authorization header. */
+/**
+ * Lay access token.
+ *
+ * Thu tu uu tien: cookie httpOnly (luon duoc gui) roi den `Authorization: Bearer`.
+ * Giu fallback header de Swagger UI va test bang curl van su dung duoc — browser
+ * trong docs khong co cookie cua domain nen chi cach nay con hoat dong.
+ */
 function extractToken(req: Request): string | null {
+  const fromCookie = readAccessCookie(req);
+  if (fromCookie) return fromCookie;
+
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     return header.slice(7).trim();

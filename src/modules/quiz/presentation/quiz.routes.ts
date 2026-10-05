@@ -28,14 +28,26 @@ const listQuizSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
-const assignSchema = z.object({
-  quizId: z.string().min(1).max(64),
-  clientId: z.string().min(1).max(64),
-  clientName: z.string().max(255).nullable().optional(),
-  courseId: z.string().max(64).nullable().optional(),
-  sessionId: z.number().int().nullable().optional(),
-  dueDate: z.coerce.date().nullable().optional(),
-});
+/**
+ * Gán bài cho một hoặc nhiều bệnh nhân.
+ *
+ * `clientId` giữ lại để tương thích ngược với client cũ; `clientIds` dùng khi
+ * gán cả nhóm. Ưu tiên `clientIds` khi có, nếu không mới dùng `clientId`.
+ */
+const assignSchema = z
+  .object({
+    quizId: z.string().min(1).max(64),
+    clientId: z.string().min(1).max(64).optional(),
+    clientIds: z.array(z.string().min(1).max(64)).min(1).max(200).optional(),
+    clientName: z.string().max(255).nullable().optional(),
+    courseId: z.string().max(64).nullable().optional(),
+    sessionId: z.number().int().nullable().optional(),
+    dueDate: z.coerce.date().nullable().optional(),
+  })
+  .refine((b) => b.clientId || b.clientIds, {
+    message: 'Can it nhat clientId hoac clientIds',
+    path: ['clientId'],
+  });
 
 const submitSchema = z.object({
   assignmentId: z.string().min(1).max(64),
@@ -188,7 +200,7 @@ export function createQuizRouter(dataSource: DataSource): Router {
     }),
   );
 
-  /** POST /api/v1/quizzes/assign — counselor gan bai cho client. */
+  /** POST /api/v1/quizzes/assign — counselor gan bai cho 1 hoac nhieu client. */
   router.post(
     '/assign',
     requireAuth,
@@ -200,42 +212,74 @@ export function createQuizRouter(dataSource: DataSource): Router {
       if (!(await quizRepo.exists({ where: { id: body.quizId } }))) {
         throw AppError.notFound('quiz');
       }
-      if (!(await userRepo.exists({ where: { id: body.clientId } }))) {
-        throw AppError.notFound('client');
+
+      // `clientIds` (gán cả nhóm) được ưu tiên; fallback `clientId` cho client cũ.
+      const clientIds = body.clientIds ?? (body.clientId ? [body.clientId] : []);
+      // Loại trùng để một bệnh nhân không nhận 2 bài giống nhất trong cùng lần gán.
+      const uniqueClientIds = [...new Set(clientIds)];
+
+      // Kiểm tra tồn tại trước khi mở transaction: báo 404 rõ ràng cho client
+      // sai thay vì để FK constraint nổ lên thành lỗi 500.
+      const foundClients = await userRepo
+        .createQueryBuilder('u')
+        .where('u.id IN (:...ids)', { ids: uniqueClientIds })
+        .getMany();
+      const foundIds = new Set(foundClients.map((u) => u.id));
+      const missing = uniqueClientIds.filter((id) => !foundIds.has(id));
+      if (missing.length > 0) {
+        throw AppError.notFound(`client: ${missing.join(', ')}`);
       }
 
       const questions = await questionRepo.find({ where: { quizId: body.quizId } });
       const maxScore = questions.reduce((sum, q) => sum + q.points, 0);
 
-      const id = `qa-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const assignment = await assignmentRepo.save(
-        assignmentRepo.create({
-          id,
-          therapistId: req.user?.id ?? null,
-          clientId: body.clientId,
-          clientName: body.clientName ?? null,
-          courseId: body.courseId ?? null,
-          sessionId: body.sessionId ?? null,
-          quizId: body.quizId,
-          dueDate: body.dueDate ?? null,
-          status: 'assigned',
-          score: null,
-          maxScore,
-          completedAt: null,
-        }),
-      );
+      // Gán trong transaction: nếu một client sai làm cả lô rollback, không để
+      // lọt ra trạng thái "đã giao cho N/người" mà UI báo thành công.
+      const therapistId = req.user?.id ?? null;
+      const now = Date.now();
+      const assignments = await dataSource.transaction(async (manager) => {
+        const created = await manager.getRepository(QuizAssignment).save(
+          uniqueClientIds.map((clientId, index) =>
+            manager.getRepository(QuizAssignment).create({
+              id: `qa-${now}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+              therapistId,
+              clientId,
+              clientName: body.clientName ?? null,
+              courseId: body.courseId ?? null,
+              sessionId: body.sessionId ?? null,
+              quizId: body.quizId,
+              dueDate: body.dueDate ?? null,
+              status: 'assigned',
+              score: null,
+              maxScore,
+              completedAt: null,
+            }),
+          ),
+        );
+        return created;
+      });
 
       await audit.record({
-        actorId: req.user?.id ?? null,
+        actorId: therapistId,
         action: 'create',
         entity: 'quiz_assignment',
-        entityId: id,
-        metadata: { quizId: body.quizId, clientId: body.clientId, maxScore },
+        entityId: body.quizId,
+        metadata: {
+          quizId: body.quizId,
+          clientCount: assignments.length,
+          clientIds: uniqueClientIds,
+          maxScore,
+        },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      res.status(201).json(assignment);
+      // Giữ nguyên shape cũ (object đơn) khi gán 1 người để client cũ không vỡ.
+      res.status(201).json(
+        assignments.length === 1
+          ? assignments[0]
+          : { assignments, count: assignments.length },
+      );
     }),
   );
 

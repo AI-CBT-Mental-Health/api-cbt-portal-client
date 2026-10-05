@@ -397,5 +397,86 @@ export function createClientsRouter(dataSource: DataSource): Router {
     }),
   );
 
+  /**
+   * GET /api/v1/clients — danh sach benh nhan.
+   *
+   * Chi nhan vien y te moi duoc xem: client khong co quyen xem danh sach
+   * nguoi khac. Therapist mac dinh chi thay benh nhan duoc gan cho minh
+   * (`assigned_counselor_id`), supervisor/admin xem toan bo.
+   *
+   * Tra kem ten/email that vi `GET /dashboard/therapist` chi tra `anonCode` —
+   * giao dien can ten de hien thi, khong duoc tu bia du lieu.
+   */
+  router.get(
+    '/',
+    requireAuth,
+    roleGuard('therapist', 'supervisor', 'admin'),
+    asyncHandler(async (req, res) => {
+      const q = req.query as { counselorId?: string; status?: string; limit?: string };
+      const role = req.user!.role;
+
+      // SQL thu cong thay vi QueryBuilder: `getRawAndEntities` inject them SELECT
+      // DISTINCT, MSSQL then tu choi ORDER BY theo cot chua nam trong select list.
+      //
+      // TypeORM (driver MSSQL) dang ky tham so theo CHI SO: `request.input('0', ...)`
+      // nen SQL phai troi `@0`, `@1`... — khong dung `?` va cung khong dung ten.
+      // Moi gia tri deu bind parameter, khong noi chuoi SQL tu input.
+      const conditions: string[] = ['u.role = @0'];
+      const params: unknown[] = ['client'];
+
+      // Counselor chi thay benh nhan duoc gan cho minh, hoac chua gan ai.
+      if (role === 'therapist') {
+        conditions.push(
+          `(cp.assigned_counselor_id = @${params.length} OR cp.assigned_counselor_id IS NULL)`,
+        );
+        params.push(req.user!.id);
+      }
+      if (q.counselorId) {
+        conditions.push(`cp.assigned_counselor_id = @${params.length}`);
+        params.push(q.counselorId);
+      }
+      if (q.status) {
+        conditions.push(`cp.status = @${params.length}`);
+        params.push(q.status);
+      }
+      // `TOP` khong chap nhan placeholder trong MSSQL. Gia tri da duoc `Number()`
+      // roi `Math.min` nen la so nguyen trong khoang [1, 500] — noi truc tiep
+      // vao SQL khong phai SQL injection.
+      const top = Math.min(Math.max(Number(q.limit ?? 200) || 200, 1), 500);
+
+      // `dataSource.query` tra `any` — khai bao shape ro de khong lan `any`
+      // ra response.
+      type ClientRow = {
+        id: string;
+        email: string;
+        fullName: string;
+        status: string;
+        anonCode: string;
+        phq9Score: number | null;
+        severity: string | null;
+        totalSessions: number;
+        lastSessionAt: Date | null;
+        assignedCounselorId: string | null;
+      };
+      const clients: ClientRow[] = await dataSource.query(
+        `
+        SELECT TOP (${top})
+          u.id, u.email, u.full_name AS fullName,
+          cp.status, cp.anon_code AS anonCode, cp.phq9_score AS phq9Score,
+          cp.severity, cp.total_sessions AS totalSessions,
+          cp.last_session_at AS lastSessionAt,
+          cp.assigned_counselor_id AS assignedCounselorId
+        FROM users u
+        INNER JOIN client_profiles cp ON cp.user_id = u.id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY u.full_name ASC
+        `,
+        params,
+      );
+
+      res.json({ clients });
+    }),
+  );
+
   return router;
 }

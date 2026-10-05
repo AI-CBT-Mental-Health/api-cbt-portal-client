@@ -4,15 +4,15 @@ import { asyncHandler } from '../../../core/http/validate.js';
 import { ContentService } from '../application/ContentService.js';
 
 /**
- * Noi dung public (marketing) — 12 resource GET.
+ * Noi dung public (marketing) — 11 resource GET.
  *
  * Ten duong dan khop 1-1 voi ten file trong `cbt-portal-client/public/data/`
  * de frontend chi can doi adapter tu `fetch('/data/x.json')` sang
  * `GET /api/v1/x`.
  *
  * Luu y: `/clients`, `/alerts`, `/counselors`, `/schedule`, `/exercises`,
- * `/moods`, `/therapy-sessions` KHONG o day — chung duoc mount boi module
- * rieng de co the bao ve bang roleGuard.
+ * `/moods`, `/therapy-sessions`, `/admins` KHONG o day — chung duoc mount boi
+ * module rieng de co the bao ve bang `requireAuth` + `roleGuard`.
  */
 export function createContentRouter(dataSource: DataSource): Router {
   const router = Router();
@@ -44,7 +44,6 @@ export function createContentRouter(dataSource: DataSource): Router {
   resource('/stats', 'platform_stats', 'stats');
   resource('/testimonials', 'testimonials', 'testimonials');
   resource('/curriculum-templates', 'curriculum_templates', 'templates');
-  resource('/admins', 'admin_profiles', 'admins');
 
   return router;
 }

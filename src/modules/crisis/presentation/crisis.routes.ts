@@ -49,6 +49,38 @@ const savePlanSchema = z.object({
 
 const updatePlanSchema = savePlanSchema.partial().omit({ clientId: true });
 
+/**
+ * Bỏ dấu tiếng Việt để so khớp region không phụ thuộc dấu.
+ * Dữ liệu trong DB lưu có dấu ("Toàn quốc", "Hà Nội") nhưng client có thể
+ * gửi "Hà Nội" hoặc "Ha Noi" — cả hai đều phải ra kết quả như nhau.
+ */
+function stripDiacritics(value: string): string {
+  return value
+    .normalize('NFD')
+    // \u0300-\u036f là dải dấu kết hợp (combining marks) sinh ra sau NFD.
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+/** Region "toàn quốc" luôn được trả về vì dùng được ở mọi địa phương. */
+const NATIONWIDE_REGION = 'toàn quốc';
+
+/**
+ * Hotline khớp `region` yêu cầu, hoặc là hotline toàn quốc.
+ *
+ * Luôn bao gồm hotline toàn quốc: số cứu hộ (111, 115, 1900 1533) phải hiện
+ * với mọi truy vấn lọc theo vùng — đây là đường dẫn an toàn bệnh nhân, không
+ * được phép phụ thuộc vào việc client gõ đúng dấu.
+ */
+function matchesRegion(hotlineRegion: string | undefined, requested: string): boolean {
+  const wanted = stripDiacritics(requested);
+  const actual = hotlineRegion ? stripDiacritics(hotlineRegion) : '';
+  return actual === wanted || actual === stripDiacritics(NATIONWIDE_REGION);
+}
+
 function toHotline(row: CrisisResource): Hotline {
   return {
     id: row.id,
@@ -106,7 +138,7 @@ export function createCrisisRouter(dataSource: DataSource): Router {
       const hotlines = all
         .map(toHotline)
         .filter((h) => (type ? h.type === type : true))
-        .filter((h) => (region ? h.region === region || h.region === 'Toan quoc' : true));
+        .filter((h) => (region ? matchesRegion(h.region, region) : true));
       res.json({ hotlines, note: CRISIS_RESPONSE_NOTE });
     }),
   );

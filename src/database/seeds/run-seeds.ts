@@ -708,7 +708,8 @@ export async function runSeeds(): Promise<void> {
     await quizQuestionRepo.save(
       quizQuestionRepo.create({
         id: q.id,
-        quizId: '',
+        // NULL = cau ngan hang dung chung, khong thuoc quiz nao.
+        quizId: null,
         type: (q.type as never) ?? 'mcq',
         prompt: toText(q.prompt),
         points: Number(q.points ?? 1),

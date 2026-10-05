@@ -12,10 +12,18 @@ import { createCrisisRouter } from '../modules/crisis/presentation/crisis.routes
 import { createAlertsRouter } from '../modules/alerts/presentation/alerts.routes.js';
 import { createAuditRouter } from '../modules/audit/presentation/audit.routes.js';
 import { createDashboardRouter } from '../modules/dashboard/presentation/dashboard.routes.js';
+import { createAdminsRouter } from '../modules/admin/presentation/admins.routes.js';
+import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
+import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 
 /** Gom toan bo router v1. */
 export function createV1Router(dataSource: DataSource): Router {
   const router = Router();
+
+  // CSRF guard dat TRUOC cac route, dung chung cho toan bo v1.
+  // Chi GET/HEAD/OPTIONS duoc bo qua (mac dinh cua `ignoredMethods`);
+  // danh sach mien nam trong `cookieAuth.ts`.
+  router.use(csrfProtection);
 
   // Health — public, khong can auth
   router.get('/health', (_req: Request, res: Response) => {
@@ -35,7 +43,7 @@ export function createV1Router(dataSource: DataSource): Router {
     }
   });
 
-  // 20 resource GET — khop 1-1 voi ten file trong public/data cua frontend
+  // 11 resource GET public — khop 1-1 voi ten file trong public/data cua frontend
   router.use('/', createContentRouter(dataSource));
   router.use('/counselors', createCounselorsRouter(dataSource));
   router.use('/clients', createClientsRouter(dataSource));
@@ -46,6 +54,8 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/alerts', createAlertsRouter(dataSource));
   router.use('/dashboard', createDashboardRouter(dataSource));
   router.use('/audit', createAuditRouter(dataSource));
+  router.use('/admins', createAdminsRouter(dataSource));
+  router.use('/exercises', createExercisesRouter(dataSource));
   router.use('/auth', createAuthRouter(dataSource));
 
   return router;

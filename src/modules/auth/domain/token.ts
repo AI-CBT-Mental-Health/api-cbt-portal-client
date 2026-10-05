@@ -76,13 +76,25 @@ export function verifyRefreshToken(token: string, storedHash: string): boolean {
 
 /** Tinh thoi han refresh token thanh Date tu env (vd "7d"). */
 export function refreshTokenExpiry(): Date {
-  const match = /^(\d+)([smhd])$/.exec(env.JWT_REFRESH_EXPIRES_IN);
-  if (!match) {
-    return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  }
-  const value = Number(match[1]);
+  const ms = durationToMs(env.JWT_REFRESH_EXPIRES_IN) ?? 7 * 24 * 60 * 60 * 1000;
+  return new Date(Date.now() + ms);
+}
+
+/**
+ * Doi chuoi thoi han jwt-style ("15m", "7d", "1h") sang milliseconds.
+ * Tra null neu khong parse duoc.
+ */
+export function durationToMs(value: string): number | null {
+  const match = /^(\d+)([smhd])$/.exec(value.trim());
+  if (!match) return null;
+  const amount = Number(match[1]);
   const unit = match[2] as 's' | 'm' | 'h' | 'd';
   const unitMs =
     unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
-  return new Date(Date.now() + value * unitMs);
+  return amount * unitMs;
+}
+
+/** Thoi han access token tinh ra ms, dung cho `maxAge` cua cookie. */
+export function accessTokenMaxAgeMs(): number {
+  return durationToMs(env.JWT_ACCESS_EXPIRES_IN) ?? 15 * 60 * 1000;
 }

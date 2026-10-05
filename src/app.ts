@@ -3,26 +3,32 @@
  *
  * Thu tu QUAN TRONG (Express chay theo thu tu dang ky):
  * 1. `helmet` + `cors` + `compression` — truoc moi thu khac.
- * 2. `express.json` voi gioi han kich thuoc — chan payload qua lon.
- * 3. `pinoHttp` — log request, da redact san trong `logger.ts`.
- * 4. Rate limit chung.
- * 5. Swagger (public).
- * 6. Router v1.
- * 7. `notFoundHandler` roi `errorHandler` — LUON cuoi cung.
+ * 2. `cookieParser` — phai truoc moi middleware doc `req.cookies`.
+ * 3. `express.json` voi gioi han kich thuoc — chan payload qua lon.
+ * 4. `pinoHttp` — log request, da redact san trong `logger.ts`.
+ * 5. Rate limit chung.
+ * 6. Swagger (public).
+ * 7. Router v1 (trong do co CSRF guard + Fetch Metadata check).
+ * 8. `notFoundHandler` roi `errorHandler` — LUON cuoi cung.
  */
 import express, { type Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
+import cookieParser from 'cookie-parser';
 import { pinoHttp, type Options as PinoHttpOptions } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 import type { DataSource } from 'typeorm';
 import { pinoHttpLogger } from './core/http/logging.js';
 import { generalLimiter } from './core/http/rateLimit.js';
 import { errorHandler, notFoundHandler } from './core/errors/errorHandler.js';
+import { AppError, ERROR_CODES } from './core/errors/AppError.js';
 import { corsOrigins } from './config/env.js';
 import { createV1Router } from './routes/index.js';
 import { openApiSpec } from './docs/openapi.js';
+
+/** Method chi doc — khong doi state nen kiem tra CSRF/Fetch Metadata khong can. */
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export function createApp(dataSource: DataSource): Express {
   const app = express();
@@ -59,6 +65,8 @@ export function createApp(dataSource: DataSource): Express {
   );
 
   app.use(compression());
+  // Phai dang ky TRUOC bat ky middleware nao doc `req.cookies` (CSRF, auth).
+  app.use(cookieParser());
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
@@ -75,6 +83,32 @@ export function createApp(dataSource: DataSource): Express {
   );
 
   app.use(generalLimiter);
+
+  /**
+   * Fetch Metadata check — lop chan CSRF rẻ tiền, bảo vệ mọi route một lần.
+   *
+   * Trình duyệt luôn gửi `Sec-Fetch-Site`. Request đi kèm cookie chỉ hợp lệ khi
+   * `same-origin` (hoặc `same-site`). `cross-site` nghĩa là trang khác đang
+   * tự gọi API bằng cookie của nạn nhân → chặn.
+   *
+   * Đây KHÔNG thay thế CSRF token: request từ subdomain độc hại cùng site
+   * vẫn đi qua được (Sec-Fetch-Site = same-site). Nó chỉ cắt lớp tấn công
+   * phổ biến nhất, và thêm cho mọi route kể cả route quên gắn guard.
+   */
+  app.use((req, _res, next) => {
+    if (SAFE_METHODS.has(req.method)) {
+      next();
+      return;
+    }
+    const site = req.headers['sec-fetch-site'];
+    // Không có header: curl / server-to-server / test — cho qua, CSRF token
+    // vẫn là lop bao ve that su.
+    if (site === undefined || site === 'same-origin' || site === 'none') {
+      next();
+      return;
+    }
+    next(new AppError(ERROR_CODES.FORBIDDEN, 'Cross-origin request bi chan'));
+  });
 
   // ─── Swagger UI ───────────────────────────────────────────────────
   app.get('/api/docs.json', (_req, res) => {

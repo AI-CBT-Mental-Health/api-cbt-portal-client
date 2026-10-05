@@ -7,11 +7,11 @@ import { ROLES, SELF_REGISTER_ROLES } from '../../../config/constants.js';
 
 const passwordSchema = z
   .string()
-  .min(8, 'Mat khau toi thieu 8 ky tu')
-  .max(72, 'Mat khau toi da 72 ky tu')
-  .regex(/[a-z]/, 'Mat khau phai co chu thuong')
-  .regex(/[A-Z]/, 'Mat khau phai co chu hoa')
-  .regex(/[0-9]/, 'Mat khau phai co chu so');
+  .min(8, 'Mật khẩu tối thiểu 8 ký tự')
+  .max(72, 'Mật khẩu đã tối đa 72 ký tự')
+  .regex(/[a-z]/, 'Mật khẩu phải có chữ thường')
+  .regex(/[A-Z]/, 'Mật khẩu phải có chữ hoa')
+  .regex(/[0-9]/, 'Mật khẩu phải có chữ số');
 
 /** Chi client | therapist duoc tu dang ky. */
 const selfRegisterRole = z.enum(

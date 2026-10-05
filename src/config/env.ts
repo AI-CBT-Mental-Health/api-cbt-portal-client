@@ -25,6 +25,22 @@ const envSchema = z
     JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
     JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET phải >= 32 ký tự'),
     JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+
+    // ─── Cookie phiên ────────────────────────────────────────────────
+    // Access/refresh token nằm trong httpOnly cookie nên JS không đọc được:
+    // XSS không lấy được token. Đổ lại là phải bảo vệ CSRF.
+    /** Khoá HMAC cho CSRF token (signed double-submit cookie). */
+    CSRF_SECRET: z.string().min(32, 'CSRF_SECRET phải >= 32 ký tự'),
+    /** `true` khi chạy HTTPS. Local dev HTTP phải để `false`. */
+    COOKIE_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    /** sameSite của cookie. `none` chỉ hợp lệ khi `COOKIE_SECURE=true`. */
+    COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+    /** Chỉ cần khi FE và BE khác subdomain. Bỏ trống = cookie host-only. */
+    COOKIE_DOMAIN: z.string().optional(),
+
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(10),
 
     MAX_LOGIN_ATTEMPTS: z.coerce.number().int().positive().default(5),
@@ -37,6 +53,17 @@ const envSchema = z
     SEED_DEMO_PASSWORD: z.string().min(6).default('123456'),
   })
   .superRefine((env, ctx) => {
+    // Cookie `SameSite=None` mà không `Secure` sẽ bị browser chặn ngay, và
+    // triệu chứng là "đăng nhập xong nhưng request sau luôn 401" — rất khó
+    // chẩn đoán. Bắt lỗi ngay lúc khởi động thay vì để dev tự mò.
+    if (env.COOKIE_SAME_SITE === 'none' && !env.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SAME_SITE'],
+        message: 'COOKIE_SAME_SITE=none yêu cầu COOKIE_SECURE=true (browser chặn cookie non-secure)',
+      });
+    }
+
     if (env.NODE_ENV !== 'production') return;
 
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
@@ -47,7 +74,15 @@ const envSchema = z
       });
     }
 
-    for (const secret of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
+    if (!env.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SECURE'],
+        message: 'COOKIE_SECURE phải là true ở production (cookie phiên không được gửi qua HTTP)',
+      });
+    }
+
+    for (const secret of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'CSRF_SECRET'] as const) {
       if (env[secret].includes('thay_bang') || env[secret].toLowerCase().includes('change')) {
         ctx.addIssue({
           code: 'custom',

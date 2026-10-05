@@ -15,8 +15,12 @@ import { Quiz } from './Quiz.js';
 @Index(['quizId'])
 @Index(['type'])
 export class QuizQuestion extends AppBaseEntity {
-  @Column({ name: 'quiz_id', type: 'nvarchar', length: 64 })
-  quizId!: string;
+  /**
+   * Quiz chua cau nay. NULL cho cau hoi ngan hang dung chung (`scope='global'`)
+   * — cau do khong thuoc quiz nao, dung de counselor tu tao bai kiem tra.
+   */
+  @Column({ name: 'quiz_id', type: 'nvarchar', length: 64, nullable: true })
+  quizId!: string | null;
 
   @ManyToOne(() => Quiz, (quiz) => quiz.questions, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'quiz_id' })
