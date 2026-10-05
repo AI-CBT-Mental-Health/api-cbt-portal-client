@@ -1,0 +1,70 @@
+import 'reflect-metadata';
+import { DataSource } from 'typeorm';
+import { env, isProduction } from '../config/env.js';
+import { logger } from '../core/logger/logger.js';
+import { ENTITIES } from './entities/index.js';
+import { SnakeNamingStrategy } from './naming-strategy.js';
+
+/**
+ * DataSource duy nhat cua toan ung dung.
+ *
+ * QUY TAC QUAN TRONG:
+ * - `synchronize: false` TUYET DOI. Schema chi duoc tao qua migration.
+ *   Bat synchronize se khien mat du lieu lam sang khi entity doi.
+ * - TypeORM khong doc env `TYPEORM_*` tu dong — moi cau hinh phai explicit.
+ * - `null` trong `where` se THROW trong TypeORM 1.x — dung `IsNull()`.
+ */
+export const AppDataSource = new DataSource({
+  type: 'mssql',
+  host: env.DB_HOST,
+  port: env.DB_PORT,
+  username: env.DB_USER,
+  password: env.DB_PASSWORD,
+  database: env.DB_NAME,
+
+  // Bat hoat dong trong moi truong. Phai chay `npm run migration:run`.
+  synchronize: false,
+  migrationsRun: false,
+
+  logging: env.DB_LOGGING ? ['query', 'error', 'warn'] : ['error'],
+
+  entities: [...ENTITIES],
+
+  namingStrategy: new SnakeNamingStrategy(),
+
+  options: {
+    encrypt: !isProduction,
+    trustServerCertificate: true,
+    enableArithAbort: true,
+  },
+
+  extra: {
+    pool: {
+      max: 20,
+      min: 0,
+      idleTimeoutMillis: 30000,
+    },
+  },
+
+  migrationsTableName: 'migrations',
+});
+
+/** Khoi tao DataSource. Dung mot lan duy nhat khi server start. */
+export async function initializeDataSource(): Promise<DataSource> {
+  if (AppDataSource.isInitialized) {
+    return AppDataSource;
+  }
+  await AppDataSource.initialize();
+  logger.info({ entities: ENTITIES.length }, 'Database connected');
+  return AppDataSource;
+}
+
+/** Dong ket noi. Dung trong shutdown handler. */
+export async function closeDataSource(): Promise<void> {
+  if (AppDataSource.isInitialized) {
+    await AppDataSource.destroy();
+    logger.info('Database connection closed');
+  }
+}
+
+export default AppDataSource;

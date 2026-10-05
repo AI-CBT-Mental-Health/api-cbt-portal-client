@@ -1,0 +1,23 @@
+# --- Secrets ---
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# --- Node ---
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# --- Logs ---
+logs/
+*.log
+npm-debug.log*
+
+# --- OS / Editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

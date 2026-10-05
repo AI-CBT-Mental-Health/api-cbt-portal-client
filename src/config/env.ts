@@ -1,0 +1,87 @@
+import { z } from 'zod';
+
+/**
+ * Schema kiểm tra biến môi trường. Fail-fast lúc startup: nếu thiếu secret
+ * hoặc secret quá yếu thì process không được phép chạy.
+ */
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(8000),
+    API_PREFIX: z.string().startsWith('/').default('/api/v1'),
+    CORS_ORIGINS: z.string().default('http://localhost:5173'),
+
+    DB_HOST: z.string().min(1).default('localhost'),
+    DB_PORT: z.coerce.number().int().positive().default(1433),
+    DB_USER: z.string().min(1).default('sa'),
+    DB_PASSWORD: z.string().min(1, 'DB_PASSWORD là bắt buộc'),
+    DB_NAME: z.string().min(1).default('cbt_portal'),
+    DB_LOGGING: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+
+    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET phải >= 32 ký tự'),
+    JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
+    JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET phải >= 32 ký tự'),
+    JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+    BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(10),
+
+    MAX_LOGIN_ATTEMPTS: z.coerce.number().int().positive().default(5),
+    LOCK_DURATION_MINUTES: z.coerce.number().int().positive().default(15),
+    RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().int().positive().default(15),
+    RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+    CLINICAL_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+
+    SEED_DEMO_PASSWORD: z.string().min(6).default('123456'),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+
+    if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'JWT_REFRESH_SECRET phải khác JWT_ACCESS_SECRET ở production',
+      });
+    }
+
+    for (const secret of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
+      if (env[secret].includes('thay_bang') || env[secret].toLowerCase().includes('change')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [secret],
+          message: `${secret} vẫn là giá trị mẫu, phải thay bằng chuỗi bí mật thật`,
+        });
+      }
+    }
+  });
+
+export type Env = z.infer<typeof envSchema>;
+
+function loadEnv(): Env {
+  // dotenv phải nạp trước khi đọc process.env.
+  // Dùng lazy require để tránh phụ thuộc thứ tự import ở các module khác.
+  const result = envSchema.safeParse(process.env);
+
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Cấu hình môi trường không hợp lệ:\n${details}`);
+  }
+
+  return result.data;
+}
+
+export const env: Env = loadEnv();
+
+export const isProduction = env.NODE_ENV === 'production';
+export const isTest = env.NODE_ENV === 'test';
+export const isDevelopment = env.NODE_ENV === 'development';
+
+/** Danh sách origin được phép gọi API (dùng cho cors). */
+export const corsOrigins: string[] = env.CORS_ORIGINS.split(',')
+  .map((origin) => origin.trim())
+  .filter((origin) => origin.length > 0);
