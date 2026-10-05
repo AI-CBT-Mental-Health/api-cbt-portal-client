@@ -1,4 +1,5 @@
-import { Router, type DataSource } from 'express';
+import { Router } from 'express';
+import type { DataSource } from 'typeorm';
 import { z } from 'zod';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { roleGuard } from '../../auth/presentation/middleware.js';

@@ -19,22 +19,15 @@ services:
     healthcheck:
       # SQL Server 2022 CU14+ doi duong dan sqlcmd sang /opt/mssql-tools18/bin
       # va BAT BUOC co -C (trust server certificate).
+      #
+      # Dung SHELL form (`CMD-SHELL`) vi exec form (`CMD`) KHONG chay shell
+      # nen bien moi truong `$MSSQL_SA_PASSWORD` se duoc truyen nguyen chuoi
+      # "$MSSQL_SA_PASSWORD" cho sqlcmd -> login fail -> container unhealthy.
+      # `$$` trong compose escape thanh `$` de shell trong container noi bien.
       test:
         [
-          'CMD',
-          '/opt/mssql-tools18/bin/sqlcmd',
-          '-S',
-          'localhost',
-          '-U',
-          'sa',
-          '-P',
-          '$$MSSQL_SA_PASSWORD',
-          '-C',
-          '-Q',
-          'SELECT 1',
-          '-b',
-          '-o',
-          '/dev/null',
+          'CMD-SHELL',
+          '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -C -Q "SELECT 1" -b -o /dev/null',
         ]
       interval: 10s
       # sqlcmd khoi dong lau tren MSSQL 2022 — 5s se timeout ngay o lan check dau.

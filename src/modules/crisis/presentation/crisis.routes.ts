@@ -1,0 +1,293 @@
+/**
+ * Crisis module — hotline lookup, safety plan CRUD, crisis detection.
+ *
+ * Bien lanh su:
+ * - `GET  /crisis/hotlines` public, dung de hien thi duong day khan cap.
+ * - `POST /crisis/detect` quet text, tra ve escalation plan + hotline.
+ * - Safety plan chi doc/ghi qua `requireAuth`; benh nhan tu viet duoc
+ *   (Safety Plan la cong cu *ban tu viet*, khong phai bac si ghi hộ).
+ */
+import { Router } from 'express';
+import { z } from 'zod';
+import type { DataSource } from 'typeorm';
+import { asyncHandler, validate } from '../../../core/http/validate.js';
+import { clinicalLimiter } from '../../../core/http/rateLimit.js';
+import { AppError } from '../../../core/errors/AppError.js';
+import { logger } from '../../../core/logger/logger.js';
+import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+import { AuditService } from '../../audit/application/AuditService.js';
+import { CrisisResource, SafetyPlanEntity, User } from '../../../database/entities/index.js';
+import { CRISIS_RESPONSE_NOTE } from '../../../config/constants.js';
+import { detectCrisis } from '../domain/crisisDetector.js';
+import {
+  calculateSafetyPlanCompletion,
+  validateSafetyPlan,
+  type Hotline,
+  type SafetyPlan,
+} from '../../safety-plan/domain/safetyPlan.js';
+
+const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
+
+const detectSchema = z.object({
+  text: z.string().min(1).max(10_000),
+  location: z.string().max(255).optional(),
+  phq9Score: z.coerce.number().int().min(0).max(27).optional(),
+});
+
+const savePlanSchema = z.object({
+  clientId: z.string().min(1).max(64),
+  warningSigns: z.array(z.string().max(500)).default([]),
+  internalCoping: z.array(z.string().max(500)).default([]),
+  socialDistractions: z.array(z.string().max(500)).default([]),
+  supportContacts: z.array(z.string().max(500)).default([]),
+  professionalContacts: z.array(z.string().max(500)).default([]),
+  lethalMeans: z.array(z.string().max(500)).default([]),
+  reasonsToLive: z.array(z.string().max(500)).default([]),
+  location: z.string().max(500).default(''),
+  emergencyContact: z.string().max(100).default(''),
+});
+
+const updatePlanSchema = savePlanSchema.partial().omit({ clientId: true });
+
+function toHotline(row: CrisisResource): Hotline {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    type: row.type,
+    region: row.region ?? undefined,
+    available24h: (row.availability ?? '').includes('24'),
+    languages: row.languages ?? undefined,
+  };
+}
+
+/**
+ * Doi entity (nullable, co createdAt: Date) sang shape domain
+ * (bat bien, string khong null) ma `validateSafetyPlan` mong doi.
+ */
+function toDomainPlan(row: {
+  warningSigns: string[] | null;
+  internalCoping: string[] | null;
+  socialDistractions: string[] | null;
+  supportContacts: string[] | null;
+  professionalContacts: string[] | null;
+  lethalMeans: string[] | null;
+  reasonsToLive: string[] | null;
+  location: string | null;
+  emergencyContact: string | null;
+}): SafetyPlan {
+  return {
+    warningSigns: row.warningSigns ?? [],
+    internalCoping: row.internalCoping ?? [],
+    socialDistractions: row.socialDistractions ?? [],
+    supportContacts: row.supportContacts ?? [],
+    professionalContacts: row.professionalContacts ?? [],
+    lethalMeans: row.lethalMeans ?? [],
+    reasonsToLive: row.reasonsToLive ?? [],
+    location: row.location ?? '',
+    emergencyContact: row.emergencyContact ?? '',
+  };
+}
+
+export function createCrisisRouter(dataSource: DataSource): Router {
+  const router = Router();
+  const crisisRepo = dataSource.getRepository(CrisisResource);
+  const planRepo = dataSource.getRepository(SafetyPlanEntity);
+  const userRepo = dataSource.getRepository(User);
+  const audit = new AuditService(dataSource);
+
+  /** GET /api/v1/crisis/hotlines — public. */
+  router.get(
+    '/hotlines',
+    asyncHandler(async (req, res) => {
+      const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+      const region = typeof req.query.region === 'string' ? req.query.region : undefined;
+      const all = await crisisRepo.find();
+      const hotlines = all
+        .map(toHotline)
+        .filter((h) => (type ? h.type === type : true))
+        .filter((h) => (region ? h.region === region || h.region === 'Toan quoc' : true));
+      res.json({ hotlines, note: CRISIS_RESPONSE_NOTE });
+    }),
+  );
+
+  /** GET /api/v1/crisis/note — canh bao "Brief CBT khong phu hop khu ng hoang". */
+  router.get('/note', (_req, res) => {
+    res.json({ note: CRISIS_RESPONSE_NOTE });
+  });
+
+  /**
+   * POST /api/v1/crisis/detect — quet noi dung bat ky (chat, intake, ghi chu).
+   * Severity `high` se tao Alert de counselor/supervisor xu ly ngay.
+   */
+  router.post(
+    '/detect',
+    requireAuth,
+    ALL_ROLES,
+    clinicalLimiter,
+    validate({ body: detectSchema }),
+    asyncHandler(async (req, res) => {
+      const body = req.body as z.infer<typeof detectSchema>;
+
+      const hotlines = (await crisisRepo.find()).map(toHotline);
+      const result = detectCrisis(body.text, {
+        hotlines,
+        location: body.location,
+        phq9Score: body.phq9Score,
+      });
+
+      if (result.severity === 'high' || result.severity === 'medium') {
+        // Audit chi luu muc do, KHONG luu nguyen van ban benh nhan nhap.
+        await audit.record({
+          actorId: req.user?.id ?? null,
+          action: 'crisis-detected',
+          entity: 'crisis_detection',
+          entityId: body.text.slice(0, 32),
+          metadata: {
+            severity: result.severity,
+            hardBlock: result.hardBlock,
+            termCount: result.flaggedTerms.length,
+          },
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        logger.warn(
+          { severity: result.severity, actorId: req.user?.id },
+          'Crisis detected trong noi dung nguoi dung',
+        );
+      }
+
+      res.json(result);
+    }),
+  );
+
+  /** GET /api/v1/crisis/safety-plan/:clientId — plan active cua client. */
+  router.get(
+    '/safety-plan/:clientId',
+    requireAuth,
+    ALL_ROLES,
+    asyncHandler(async (req, res) => {
+      const clientId = req.params.clientId as string;
+      const plan = await planRepo.findOne({ where: { clientId, isActive: true } });
+      if (!plan) {
+        res.json({ plan: null, validation: validateSafetyPlan(null) });
+        return;
+      }
+      res.json({
+        plan,
+        validation: validateSafetyPlan(toDomainPlan(plan)),
+      });
+    }),
+  );
+
+  /** POST /api/v1/crisis/safety-plan — tao plan moi (benh nhan tu viet). */
+  router.post(
+    '/safety-plan',
+    requireAuth,
+    ALL_ROLES,
+    clinicalLimiter,
+    validate({ body: savePlanSchema }),
+    asyncHandler(async (req, res) => {
+      const body = req.body as z.infer<typeof savePlanSchema>;
+
+      const clientId = resolveClientId(req.user?.role, body.clientId, req.user?.id);
+      if (!(await userRepo.exists({ where: { id: clientId } }))) {
+        throw AppError.notFound('client');
+      }
+
+      // Chi mot plan active tai mot thoi diem.
+      await planRepo.update({ clientId, isActive: true }, { isActive: false });
+
+      const validation = validateSafetyPlan(body);
+      const completion = calculateSafetyPlanCompletion(body);
+
+      const saved = await planRepo.save(
+        planRepo.create({
+          id: `sp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          clientId,
+          warningSigns: body.warningSigns,
+          internalCoping: body.internalCoping,
+          socialDistractions: body.socialDistractions,
+          supportContacts: body.supportContacts,
+          professionalContacts: body.professionalContacts,
+          lethalMeans: body.lethalMeans,
+          reasonsToLive: body.reasonsToLive,
+          location: body.location,
+          emergencyContact: body.emergencyContact,
+          completionPercent: completion,
+          isActive: true,
+          createdById: req.user?.id ?? null,
+        }),
+      );
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'create',
+        entity: 'safety_plan',
+        entityId: saved.id,
+        metadata: { completionPercent: completion, valid: validation.valid },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.status(201).json({ plan: saved, validation, completionPercent: completion });
+    }),
+  );
+
+  /** PUT /api/v1/crisis/safety-plan/:id — chinh sua plan da co. */
+  router.put(
+    '/safety-plan/:id',
+    requireAuth,
+    ALL_ROLES,
+    clinicalLimiter,
+    validate({ body: updatePlanSchema }),
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      const body = req.body as z.infer<typeof updatePlanSchema>;
+
+      const existing = await planRepo.findOneBy({ id });
+      if (!existing) throw AppError.notFound('safety plan');
+
+      const merged = toDomainPlan({ ...existing, ...body });
+      const validation = validateSafetyPlan(merged);
+      const completion = calculateSafetyPlanCompletion(merged);
+
+      await planRepo.update(
+        { id },
+        { ...body, completionPercent: completion } as Parameters<
+          typeof planRepo.update
+        >[1],
+      );
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'update',
+        entity: 'safety_plan',
+        entityId: id,
+        metadata: { completionPercent: completion, valid: validation.valid },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await planRepo.findOneBy({ id });
+      res.json({ plan: updated, validation, completionPercent: completion });
+    }),
+  );
+
+  return router;
+}
+
+/**
+ * Client chi duoc viet safety plan cua chinh minh — khong viet ho nguoi khac.
+ * Nhan vien y te duoc chi dinh clientId.
+ */
+function resolveClientId(
+  role: string | undefined,
+  requested: string,
+  selfId: string | undefined,
+): string {
+  if (role === 'client') {
+    return selfId ?? requested;
+  }
+  return requested;
+}

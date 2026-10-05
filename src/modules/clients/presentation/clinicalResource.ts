@@ -1,10 +1,11 @@
-import { Router, type DataSource, type EntityTarget, type ObjectLiteral } from 'typeorm';
+import { Router } from 'express';
+import type { DataSource, EntityTarget, ObjectLiteral, Repository } from 'typeorm';
 import { asyncHandler } from '../../../core/http/validate.js';
 import { roleGuard, requireAuth } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { AuditService } from '../../audit/application/AuditService.js';
-import type { User } from '../../../database/entities/index.js';
+import { User } from '../../../database/entities/index.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const STAFF_ONLY = roleGuard('therapist', 'supervisor', 'admin');
@@ -13,7 +14,12 @@ export interface ClinicalResourceOptions<T extends ObjectLiteral> {
   path: string;
   entity: EntityTarget<T>;
   auditEntity: string;
-  sanitize: (body: Record<string, unknown>) => Partial<T>;
+  /**
+   * Chuan hoa body -> patch cua entity. Co tra ve `Record<string, unknown>`
+   * vi du lieu sanh ra tu request luon la input khong tin cayy; rang buoc
+   * kieu duoc TypeORM ap lai o `repo.create()/save()`.
+   */
+  sanitize: (body: Record<string, unknown>) => Record<string, unknown>;
   /** Client duoc tao ban ghi hay chi chuyen vien. Mac dinh true. */
   allowClientWrite?: boolean;
 }
@@ -29,7 +35,9 @@ export function registerClinicalResource<T extends ObjectLiteral>(
 ): void {
   const audit = new AuditService(dataSource);
   const userRepo = dataSource.getRepository(User);
-  const repo = dataSource.getRepository<T>(options.entity);
+  const repo = dataSource.getRepository<T>(options.entity) as Repository<
+    T & { clientId: string; id: string }
+  >;
   const writeGuards =
     options.allowClientWrite === false
       ? [requireAuth, STAFF_ONLY]
@@ -41,9 +49,9 @@ export function registerClinicalResource<T extends ObjectLiteral>(
     ALL_ROLES,
     asyncHandler(async (req, res) => {
       const rows = await repo.find({
-        where: { clientId: req.params.id as string } as never,
-        order: { createdAt: 'DESC' } as never,
-      });
+        where: { clientId: req.params.id as string },
+        order: { createdAt: 'DESC' },
+      } as never);
       res.json({ [options.path]: rows });
     }),
   );
@@ -65,7 +73,7 @@ export function registerClinicalResource<T extends ObjectLiteral>(
         clientId,
       } as never);
 
-      const saved = await repo.save(row);
+      const saved = (await repo.save(row as never)) as unknown as { id: string };
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',

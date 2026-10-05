@@ -1,4 +1,5 @@
-import { Router, type DataSource } from 'express';
+import { Router } from 'express';
+import type { DataSource } from 'typeorm';
 import { asyncHandler } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
