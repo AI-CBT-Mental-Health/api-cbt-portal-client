@@ -1,4 +1,4 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import { User } from './User.js';
 import { CurriculumSession } from './CurriculumSession.js';

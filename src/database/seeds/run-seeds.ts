@@ -60,16 +60,33 @@ function readFe<T>(file: string): T {
 
 const asArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
+/**
+ * Ep `unknown` ve chuoi, an toan voi du lieu mock.
+ *
+ * `String(value)` tren object tra `"[object Object]"` — ghi xuong DB la du lieu
+ * rac ngay, va vi du phat hien lai muon. Mock la `JSON.parse` nen gia tri co
+ * the la object/array bo ky; o day chi nhan scalar, con lai tra chuoi rong de
+ * cot NOT NULL van ghi duoc gia tri rong thay vi chuoi rac.
+ */
+function toText(value: unknown): string {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  return '';
+}
+
 /** JSON date co the la ISO string, khong cung format — ep ve Date hoac null. */
 function toDate(value: unknown): Date | null {
   if (!value) return null;
-  const d = new Date(String(value));
+  const d = new Date(toText(value));
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
 function toDateString(value: unknown): string | null {
   if (!value) return null;
-  return String(value).slice(0, 10);
+  return toText(value).slice(0, 10);
 }
 
 /**
@@ -560,10 +577,10 @@ export async function runSeeds(): Promise<void> {
     for (const s of c.sessions ?? []) {
       await curriculumSessionRepo.save(
         curriculumSessionRepo.create({
-          id: `cs-${c.id}-${String(s.number)}`,
+          id: `cs-${c.id}-${toText(s.number)}`,
           curriculumId: c.id,
           number: Number(s.number),
-          title: String(s.title ?? `Buoi ${String(s.number)}`),
+          title: toText(s.title ?? `Buoi ${toText(s.number)}`),
           durationMin: s.durationMin != null ? Number(s.durationMin) : Number(c.sessionDurationMin ?? 50),
           objectives: (s.objectives as string[]) ?? [],
           agenda: (s.agenda as string[]) ?? [],
@@ -641,7 +658,7 @@ export async function runSeeds(): Promise<void> {
         answer: (e.answer as Record<string, unknown>) ?? null,
         gradeScore: e.grade?.score ?? null,
         gradeFeedback: e.grade?.feedback ?? null,
-        gradedById: e.grade ? String(e.counselorId ?? '') : null,
+        gradedById: e.grade ? toText(e.counselorId) : null,
       }));
   }
   counts.exercises = feExercises.length;
@@ -670,7 +687,7 @@ export async function runSeeds(): Promise<void> {
           id: `${q.id}-q${index + 1}`,
           quizId: q.id,
           type: (raw.type as never) ?? 'mcq',
-          prompt: String(raw.prompt ?? ''),
+          prompt: toText(raw.prompt),
           points: Number(raw.points ?? 1),
           explanation: (raw.explanation as string) ?? null,
           topic: (raw.topic as string) ?? null,
@@ -693,7 +710,7 @@ export async function runSeeds(): Promise<void> {
         id: q.id,
         quizId: '',
         type: (q.type as never) ?? 'mcq',
-        prompt: String(q.prompt ?? ''),
+        prompt: toText(q.prompt),
         points: Number(q.points ?? 1),
         explanation: (q.explanation as string) ?? null,
         topic: (q.topic as string) ?? null,
@@ -782,7 +799,7 @@ export async function runSeeds(): Promise<void> {
         excerpt: (a.excerpt as string) ?? null,
         author: (a.author as string) ?? null,
         readTime: Number(a.readTime ?? 5),
-        ts: a.ts != null ? String(a.ts) : null,
+        ts: a.ts != null ? toText(a.ts) : null,
         published: a.published !== false,
         image: (a.image as string) ?? null,
         body: (a.body as string) ?? null,

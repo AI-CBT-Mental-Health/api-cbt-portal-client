@@ -183,13 +183,13 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const curriculum = await curriculumRepo.findOne({
         where: { id },
         relations: { sessions: true },
-      } as never);
+      });
       if (!curriculum) throw AppError.notFound('curriculum');
 
       const enrollments = await enrollmentRepo.find({
         where: { curriculumId: id },
         relations: { client: true },
-      } as never);
+      });
 
       res.json({
         curriculum,
@@ -218,7 +218,7 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const curriculum = await curriculumRepo.findOne({
         where: { id: curriculumId },
         relations: { sessions: true },
-      } as never);
+      });
       if (!curriculum) throw AppError.notFound('curriculum');
 
       const submissions = await submissionRepo.find({
@@ -347,7 +347,7 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
               id: `cs-${id}-${s.number ?? index + 1}`,
               curriculumId: id,
               number: s.number ?? index + 1,
-              title: s.title ?? `Buoi ${(s.number ?? index + 1) as number}`,
+              title: s.title ?? `Buoi ${(s.number ?? index + 1)}`,
               durationMin: s.durationMin ?? template.sessionDurationMin,
               objectives: s.objectives ?? [],
               agenda: s.agenda ?? [],

@@ -213,7 +213,7 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
 
       // Chi cho doi counselor giao — clientId/scheduledAt khoa theo buoi da gui.
       const patch: Record<string, unknown> = { ...body };
-      await sessionRepo.update({ id }, patch as never);
+      await sessionRepo.update({ id }, patch);
       const updated = await sessionRepo.findOneBy({ id });
 
       await audit.record({

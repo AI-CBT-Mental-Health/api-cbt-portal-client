@@ -30,6 +30,35 @@ const matchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(5),
 });
 
+/**
+ * Truong duoc phep sua cua ho so counselor.
+ *
+ * Truoc day route loc bang allowlist roi gan thang `req.body[key]` — `req.body`
+ * la `any` nen gia tri khong duoc kiem tra kieu, mot so truong boolean lai
+ * nhan duoc chuoi "true". Schema ben duoi vua chan kieu sai vua gioi han do dai
+ * nhu cac route khac.
+ */
+const updateProfileSchema = z
+  .object({
+    title: z.string().min(1).max(120).optional(),
+    bio: z.string().max(4000).optional(),
+    approach: z.string().max(4000).optional(),
+    pricePerSession: z.number().min(0).max(100_000_000).optional(),
+    location: z.string().max(200).optional(),
+    responseTime: z.string().max(120).optional(),
+    nextAvailableAt: z.coerce.date().nullable().optional(),
+    specialty: z.string().max(500).optional(),
+    languages: z.array(z.string().max(64)).max(20).optional(),
+    certifications: z.array(z.string().max(200)).max(20).optional(),
+    education: z.string().max(2000).optional(),
+    populationSuitability: z.array(z.string().max(64)).max(20).optional(),
+    treatmentModalities: z.array(z.string().max(64)).max(20).optional(),
+    sessionFormats: z.array(z.string().max(64)).max(20).optional(),
+    crisisCompetent: z.boolean().optional(),
+    maxSeverity: z.string().max(32).optional(),
+  })
+  .strict();
+
 export function createCounselorsRouter(dataSource: DataSource): Router {
   const router = Router();
   const profileRepo = dataSource.getRepository(CounselorProfile);

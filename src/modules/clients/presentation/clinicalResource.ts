@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { type Router } from 'express';
 import type { DataSource, EntityTarget, ObjectLiteral, Repository } from 'typeorm';
 import { asyncHandler } from '../../../core/http/validate.js';
 import { roleGuard, requireAuth } from '../../auth/presentation/middleware.js';

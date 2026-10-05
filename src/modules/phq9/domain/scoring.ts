@@ -91,7 +91,7 @@ export function compareSeverity(a: string, b: string): number {
 /** Chuyển điểm PHQ-9 (0-27) sang mức độ chuẩn. */
 export function phq9SeverityFromScore(score: number): Phq9Severity {
   const safeScore = Math.max(0, Math.min(27, Math.round(score || 0)));
-  const band = PHQ9_BANDS.find((b) => safeScore >= b.min && safeScore <= b.max) ?? PHQ9_BANDS[0]!;
+  const band = PHQ9_BANDS.find((b) => safeScore >= b.min && safeScore <= b.max) ?? PHQ9_BANDS[0];
 
   const descriptions: Record<Severity, string> = {
     minimal: 'Bạn hiện không có dấu hiệu trầm cảm đáng lo ngại.',

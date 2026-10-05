@@ -1,22 +1,25 @@
+/**
+ * Script debug: xem migration da chay hay chua, co pending gi khong.
+ *
+ * Ghi chu ve TypeORM 1.x:
+ *   - `DataSource.migrationsExecuted` va `MigrationInterface.timestamp` da bi
+ *     go khoi — khong con cach doc trang thai truc tiep tren DataSource.
+ *   - `setOptions({ migrations })` sau `initialize()` bi bo qua: chi build
+ *     `migrations` trong `initialize()`. Migration da duoc gan san trong
+ *     `data-source.ts` nen script nay khong can gan lai.
+ *   - `runMigrations` khong co `dryRun` — chi co `transaction` va `fake`. Muon
+ *     xem gi se chay ma khong ghi DB, hoi `showMigrations()` truoc.
+ *
+ * Chay: npx tsx scripts/debug-migration.ts
+ */
 import 'dotenv/config';
 import { AppDataSource } from '../src/database/data-source.js';
-import { InitialSchema1700000000000 } from '../src/database/migrations/1700000000000-InitialSchema.js';
 
 async function main(): Promise<void> {
   const ds = await AppDataSource.initialize();
-  ds.setOptions({ migrations: [InitialSchema1700000000000] });
 
-  console.log('hasPending:', await ds.showMigrations());
-
-  const pending = ds.migrations.filter(
-    (m) => ds.migrations.some((x) => x.name === m.name) && !ds.migrationsExecuted.includes(m.name),
-  );
-  console.log('known migrations:', ds.migrations.map((m) => `${m.name}@${m.timestamp}`));
-  console.log('executed:', ds.migrationsExecuted);
-  void pending;
-
-  const applied = await ds.runMigrations({ transaction: 'all' });
-  console.log('applied:', applied.map((m) => m.name));
+  console.log('declared migrations:', ds.migrations.map((m) => m.name));
+  console.log('co migration pending:', await ds.showMigrations());
 
   await ds.destroy();
 }

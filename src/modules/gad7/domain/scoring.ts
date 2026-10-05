@@ -42,7 +42,7 @@ const GAD7_DESCRIPTIONS: Record<Severity, string> = {
 /** Điểm GAD-7 (0-21) → mức độ chuẩn. */
 export function gad7SeverityFromScore(score: number): Gad7Severity {
   const safeScore = Math.max(0, Math.min(21, Math.round(score || 0)));
-  const band = GAD7_BANDS.find((b) => safeScore >= b.min && safeScore <= b.max) ?? GAD7_BANDS[0]!;
+  const band = GAD7_BANDS.find((b) => safeScore >= b.min && safeScore <= b.max) ?? GAD7_BANDS[0];
   return {
     level: band.severity,
     severity: band.severity,

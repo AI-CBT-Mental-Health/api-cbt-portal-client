@@ -254,9 +254,7 @@ export function createCrisisRouter(dataSource: DataSource): Router {
 
       await planRepo.update(
         { id },
-        { ...body, completionPercent: completion } as Parameters<
-          typeof planRepo.update
-        >[1],
+        { ...body, completionPercent: completion },
       );
 
       await audit.record({

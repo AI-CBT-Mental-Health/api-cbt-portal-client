@@ -5,6 +5,7 @@
  * Khong co database -> test skip co bang `describe.skipIf` o tung file.
  */
 import 'dotenv/config';
+import type { Express } from 'express';
 import { createApp } from '../../src/app.js';
 import { AppDataSource } from '../../src/database/data-source.js';
 import { logger } from '../../src/core/logger/logger.js';
@@ -42,7 +43,7 @@ export async function closeDatabase(): Promise<void> {
 }
 
 /** Express app da mount san DataSource — dung trong supertest. */
-export function buildApp() {
+export function buildApp(): Express {
   return createApp(AppDataSource);
 }
 

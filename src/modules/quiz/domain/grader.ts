@@ -55,6 +55,31 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/**
+ * Ep dap cua nguoi dung ve chuoi de so sanh.
+ *
+ * Cau hoi den tu DB nen gia tri co the la bat ky. `String(value)` tren object
+ * tra `"[object Object]"` — cau tra loi sai van duoc chuyen thanh chuoi roi
+ * cham sai ma khong bao gi, khoang cach bi chan do co chu dung hon mot dau
+ * thong bao. Chi nhan scalar, con lai tra chuoi rong de bi cham sai ro rang.
+ */
+function asAnswerText(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value).trim();
+  return '';
+}
+
+/**
+ * Loai cau hoi, chi chap nhan chuoi.
+ *
+ * Gia tri sai khong duoc ep bang `String()`: `"[object Object]"` se tra
+ * `checkByType[...]` la `undefined` va cau bi cham sai. Tra chuoi rong de
+ * `checkByType['']` — cung undefined — nhung la do sai ro rang.
+ */
+function asQuestionType(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 /** Tap hop so sanh — hoat dong cho ca Set so voi array/multi. */
 function sameSet(expected: readonly string[], actual: readonly string[]): boolean {
   if (expected.length !== actual.length) return false;
@@ -91,7 +116,7 @@ const checkByType: Record<string, (q: QuizQuestionLike, ans: unknown) => boolean
         }>)
       : [];
     return blanks.every((blank) => {
-      const userText = String(answer[blank.id] ?? '').trim();
+      const userText = asAnswerText(answer[blank.id]);
       if (!userText) return false;
       const accepted = blank.caseSensitive
         ? blank.correctAnswers
@@ -145,7 +170,7 @@ function sameSequence(expected: readonly string[], actual: readonly string[]): b
 function checkEmbedded(q: QuizQuestionLike, ans: unknown): boolean {
   const payload = payloadOf(q);
   if (!payload.answer) return true;
-  const nested = { ...q, type: String(payload.answerType ?? 'mcq'), payload: asRecord(payload.answer) };
+  const nested = { ...q, type: asQuestionType(payload.answerType) || 'mcq', payload: asRecord(payload.answer) };
   const checker = checkByType[nested.type];
   return checker ? checker(nested, ans) : false;
 }
@@ -197,7 +222,7 @@ const correctByType: Record<string, (q: QuizQuestionLike) => unknown> = {
 function embeddedCorrect(q: QuizQuestionLike): unknown {
   const payload = payloadOf(q);
   if (!payload.answer) return null;
-  const nested = { ...q, type: String(payload.answerType ?? 'mcq'), payload: asRecord(payload.answer) };
+  const nested = { ...q, type: asQuestionType(payload.answerType) || 'mcq', payload: asRecord(payload.answer) };
   return correctByType[nested.type]?.(nested) ?? null;
 }
 

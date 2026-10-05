@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
 
 /** Khuong giao duc trucuyen. */

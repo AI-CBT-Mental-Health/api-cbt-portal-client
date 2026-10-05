@@ -39,7 +39,7 @@ export class AuditService {
     await this.repo.save(row);
   }
 
-  async list(filters: { entity?: string; entityId?: string; actorId?: string; limit?: number }) {
+  async list(filters: { entity?: string; entityId?: string; actorId?: string; limit?: number }): Promise<AuditLog[]> {
     const qb = this.repo.createQueryBuilder('a');
     if (filters.entity) qb.andWhere('a.entity = :entity', { entity: filters.entity });
     if (filters.entityId) qb.andWhere('a.entityId = :entityId', { entityId: filters.entityId });

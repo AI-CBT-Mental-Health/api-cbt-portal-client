@@ -26,6 +26,6 @@ export class ContentService {
   private repo(table: string): Repository<Record<string, unknown>> {
     return this.dataSource.getRepository(
       table,
-    ) as unknown as Repository<Record<string, unknown>>;
+    );
   }
 }

@@ -460,7 +460,9 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         CONSTRAINT PK_problem_solving_records PRIMARY KEY (id),
         CONSTRAINT FK_psr_client FOREIGN KEY (client_id) REFERENCES users(id) ON DELETE CASCADE,
         CONSTRAINT CK_psr_step CHECK (solved_step IN ('S','O','L','V','E','D')),
-        CONSTRAINT CK_psr_status CHECK (implementation_status IN ('pending','in-progress','done'))
+        -- He gia tri chuan la underscore, dung chung cho ca therapy_sessions,
+        -- quiz_assignments, exercises.
+        CONSTRAINT CK_psr_status CHECK (implementation_status IN ('pending','in_progress','done'))
       )
     `);
     await queryRunner.query(

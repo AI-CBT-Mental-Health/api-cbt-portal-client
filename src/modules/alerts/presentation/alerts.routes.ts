@@ -162,7 +162,7 @@ export function createAlertsRouter(dataSource: DataSource): Router {
         patch.resolvedAt = new Date();
       }
 
-      await alertRepo.update({ id }, patch as never);
+      await alertRepo.update({ id }, patch);
       const updated = await alertRepo.findOneBy({ id });
 
       await audit.record({

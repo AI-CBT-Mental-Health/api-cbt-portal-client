@@ -27,7 +27,7 @@ export class ProblemSolvingRecord extends AppBaseEntity {
   chosenSolution!: string | null;
 
   @Column({ name: 'implementation_status', type: 'nvarchar', length: 20, default: 'pending' })
-  implementationStatus!: 'pending' | 'in-progress' | 'done';
+  implementationStatus!: 'pending' | 'in_progress' | 'done';
 
   @Column({ name: 'implementation_note', type: 'nvarchar', length: 2000, nullable: true })
   implementationNote!: string | null;

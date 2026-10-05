@@ -164,7 +164,7 @@ export function createQuizRouter(dataSource: DataSource): Router {
       if (req.user!.role === 'client') {
         const assigned = await assignmentRepo.exists({
           where: { quizId, clientId: req.user!.id },
-        } as never);
+        });
         if (!assigned) {
           throw AppError.forbidden('Ban chua duoc gan bai kiem tra nay');
         }
@@ -255,7 +255,7 @@ export function createQuizRouter(dataSource: DataSource): Router {
       const assignment = await assignmentRepo.findOne({
         where: { id: body.assignmentId },
         relations: { quiz: true },
-      } as never);
+      });
       if (!assignment) throw AppError.notFound('quiz assignment');
 
       if (req.user!.role === 'client' && assignment.clientId !== req.user!.id) {
@@ -264,7 +264,7 @@ export function createQuizRouter(dataSource: DataSource): Router {
 
       const questions = await questionRepo.find({ where: { quizId: assignment.quizId } });
       const result = gradeQuiz(
-        questions as unknown as QuizQuestionLike[],
+        questions,
         body.answers,
         { passingScore: assignment.quiz?.passingScore ?? 70 },
       );
@@ -379,7 +379,7 @@ export function createQuizRouter(dataSource: DataSource): Router {
       const assignment = await assignmentRepo.findOne({
         where: { id },
         relations: { quiz: true, attempts: true },
-      } as never);
+      });
       if (!assignment) throw AppError.notFound('quiz assignment');
 
       if (req.user!.role === 'client' && assignment.clientId !== req.user!.id) {

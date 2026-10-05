@@ -1,5 +1,4 @@
-import { Column, Entity, Index, OneToMany } from 'typeorm';
-import type { QuizQuestionType } from '../../config/constants.js';
+import { Column, Entity, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import { QuizQuestion } from './QuizQuestion.js';
 

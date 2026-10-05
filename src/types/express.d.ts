@@ -8,7 +8,7 @@ export interface AuthenticatedUser {
 }
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
+   
   namespace Express {
     interface Request {
       /** Nguoi dung da xac thuc, do auth middleware gan. */
