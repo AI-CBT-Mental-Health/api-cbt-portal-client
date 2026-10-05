@@ -38,7 +38,7 @@ export class QuizAssignment extends AppBaseEntity {
   dueDate!: Date | null;
 
   @Column({ type: 'nvarchar', length: 20, default: 'assigned' })
-  status!: 'assigned' | 'in-progress' | 'completed';
+  status!: 'assigned' | 'in_progress' | 'completed';
 
   @Column({ type: 'int', nullable: true })
   score!: number | null;

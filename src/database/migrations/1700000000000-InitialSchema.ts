@@ -721,7 +721,9 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         -- va NO ACTION la gia tri duy nhat duoc phep tren duong cycle.
         CONSTRAINT FK_ts_counselor FOREIGN KEY (counselor_id) REFERENCES users(id) ON DELETE NO ACTION,
         CONSTRAINT FK_ts_recurring FOREIGN KEY (recurring_rule_id) REFERENCES recurring_rules(id) ON DELETE SET NULL,
-        CONSTRAINT CK_ts_status CHECK (status IN ('scheduled','completed','cancelled','no-show'))
+        // 'in_progress' = buoi dang dien ra. Can duoi khac cua `'scheduled`
+        // (chua bat dau) va `'completed'` (da xong).
+        CONSTRAINT CK_ts_status CHECK (status IN ('scheduled','in_progress','completed','cancelled','no-show'))
       )
     `);
     await queryRunner.query(
@@ -796,7 +798,8 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         deleted_at     datetime2      NULL,
         CONSTRAINT PK_exercises PRIMARY KEY (id),
         CONSTRAINT FK_ex_client FOREIGN KEY (client_id) REFERENCES users(id) ON DELETE CASCADE,
-        CONSTRAINT CK_ex_status CHECK (status IN ('assigned','submitted','graded'))
+        -- 'in_progress' = bai dang lam, chua nop. Khop FE (`ClientExercisesPage.jsx`).
+        CONSTRAINT CK_ex_status CHECK (status IN ('assigned','in_progress','submitted','graded'))
       )
     `);
     await queryRunner.query(
@@ -861,7 +864,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         CONSTRAINT PK_quiz_assignments PRIMARY KEY (id),
         CONSTRAINT FK_qa_client FOREIGN KEY (client_id) REFERENCES users(id) ON DELETE CASCADE,
         CONSTRAINT FK_qa_quiz FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE,
-        CONSTRAINT CK_qa_status CHECK (status IN ('assigned','in-progress','completed'))
+        CONSTRAINT CK_qa_status CHECK (status IN ('assigned','in_progress','completed'))
       )
     `);
     await queryRunner.query(

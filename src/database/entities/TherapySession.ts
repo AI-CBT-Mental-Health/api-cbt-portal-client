@@ -42,7 +42,7 @@ export class TherapySession extends AppBaseEntity {
   durationMin!: number;
 
   @Column({ type: 'nvarchar', length: 20, default: 'scheduled' })
-  status!: 'scheduled' | 'completed' | 'cancelled' | 'no-show';
+  status!: 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'no-show';
 
   @Column({ type: 'nvarchar', length: 20, default: 'video' })
   type!: string;

@@ -29,7 +29,7 @@ export class Exercise extends AppBaseEntity {
   sessionId!: string | null;
 
   @Column({ type: 'nvarchar', length: 20, default: 'assigned' })
-  status!: 'assigned' | 'submitted' | 'graded';
+  status!: 'assigned' | 'in_progress' | 'submitted' | 'graded';
 
   @Column({ name: 'submitted_at', type: 'datetime2', nullable: true })
   submittedAt!: Date | null;
