@@ -72,6 +72,61 @@ function toDateString(value: unknown): string | null {
   return String(value).slice(0, 10);
 }
 
+/**
+ * Bo giai FK treo trong mock data cua frontend.
+ *
+ * Mock khong nhat quan giua cac file: `clients.json` dung `c-001`,
+ * `schedule.json` lai dung `client-001` va `counselor-1`, trong khi
+ * `counselors.json` chi co `t-001`..`t-006`. Con tro nhu vay se lam INSERT
+ * that bai (FK error 547) neu giu nguyen.
+ *
+ * Giai phap: chuan hoa id ve mot he thong bang bang tra cuu, KHONG sua file
+ * mock (frontend dang dung chung).
+ *
+ * LUU Y: resolver KHONG ghi nho trang thai "da dung". Mot counselor duoc gan
+ * cho nhieu client la chuyen binh thuong — khoa trang thai se lam mat nhung
+ * lien ket do.
+ */
+class IdResolver {
+  /** id trong mock -> id trong DB. */
+  private readonly alias = new Map<string, string>();
+
+  /** Cac id DB da duoc khai bao (dung khi can tao user "treo" cho FK). */
+  private readonly known = new Set<string>();
+
+  register(dbId: string, mockIds: readonly string[] = []): void {
+    this.known.add(dbId);
+    for (const mockId of mockIds) {
+      // Id da co chu khong bi ghi de — thu tu khai bao la thu tu uu tien.
+      if (!this.alias.has(mockId)) this.alias.set(mockId, dbId);
+    }
+  }
+
+  /** Id DB co ton tai khong. */
+  exists(dbId: string): boolean {
+    return this.known.has(dbId);
+  }
+
+  /**
+   * Tra id DB hop le cho `mockId`, hoac null neu khong ton tai.
+   *
+   * @param table Ten bang — chi dung de bao loi.
+   * @param column Ten cot — chi dung de bao loi.
+   */
+  resolve(mockId: string | null | undefined, table: string, column: string): string | null {
+    if (!mockId) return null;
+    const dbId = this.alias.get(mockId);
+    if (!dbId) {
+      logger.warn(
+        { mockId, table, column },
+        'FK tro khong ton tai trong mock — de NULL thay vi lam that bai INSERT',
+      );
+      return null;
+    }
+    return dbId;
+  }
+}
+
 /** Counselor trong JSON dung id `t-001`; entity dung `id` = user id nen giu nguyen. */
 interface FeCounselor {
   id: string;
@@ -125,25 +180,33 @@ export async function runSeeds(): Promise<void> {
   const password = env.SEED_DEMO_PASSWORD;
   const passwordHash = await hash(password, env.BCRYPT_ROUNDS);
   const counts: Record<string, number> = {};
+  const ids = new IdResolver();
 
   // ─── 1. Users: 4 demo account + 6 counselor + 5 client + 2 supervisor + 2 admin ──
   const userRepo = AppDataSource.getRepository(User);
 
+  /**
+   * 4 tai kho demo de dang nhap thu cong.
+   *
+   * Email phai NAMESPACE `demo.` — JSON mock cua frontend da dung
+   * `client@cbt.vn` cho client `c-001`, `therapist@cbt.vn` cho `t-001`, ...
+   * Dung lai email do se vi pham `UQ_users_email`.
+   */
   const demoAccounts: Array<{ id: string; email: string; fullName: string; role: string }> = [
-    { id: 'demo-client', email: 'client@cbt.vn', fullName: 'Client Demo', role: 'client' },
+    { id: 'demo-client', email: 'demo.client@cbt.vn', fullName: 'Client Demo', role: 'client' },
     {
       id: 'demo-therapist',
-      email: 'therapist@cbt.vn',
+      email: 'demo.therapist@cbt.vn',
       fullName: 'Therapist Demo',
       role: 'therapist',
     },
     {
       id: 'demo-supervisor',
-      email: 'supervisor@cbt.vn',
+      email: 'demo.supervisor@cbt.vn',
       fullName: 'Supervisor Demo',
       role: 'supervisor',
     },
-    { id: 'demo-admin', email: 'admin@cbt.vn', fullName: 'Admin Demo', role: 'admin' },
+    { id: 'demo-admin', email: 'demo.admin@cbt.vn', fullName: 'Admin Demo', role: 'admin' },
   ];
 
   for (const account of demoAccounts) {
@@ -166,6 +229,11 @@ export async function runSeeds(): Promise<void> {
   // ─── 2. Counselors ─────────────────────────────────────────────────
   const feCounselors = readFe<{ counselors: FeCounselor[] }>('counselors').counselors;
   const counselorRepo = AppDataSource.getRepository(CounselorProfile);
+
+  // `schedule.json` tro toi `counselor-1`; `counselors.json` dinh danh `t-001`.
+  feCounselors.forEach((c, index) => {
+    ids.register(c.id, [`counselor-${index + 1}`, `counselor-${c.id}`]);
+  });
 
   for (const c of feCounselors) {
     // Counselor chua co user rieng trong JSON -> tao user cung mat khau demo.
@@ -218,6 +286,17 @@ export async function runSeeds(): Promise<void> {
   const feClients = readFe<{ clients: FeClient[] }>('clients').clients;
   const clientRepo = AppDataSource.getRepository(ClientProfile);
 
+  /**
+   * Dang ky alias cho tung client. `schedule.json` tro toi `client-001`
+   * trong khi `clients.json` dinh danh la `c-001` — ca hai cung mot nguoi.
+   * Thu tu khai bao quan trong: id trong `clients.json` la "chu".
+   */
+  feClients.forEach((c, index) => {
+    const aliases = [c.id, `client-00${index + 1}`, `client-${c.id}`];
+    ids.register(c.id, aliases.filter((a) => a !== c.id));
+    ids.register(c.id, [c.id]);
+  });
+
   for (const c of feClients) {
     if (!(await userRepo.exists({ where: { id: c.id } }))) {
       await userRepo.save(
@@ -234,6 +313,11 @@ export async function runSeeds(): Promise<void> {
       );
     }
 
+    // Counselor co that khong co trong `counselors.json` (vd `t-007`) -> NULL.
+    const assigned = c.assignedCounselorId
+      ? ids.resolve(c.assignedCounselorId, 'client_profiles', 'assigned_counselor_id')
+      : null;
+
     const profile = clientRepo.create({
       id: `clp-${c.id}`,
       userId: c.id,
@@ -247,7 +331,7 @@ export async function runSeeds(): Promise<void> {
       lastSessionAt: toDate(c.lastSessionAt),
       totalSessions: c.totalSessions,
       anonCode: c.anonCode,
-      assignedCounselorId: c.assignedCounselorId,
+      assignedCounselorId: assigned,
     });
     await clientRepo.save(profile);
   }
@@ -318,10 +402,12 @@ export async function runSeeds(): Promise<void> {
         bio: null,
         specialties: [],
       }));
-    for (const counselorId of s.supervisees ?? []) {
+    for (const mockCounselorId of s.supervisees ?? []) {
+      // `supervisees` trong mock dung id he khac (`t-001` hoac `counselor-1`).
+      const counselorId = ids.resolve(mockCounselorId, 'supervisor_counselor', 'counselor_id');
+      if (!counselorId) continue;
       const linkId = `scl-${s.id}-${counselorId}`;
-      await linkRepo.save(
-        linkRepo.create({ id: linkId, supervisorId: s.id, counselorId }));
+      await linkRepo.save(linkRepo.create({ id: linkId, supervisorId: s.id, counselorId }));
     }
   }
   counts.supervisors = feAdmins.supervisors.length;
@@ -375,8 +461,8 @@ export async function runSeeds(): Promise<void> {
     await alertRepo.save(
       alertRepo.create({
         id: a.id,
-        clientId: a.clientId,
-        counselorId: a.counselorId,
+        clientId: ids.resolve(a.clientId, 'alerts', 'client_id'),
+        counselorId: ids.resolve(a.counselorId, 'alerts', 'counselor_id'),
         // JSON co `in-review` — mapping sang trang thai trong DB.
         severity: (a.severity as 'low' | 'medium' | 'high') ?? 'medium',
         type: a.type,
@@ -384,7 +470,9 @@ export async function runSeeds(): Promise<void> {
         description: a.description,
         triggeredAt: toDate(a.createdAt),
         status: mapAlertStatus(a.status),
-        assignedToId: a.assignedTo,
+        assignedToId: a.assignedTo
+          ? ids.resolve(a.assignedTo, 'alerts', 'assigned_to_id')
+          : null,
         resolutionNotes: null,
         resolvedAt: null,
       }));
@@ -426,9 +514,9 @@ export async function runSeeds(): Promise<void> {
     await sessionRepo.save(
       sessionRepo.create({
         id,
-        clientId: (s.clientId as string) ?? null,
+        clientId: ids.resolve(s.clientId as string, 'therapy_sessions', 'client_id'),
         clientName: (s.clientName as string) ?? null,
-        counselorId: (s.counselorId as string) ?? null,
+        counselorId: ids.resolve(s.counselorId as string, 'therapy_sessions', 'counselor_id'),
         courseId: (s.courseId as string) ?? null,
         sessionNumber: s.sessionNumber != null ? Number(s.sessionNumber) : null,
         title: (s.title as string) ?? null,
@@ -542,8 +630,8 @@ export async function runSeeds(): Promise<void> {
     await exerciseRepo.save(
       exerciseRepo.create({
         id: e.id,
-        clientId: String(e.clientId),
-        counselorId: (e.counselorId as string) ?? null,
+        clientId: ids.resolve(String(e.clientId), 'exercises', 'client_id') ?? '',
+        counselorId: ids.resolve(e.counselorId as string, 'exercises', 'counselor_id'),
         title: String(e.title),
         description: (e.description as string) ?? null,
         dueDate: toDateString(e.dueDate),
@@ -620,8 +708,8 @@ export async function runSeeds(): Promise<void> {
     await quizAssignmentRepo.save(
       quizAssignmentRepo.create({
         id: a.id,
-        therapistId: (a.therapistId as string) ?? null,
-        clientId: String(a.clientId),
+        therapistId: ids.resolve(a.therapistId as string, 'quiz_assignments', 'therapist_id'),
+        clientId: ids.resolve(String(a.clientId), 'quiz_assignments', 'client_id') ?? '',
         clientName: (a.clientName as string) ?? null,
         courseId: (a.courseId as string) ?? null,
         sessionId: a.sessionId != null ? Number(a.sessionId) : null,
@@ -792,7 +880,7 @@ export async function runSeeds(): Promise<void> {
     await moodRepo.save(
       moodRepo.create({
         id: m.id,
-        clientId: m.clientId,
+        clientId: ids.resolve(m.clientId, 'mood_logs', 'client_id') ?? '',
         loggedOn: toDateString(m.date) ?? new Date().toISOString().slice(0, 10),
         mood: Number(m.mood ?? 5),
         energy: Number(m.energy ?? 5),
@@ -824,10 +912,86 @@ function mapAlertStatus(status: string): 'pending' | 'acknowledged' | 'resolved'
     case 'dismissed':
       return 'dismissed';
     case 'in-review':
+    case 'in_review':
     case 'acknowledged':
       return 'acknowledged';
     default:
       return 'pending';
+  }
+}
+
+/**
+ * Buoi hen: mock tron ve hai he ten (`in_progress` o `schedule.json`,
+ * `in-progress` o `sessions.json`). Backend chon mot he chuan: underscore
+ * `in_progress`, khop voi UI cua frontend (`SessionEvent.jsx`, `icsExporter.js`).
+ */
+function mapSessionStatus(
+  status: string | undefined,
+): 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'no-show' {
+  switch (status) {
+    case 'completed':
+      return 'completed';
+    case 'cancelled':
+    case 'canceled':
+      return 'cancelled';
+    case 'no-show':
+    case 'no_show':
+    case 'absent':
+      return 'no-show';
+    // Ca hai bien the deu dua ve `in_progress` — buoi dang dien ra.
+    case 'in_progress':
+    case 'in-progress':
+    case 'ongoing':
+      return 'in_progress';
+    default:
+      return 'scheduled';
+  }
+}
+
+/**
+ * Bai tap: mock dung `not-started` / `in-progress` / `graded`, entity dung
+ * `assigned` / `submitted` / `graded`. `not-started` -> `assigned` vi day la
+ * trang thai "moi giao, chua lam gi".
+ */
+function mapExerciseStatus(
+  status: string | undefined,
+): 'assigned' | 'in_progress' | 'submitted' | 'graded' {
+  switch (status) {
+    case 'graded':
+      return 'graded';
+    case 'submitted':
+    case 'in-progress':
+    case 'in_progress':
+      return 'submitted';
+    case 'not-started':
+    case 'not_started':
+    case 'new':
+    case 'assigned':
+      return 'assigned';
+    default:
+      return 'assigned';
+  }
+}
+
+/**
+ * Bai quiz: FE tinh `overdue` theo `dueDate` (`assignmentFilters.js`), khong
+ * luu rieng. Mock van ghi `overdue` cho 1 ban, nen map nguoc ve trang thai
+ * goc de API suy lai dung nhu FE.
+ */
+function mapQuizAssignmentStatus(
+  status: string | undefined,
+): 'assigned' | 'in_progress' | 'completed' {
+  switch (status) {
+    case 'completed':
+      return 'completed';
+    case 'in_progress':
+    case 'in-progress':
+      return 'in_progress';
+    // `overdue` la trang thai tinh ra bien, khong phai gia tri luu tru.
+    case 'overdue':
+      return 'in_progress';
+    default:
+      return 'assigned';
   }
 }
 

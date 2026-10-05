@@ -85,7 +85,11 @@ describe('phq9SeverityFromScore — nhung diem bien', () => {
   it('cat score ngoai 0-27 vao bien', () => {
     expect(phq9SeverityFromScore(-5).severity).toBe('minimal');
     expect(phq9SeverityFromScore(999).severity).toBe('severe');
-    expect(phq9SeverityFromScore(999).score).toBeUndefined(); // khong tra ve score
+  });
+
+  it('khong tra ve score (chi tra severity bang) — score do scorePhq9 lo', () => {
+    // `phq9SeverityFromScore` tra `Phq9Severity`, khong phai `Phq9Result`.
+    expect(phq9SeverityFromScore(20)).not.toHaveProperty('score');
   });
 
   it('lam tron score thap phan theo Math.round (14.5 -> 15) — chuyen tie sang bang tren', () => {

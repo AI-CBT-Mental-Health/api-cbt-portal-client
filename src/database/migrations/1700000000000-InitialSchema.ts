@@ -757,7 +757,9 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         client_id     nvarchar(64)  NOT NULL,
         handout_id    nvarchar(64)  NOT NULL,
         session_id    nvarchar(64)  NULL,
-        values        nvarchar(max) NULL,
+        -- [values] la RESERVED KEYWORD cua T-SQL (loi 156). Noi dung
+        -- bai tap da nop luu dang JSON nen ten cot giu nguyen.
+        [values]       nvarchar(max) NULL,
         status        nvarchar(20)  NOT NULL CONSTRAINT DF_hs_status DEFAULT 'draft',
         reviewed_by   nvarchar(64)  NULL,
         feedback      nvarchar(2000) NULL,
@@ -981,7 +983,9 @@ export class InitialSchema1700000000000 implements MigrationInterface {
     await queryRunner.query(`
       CREATE TABLE platform_stats (
         id         nvarchar(64)  NOT NULL,
-        key        nvarchar(64)  NOT NULL,
+        -- [key] la RESERVED KEYWORD cua T-SQL (loi 156). Ten entity giu
+        -- nguyen "key" de khop frontend.
+        [key]      nvarchar(64)  NOT NULL,
         value      int           NOT NULL CONSTRAINT DF_ps_value DEFAULT 0,
         suffix     nvarchar(20)  NULL,
         label      nvarchar(255) NOT NULL,
@@ -991,7 +995,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         updated_at datetime2     NOT NULL CONSTRAINT DF_ps_updated DEFAULT SYSUTCDATETIME(),
         deleted_at datetime2     NULL,
         CONSTRAINT PK_platform_stats PRIMARY KEY (id),
-        CONSTRAINT UQ_platform_stats_key UNIQUE (key)
+        CONSTRAINT UQ_platform_stats_key UNIQUE ([key])
       )
     `);
 
