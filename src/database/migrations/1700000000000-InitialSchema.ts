@@ -116,7 +116,12 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         CONSTRAINT UQ_client_profiles_user UNIQUE (user_id),
         CONSTRAINT UQ_client_profiles_anon UNIQUE (anon_code),
         CONSTRAINT FK_client_profiles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-        CONSTRAINT FK_client_profiles_counselor FOREIGN KEY (assigned_counselor_id) REFERENCES users(id) ON DELETE SET NULL,
+        -- NO ACTION (khong SET NULL): nhieu duong CASCADE vao bang "users"
+        -- qua user_id/therapist_id/supervisor_id. SQL Server 1785 "may cause
+        -- cycles or multiple cascade paths" — no chi nhan SET NULL/NO ACTION
+        -- cho FK thuoc duong cycle. assigned_counselor_id la con tro, nen xoa
+        -- counselor se bi chan thay vi tu NULL hoa — dung cho du lieu lam sang.
+        CONSTRAINT FK_client_profiles_counselor FOREIGN KEY (assigned_counselor_id) REFERENCES users(id) ON DELETE NO ACTION,
         CONSTRAINT CK_client_profiles_sev CHECK (severity IS NULL OR severity IN ('minimal','mild','moderate','moderately-severe','severe'))
       )
     `);
@@ -128,8 +133,8 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         title       nvarchar(255)  NULL,
         bio         nvarchar(2000) NULL,
         specialties nvarchar(max)  NULL,
-        created_at  datetime2      NOT NULL CONSTRAINT DF_sp_created DEFAULT SYSUTCDATETIME(),
-        updated_at  datetime2      NOT NULL CONSTRAINT DF_sp_updated DEFAULT SYSUTCDATETIME(),
+        created_at  datetime2      NOT NULL CONSTRAINT DF_supprof_created DEFAULT SYSUTCDATETIME(),
+        updated_at  datetime2      NOT NULL CONSTRAINT DF_supprof_updated DEFAULT SYSUTCDATETIME(),
         deleted_at  datetime2      NULL,
         CONSTRAINT PK_supervisor_profiles PRIMARY KEY (id),
         CONSTRAINT UQ_supervisor_profiles_user UNIQUE (user_id),
@@ -163,7 +168,10 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         CONSTRAINT PK_supervisor_counselor PRIMARY KEY (id),
         CONSTRAINT UQ_supervisor_counselor UNIQUE (supervisor_id, counselor_id),
         CONSTRAINT FK_sc_supervisor FOREIGN KEY (supervisor_id) REFERENCES users(id) ON DELETE CASCADE,
-        CONSTRAINT FK_sc_counselor FOREIGN KEY (counselor_id) REFERENCES users(id) ON DELETE CASCADE
+        -- NO ACTION: SQL Server chi cho phep MOT duong CASCADE toi mot bang.
+        -- Bang nay co ca supervisor_id va counselor_id tro vao users nen cai
+        -- thu hai phai NO ACTION (loi 1785).
+        CONSTRAINT FK_sc_counselor FOREIGN KEY (counselor_id) REFERENCES users(id) ON DELETE NO ACTION
       )
     `);
 
@@ -274,8 +282,11 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         client_id               nvarchar(64)   NOT NULL,
         ideation                bit            NOT NULL CONSTRAINT DF_sra_ideation DEFAULT 0,
         reasons_for_living      bit            NOT NULL CONSTRAINT DF_sra_rfl DEFAULT 0,
-        intent                  bit            NOT NULL CONSTRAINT DF_sra_intent DEFAULT 0,
-        plan                    bit            NOT NULL CONSTRAINT DF_sra_plan DEFAULT 0,
+        -- [intent] va [plan] la RESERVED KEYWORD cua T-SQL (loi 156).
+        -- SQL Server chi chap nhan khi bo ngoac vuong. C-SSRS theo Provider
+        -- Guide p.57 dung dung hai muc nay nen giu ten nguyen.
+        [intent]               bit            NOT NULL CONSTRAINT DF_sra_intent DEFAULT 0,
+        [plan]                 bit            NOT NULL CONSTRAINT DF_sra_plan DEFAULT 0,
         hopelessness            bit            NOT NULL CONSTRAINT DF_sra_hopeless DEFAULT 0,
         reasons_for_hopelessness nvarchar(max) NULL,
         risk_level              nvarchar(16)   NOT NULL,
@@ -653,7 +664,10 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         deleted_at    datetime2    NULL,
         CONSTRAINT PK_enrollments PRIMARY KEY (id),
         CONSTRAINT FK_en_client FOREIGN KEY (client_id) REFERENCES users(id) ON DELETE CASCADE,
-        CONSTRAINT FK_en_curriculum FOREIGN KEY (curriculum_id) REFERENCES treatment_curricula(id) ON DELETE CASCADE,
+        -- NO ACTION: SQL Server chi cho phep MOT duong CASCADE toi cung
+        -- mot bang (loi 1785). enrollments.client_id va
+        -- enrollments.curriculum_id deu tro ve bang da co duong cascade khac.
+        CONSTRAINT FK_en_curriculum FOREIGN KEY (curriculum_id) REFERENCES treatment_curricula(id) ON DELETE NO ACTION,
         CONSTRAINT CK_en_progress CHECK (progress >= 0 AND progress <= 100),
         CONSTRAINT CK_en_status CHECK (status IN ('active','completed','paused','dropped'))
       )
@@ -702,7 +716,10 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         deleted_at         datetime2      NULL,
         CONSTRAINT PK_therapy_sessions PRIMARY KEY (id),
         CONSTRAINT FK_ts_client FOREIGN KEY (client_id) REFERENCES users(id) ON DELETE CASCADE,
-        CONSTRAINT FK_ts_counselor FOREIGN KEY (counselor_id) REFERENCES users(id) ON DELETE SET NULL,
+        -- NO ACTION: client_id (CASCADE) + counselor_id deu tro vao users.
+        -- SQL Server chi cho phep MOT duong cascade toi mot bang (loi 1785),
+        -- va NO ACTION la gia tri duy nhat duoc phep tren duong cycle.
+        CONSTRAINT FK_ts_counselor FOREIGN KEY (counselor_id) REFERENCES users(id) ON DELETE NO ACTION,
         CONSTRAINT FK_ts_recurring FOREIGN KEY (recurring_rule_id) REFERENCES recurring_rules(id) ON DELETE SET NULL,
         CONSTRAINT CK_ts_status CHECK (status IN ('scheduled','completed','cancelled','no-show'))
       )

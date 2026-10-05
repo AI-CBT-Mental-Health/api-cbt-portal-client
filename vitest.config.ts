@@ -12,8 +12,9 @@ export default defineConfig({
     globals: false,
     setupFiles: ['tests/setup/env.ts'],
     // Test integration dung chung MSSQL nen chay serial de tranh race.
+    // Vitest 4+: `poolOptions.forks.singleFork` -> top-level `maxWorkers: 1`.
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1,
     testTimeout: 30_000,
     hookTimeout: 60_000,
     coverage: {

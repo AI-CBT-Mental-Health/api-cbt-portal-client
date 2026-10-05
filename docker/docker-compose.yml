@@ -13,7 +13,12 @@ services:
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Your_strong!Passw0rd}
       MSSQL_TCP_PORT: '1433'
     ports:
-      - '1433:1433'
+      # Port host KHONG cung 1433. SQL Server Express (MSSQL16) tren may
+      # Windows thuong da chiem 1433 — hai listener cung cong viec thi may
+      # nao trong hai thang duoc "may do", app ket noi nham sai server.
+      # Do do: container van listen 1437, host map sang 1433 neu con trong;
+      # mac dinh 1437 de khong phu thuoc thu tu.
+      - '${DB_HOST_PORT:-1437}:1433'
     volumes:
       - mssql-data:/var/opt/mssql
     healthcheck:

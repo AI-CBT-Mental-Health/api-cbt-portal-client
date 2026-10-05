@@ -88,11 +88,12 @@ describe('phq9SeverityFromScore — nhung diem bien', () => {
     expect(phq9SeverityFromScore(999).score).toBeUndefined(); // khong tra ve score
   });
 
-  it('lam tron score thap phan theo Math.round', () => {
-    // 9.4 -> 9 (mild), 9.6 -> 10 (moderate). Chuyen tie sang bang ke tren.
+  it('lam tron score thap phan theo Math.round (14.5 -> 15) — chuyen tie sang bang tren', () => {
+    // Math.round(14.5) = 15 → moderately-severe, khong phai moderate.
+    expect(phq9SeverityFromScore(14.4).severity).toBe('moderate');
+    expect(phq9SeverityFromScore(14.5).severity).toBe('moderately-severe');
     expect(phq9SeverityFromScore(9.4).severity).toBe('mild');
     expect(phq9SeverityFromScore(9.6).severity).toBe('moderate');
-    expect(phq9SeverityFromScore(14.5).severity).toBe('moderate');
   });
 
   it('NaN / undefined -> minimal (khong throw)', () => {

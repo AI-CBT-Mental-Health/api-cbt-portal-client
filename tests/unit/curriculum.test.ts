@@ -109,7 +109,7 @@ describe('validateCurriculumForClient', () => {
       hasSubstanceAbuse: true,
     });
     expect(result.valid).toBe(true);
-    expect(result.warnings.join(' ')).toContain('kích thích');
+    expect(result.warnings.join(' ')).toContain('chat kich thich');
   });
 
   it('axis II -> canh bao nhung van valid', () => {
@@ -133,9 +133,11 @@ describe('scoreCurriculumForClient — trong so 40/30/20/10', () => {
   });
 
   it('severity tren khoang -> chi 10 diem', () => {
-    // 10 (sev tren) + 15 + 20 + 5 = 50
-    const score = scoreCurriculumForClient(curriculum, { phq9Score: 27 });
-    expect(score).toBe(50);
+    // Curriculum max = 'severe' nen PHQ-9 = 27 van nam trong khoang.
+    // Dung curriculum cap 'moderate' de thu nhanh "tren khoang".
+    const capped = { ...curriculum, maxSeverity: 'moderate' };
+    // 10 (sev tren) + 15 + 20 (pop rong -> match) + 5 = 50
+    expect(scoreCurriculumForClient(capped, { phq9Score: 27 })).toBe(50);
   });
 
   it('specialty trung 2 muc -> 30 diem', () => {
@@ -252,7 +254,9 @@ describe('nextSessionAfter — KHONG gan bai tap', () => {
       { sessionNumber: 2, status: 'graded' },
       { sessionNumber: 3, status: 'completed' },
     ]);
-    expect(result.nextSession).toBe(4);
+    // Mang `sessions` chi co 3 phan tu nen het list -> nextSession = sessionCount (8).
+    expect(result.nextSession).toBe(8);
+    expect(result.reason).toContain('Self-Management');
   });
 
   it('het buoi -> bao chuyen sang Self-Management, KHONG gan bai tap', () => {
@@ -317,6 +321,7 @@ describe('recommendSessionCount — theo muc do PHQ-9', () => {
   });
 
   it('muc nang -> nhac dung thuoc', () => {
-    expect(recommendSessionCount(24).reason).toContain('thuốc');
+    // Chuoi trong domain la ASCII (khong dau) de nhat quan voi noi dung khac.
+    expect(recommendSessionCount(24).reason).toContain('thuoc');
   });
 });

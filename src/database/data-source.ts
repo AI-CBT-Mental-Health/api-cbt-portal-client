@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { env, isProduction } from '../config/env.js';
 import { logger } from '../core/logger/logger.js';
 import { ENTITIES } from './entities/index.js';
+import { InitialSchema1700000000000 } from './migrations/1700000000000-InitialSchema.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -46,6 +47,11 @@ export const AppDataSource = new DataSource({
     },
   },
 
+  // Migration phai khai bao TRUOC `initialize()`. TypeORM 1.x chi build
+  // `dataSource.migrations` mot lan trong `initialize()` tu `options.migrations`
+  // — goi `setOptions({ migrations })` sau do se bi bo qua (CLI migration
+  // da gap loi nay: `applied: 0` ma schema khong tao gi).
+  migrations: [InitialSchema1700000000000],
   migrationsTableName: 'migrations',
 });
 
