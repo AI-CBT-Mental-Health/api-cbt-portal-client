@@ -54,6 +54,21 @@ const FIELD_TO_COLUMN = {
 };
 
 /**
+ * Gia tri mock ma seed co mapper rieng (`run-seeds.ts`).
+ * Liet ke o day de `check-enums` KHONG canh bao — script chi can bat cac
+ * gia tri CHUA co mapper, nguon loi tiep theo.
+ *
+ * Map `<table>.<column>` -> Set<gia tri mock hop le>.
+ */
+const SEED_NORMALIZED = {
+  'alerts.status': new Set(['in-review', 'in_review']),
+  'client_profiles.severity': new Set(['moderately_severe', 'mod-severe']),
+  'exercises.status': new Set(['in-progress', 'not-started', 'not_started', 'new']),
+  'therapy_sessions.status': new Set(['in-progress', 'in_progress', 'ongoing', 'canceled', 'no_show', 'absent']),
+  'quiz_assignments.status': new Set(['overdue', 'in-progress']),
+};
+
+/**
  * Parse `CREATE TABLE` + `CHECK (col IN (...))` tu migration, theo bang.
  *
  * Khong the regex don gian: trong migration, `CREATE TABLE` nam trong template
@@ -155,6 +170,9 @@ for (const [path, actual] of mock) {
   if (!check) continue;
 
   for (const value of actual) {
+    // Bo qua neu seed co mapper (script chi canh bao gia tri CHUA duoc map).
+    const seedKey = `${table}.${column}`;
+    if (SEED_NORMALIZED[seedKey]?.has(value)) continue;
     if (check.values.has(value)) continue;
     const key = `${table}.${column}=${value}`;
     if (!problems.has(key)) {

@@ -23,7 +23,8 @@ const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const listQuizSchema = z.object({
   quizId: z.string().max(64).optional(),
   clientId: z.string().max(64).optional(),
-  status: z.enum(['assigned', 'in-progress', 'completed']).optional(),
+  // Gia tri phai khop `QuizAssignment.status` va `CK_qa_status` trong migration.
+  status: z.enum(['assigned', 'in_progress', 'completed']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 

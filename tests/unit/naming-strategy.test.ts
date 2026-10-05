@@ -49,7 +49,11 @@ describe('entity columns resolve thanh ten cot hop le', () => {
   for (const entry of storage.columns) {
     const property = String(entry.propertyName);
     const customName = entry.options.name ? String(entry.options.name) : undefined;
-    resolved.set(`${entry.target.name}.${property}`, strategy.columnName(property, customName, []));
+    // `entry.target` la `Function | string`: TypeORM cho phep khai bao entity
+    // duoi dang ten (string). Chi entity class moi co `.name` de doc.
+    const targetName =
+      typeof entry.target === 'string' ? entry.target : entry.target.name;
+    resolved.set(`${targetName}.${property}`, strategy.columnName(property, customName, []));
   }
 
   it('co it nhat mot cot duoc resolve', () => {

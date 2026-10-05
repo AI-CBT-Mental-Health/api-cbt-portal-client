@@ -264,7 +264,7 @@ export function createDashboardRouter(dataSource: DataSource): Router {
       const quizStats = {
         total: assignments.length,
         completed: assignments.filter((a) => a.status === 'completed').length,
-        inProgress: assignments.filter((a) => a.status === 'in-progress').length,
+        inProgress: assignments.filter((a) => a.status === 'in_progress').length,
         averageScore: (() => {
           const scored = assignments.filter((a) => a.score != null && a.maxScore);
           if (scored.length === 0) return 0;
