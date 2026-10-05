@@ -42,5 +42,12 @@ export class CurriculumTemplate extends AppBaseEntity {
 
   /** Mang session goc, giu nguyen de clone. */
   @Column({ type: 'simple-json', nullable: true })
-  sessions!: unknown[] | null;
+  sessions!: Array<{
+    number?: number;
+    title?: string;
+    durationMin?: number | null;
+    objectives?: string[];
+    agenda?: string[];
+    description?: string;
+  }> | null;
 }

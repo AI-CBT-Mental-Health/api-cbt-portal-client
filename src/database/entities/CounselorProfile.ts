@@ -45,8 +45,13 @@ export class CounselorProfile extends AppBaseEntity {
   @Column({ name: 'next_available_at', type: 'datetime2', nullable: true })
   nextAvailableAt!: Date | null;
 
+  /**
+   * Bang giao duc — moi phan tu `{ year, degree, institution }`.
+   * JSON frontend giu nguyen shape nay nen luu thang vao simple-json
+   * thay vi tach thanh nhieu cot (khong co query theo bang cap).
+   */
   @Column({ type: 'simple-json', nullable: true })
-  education!: string[] | null;
+  education!: Array<{ year: number; degree: string; institution: string }> | null;
 
   /** Provider Guide p.11 — nhom danh phu hop. */
   @Column({ name: 'population_suitability', type: 'simple-json', nullable: true })

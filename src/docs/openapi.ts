@@ -281,6 +281,13 @@ export const openApiSpec: OpenApiSpec = {
       CaseConceptualization: { type: 'object', additionalProperties: true },
       ProblemListItem: { type: 'object', additionalProperties: true },
     },
+    responses: {
+      BadRequest: { description: 'Yeu cau khong hop le', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      Unauthorized: { description: 'Chua xac thuc hoac token het han', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      Forbidden: { description: 'Khong du quyen cho role hien tai', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      NotFound: { description: 'Khong tim thay tai nguyen', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      Conflict: { description: 'Xung dot du lieu', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+    },
   },
   paths: {
     // ─── Auth ────────────────────────────────────────────────────────
@@ -637,7 +644,7 @@ export const openApiSpec: OpenApiSpec = {
     '/dashboard/client': { get: { tags: ['Dashboard'], summary: 'Chi so cua client hien tai', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
     '/dashboard/therapist': { get: { tags: ['Dashboard'], summary: 'Danh sach client duoc giao', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
     '/dashboard/supervisor': { get: { tags: ['Dashboard'], summary: 'Tong quan toan he thong', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
-    '/dashboard/client/{id}': { get: { tags: ['Dashboard'], summary: 'Chi tiet client + xu huong PHQ-9', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: okJson({ type: 'object' }) } },
+    '/dashboard/client/{id}': { get: { tags: ['Dashboard'], summary: 'Chi tiet client + xu huong PHQ-9', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: okJson({ type: 'object' }) } } },
     '/dashboard/cohorts': { get: { tags: ['Dashboard'], summary: 'Phan bo muc do + thong ke quiz', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
   },
 };

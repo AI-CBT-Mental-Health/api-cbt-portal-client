@@ -88,7 +88,7 @@ interface FeCounselor {
   languages: string;
   certifications: string[];
   nextAvailable: string;
-  education: unknown[];
+  education: Array<{ year: number; degree: string; institution: string }>;
   populationSuitability: string[];
   crisisCompetent: boolean;
   maxSeverity: string;
@@ -210,7 +210,7 @@ export async function runSeeds(): Promise<void> {
       responseTime: c.responseTime,
       courseCount: c.courseCount ?? 0,
     });
-    await counselorRepo.upsert(profile, ['id']);
+    await counselorRepo.save(profile);
   }
   counts.counselors = feCounselors.length;
 
@@ -249,7 +249,7 @@ export async function runSeeds(): Promise<void> {
       anonCode: c.anonCode,
       assignedCounselorId: c.assignedCounselorId,
     });
-    await clientRepo.upsert(profile, ['id']);
+    await clientRepo.save(profile);
   }
   counts.clients = feClients.length;
 
@@ -289,10 +289,8 @@ export async function runSeeds(): Promise<void> {
         }),
       );
     }
-    await adminRepo.upsert(
-      adminRepo.create({ id: `apf-${a.id}`, userId: a.id, department: 'Quan tri', note: null }),
-      ['id'],
-    );
+    await adminRepo.save(
+      adminRepo.create({ id: `apf-${a.id}`, userId: a.id, department: 'Quan tri', note: null }));
   }
   counts.admins = feAdmins.admins.length;
 
@@ -312,22 +310,18 @@ export async function runSeeds(): Promise<void> {
         }),
       );
     }
-    await supervisorRepo.upsert(
+    await supervisorRepo.save(
       supervisorRepo.create({
         id: `sp-${s.id}`,
         userId: s.id,
         title: 'Giam doc tranh lien',
         bio: null,
         specialties: [],
-      }),
-      ['id'],
-    );
+      }));
     for (const counselorId of s.supervisees ?? []) {
       const linkId = `scl-${s.id}-${counselorId}`;
-      await linkRepo.upsert(
-        linkRepo.create({ id: linkId, supervisorId: s.id, counselorId }),
-        ['id'],
-      );
+      await linkRepo.save(
+        linkRepo.create({ id: linkId, supervisorId: s.id, counselorId }));
     }
   }
   counts.supervisors = feAdmins.supervisors.length;
@@ -349,7 +343,7 @@ export async function runSeeds(): Promise<void> {
         }),
       );
     }
-    await approvalRepo.upsert(
+    await approvalRepo.save(
       approvalRepo.create({
         id: `cap-${ap.id}`,
         counselorId: ap.id,
@@ -357,9 +351,7 @@ export async function runSeeds(): Promise<void> {
         reviewedById: null,
         reviewedAt: null,
         reason: `${ap.specialty} — ${ap.experience} nam kinh nghiem`,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.counselorApprovals = feAdmins.approvals.length;
 
@@ -380,7 +372,7 @@ export async function runSeeds(): Promise<void> {
   }>('alerts').alerts;
   const alertRepo = AppDataSource.getRepository(Alert);
   for (const a of feAlerts) {
-    await alertRepo.upsert(
+    await alertRepo.save(
       alertRepo.create({
         id: a.id,
         clientId: a.clientId,
@@ -395,9 +387,7 @@ export async function runSeeds(): Promise<void> {
         assignedToId: a.assignedTo,
         resolutionNotes: null,
         resolvedAt: null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.alerts = feAlerts.length;
 
@@ -408,7 +398,7 @@ export async function runSeeds(): Promise<void> {
   }>('schedule');
   const ruleRepo = AppDataSource.getRepository(RecurringRule);
   for (const r of feSchedule.recurringRules ?? []) {
-    await ruleRepo.upsert(
+    await ruleRepo.save(
       ruleRepo.create({
         id: String(r.id),
         frequency: (r.frequency as 'daily' | 'weekly' | 'monthly') ?? 'weekly',
@@ -419,9 +409,7 @@ export async function runSeeds(): Promise<void> {
         endDate: toDateString(r.endDate),
         count: r.count != null ? Number(r.count) : null,
         exceptions: (r.exceptions as string[]) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.recurringRules = feSchedule.recurringRules?.length ?? 0;
 
@@ -435,7 +423,7 @@ export async function runSeeds(): Promise<void> {
     const id = String(s.id);
     if (seenSessionIds.has(id)) continue;
     seenSessionIds.add(id);
-    await sessionRepo.upsert(
+    await sessionRepo.save(
       sessionRepo.create({
         id,
         clientId: (s.clientId as string) ?? null,
@@ -451,9 +439,7 @@ export async function runSeeds(): Promise<void> {
         videoUrl: (s.videoUrl as string) ?? null,
         notes: (s.notes as string) ?? null,
         recurringRuleId: null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.therapySessions = allSessions.length;
 
@@ -465,7 +451,7 @@ export async function runSeeds(): Promise<void> {
   const curriculumSessionRepo = AppDataSource.getRepository(CurriculumSession);
 
   for (const c of feCurricula) {
-    await curriculumRepo.upsert(
+    await curriculumRepo.save(
       curriculumRepo.create({
         id: c.id,
         title: String(c.title),
@@ -482,11 +468,9 @@ export async function runSeeds(): Promise<void> {
         source: (c.source as string) ?? null,
         templateId: null,
         authorCounselorId: (c.authorCounselorId as string) ?? null,
-      }),
-      ['id'],
-    );
+      }));
     for (const s of c.sessions ?? []) {
-      await curriculumSessionRepo.upsert(
+      await curriculumSessionRepo.save(
         curriculumSessionRepo.create({
           id: `cs-${c.id}-${String(s.number)}`,
           curriculumId: c.id,
@@ -495,9 +479,7 @@ export async function runSeeds(): Promise<void> {
           durationMin: s.durationMin != null ? Number(s.durationMin) : Number(c.sessionDurationMin ?? 50),
           objectives: (s.objectives as string[]) ?? [],
           agenda: (s.agenda as string[]) ?? [],
-        }),
-        ['id'],
-      );
+        }));
     }
   }
   counts.curricula = feCurricula.length;
@@ -508,7 +490,7 @@ export async function runSeeds(): Promise<void> {
   ).templates;
   const templateRepo = AppDataSource.getRepository(CurriculumTemplate);
   for (const t of feTemplates) {
-    await templateRepo.upsert(
+    await templateRepo.save(
       templateRepo.create({
         id: t.id,
         name: String(t.name),
@@ -522,10 +504,8 @@ export async function runSeeds(): Promise<void> {
         populationSuitability: (t.populationSuitability as string[]) ?? [],
         techniques: (t.techniques as string[]) ?? [],
         source: (t.source as string) ?? null,
-        sessions: (t.sessions as unknown[]) ?? null,
-      }),
-      ['id'],
-    );
+        sessions: (t.sessions as NonNullable<CurriculumTemplate['sessions']>) ?? null,
+      }));
   }
   counts.curriculumTemplates = feTemplates.length;
 
@@ -535,7 +515,7 @@ export async function runSeeds(): Promise<void> {
   ).handouts;
   const handoutRepo = AppDataSource.getRepository(HandoutDefinition);
   for (const h of feHandouts) {
-    await handoutRepo.upsert(
+    await handoutRepo.save(
       handoutRepo.create({
         id: h.id,
         title: String(h.title),
@@ -544,9 +524,7 @@ export async function runSeeds(): Promise<void> {
         source: (h.source as string) ?? null,
         description: (h.description as string) ?? null,
         fields: (h.fields as unknown[]) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.handouts = feHandouts.length;
 
@@ -561,7 +539,7 @@ export async function runSeeds(): Promise<void> {
   }>('exercises').exercises;
   const exerciseRepo = AppDataSource.getRepository(Exercise);
   for (const e of feExercises) {
-    await exerciseRepo.upsert(
+    await exerciseRepo.save(
       exerciseRepo.create({
         id: e.id,
         clientId: String(e.clientId),
@@ -576,9 +554,7 @@ export async function runSeeds(): Promise<void> {
         gradeScore: e.grade?.score ?? null,
         gradeFeedback: e.grade?.feedback ?? null,
         gradedById: e.grade ? String(e.counselorId ?? '') : null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.exercises = feExercises.length;
 
@@ -592,18 +568,16 @@ export async function runSeeds(): Promise<void> {
   const quizAssignmentRepo = AppDataSource.getRepository(QuizAssignment);
 
   for (const q of feQuiz.quizzes) {
-    await quizRepo.upsert(
+    await quizRepo.save(
       quizRepo.create({
         id: q.id,
         title: String(q.title),
         description: (q.description as string) ?? null,
         passingScore: Number(q.passingScore ?? 70),
         showFeedback: (q.showFeedback as string) ?? 'after-submit',
-      }),
-      ['id'],
-    );
+      }));
     for (const [index, raw] of asArray<Record<string, unknown>>(q.questions).entries()) {
-      await quizQuestionRepo.upsert(
+      await quizQuestionRepo.save(
         quizQuestionRepo.create({
           id: `${q.id}-q${index + 1}`,
           quizId: q.id,
@@ -615,9 +589,7 @@ export async function runSeeds(): Promise<void> {
           scope: 'global',
           payload: raw,
           createdById: null,
-        }),
-        ['id'],
-      );
+        }));
     }
   }
   counts.quizzes = feQuiz.quizzes.length;
@@ -628,7 +600,7 @@ export async function runSeeds(): Promise<void> {
     'question-bank',
   );
   for (const q of feBank.questions) {
-    await quizQuestionRepo.upsert(
+    await quizQuestionRepo.save(
       quizQuestionRepo.create({
         id: q.id,
         quizId: '',
@@ -640,14 +612,12 @@ export async function runSeeds(): Promise<void> {
         scope: (q.scope as string) ?? 'global',
         payload: q,
         createdById: (q.createdBy as string) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.questionBank = feBank.questions.length;
 
   for (const a of feQuiz.assignments) {
-    await quizAssignmentRepo.upsert(
+    await quizAssignmentRepo.save(
       quizAssignmentRepo.create({
         id: a.id,
         therapistId: (a.therapistId as string) ?? null,
@@ -661,9 +631,7 @@ export async function runSeeds(): Promise<void> {
         score: a.score != null ? Number(a.score) : null,
         maxScore: a.maxScore != null ? Number(a.maxScore) : null,
         completedAt: toDate(a.completedAt),
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.quizAssignments = feQuiz.assignments.length;
 
@@ -673,7 +641,7 @@ export async function runSeeds(): Promise<void> {
   }>('crisis-resources').hotlines;
   const crisisRepo = AppDataSource.getRepository(CrisisResource);
   for (const h of feCrisis) {
-    await crisisRepo.upsert(
+    await crisisRepo.save(
       crisisRepo.create({
         id: h.id,
         name: h.name,
@@ -683,9 +651,7 @@ export async function runSeeds(): Promise<void> {
         region: (h.region as string) ?? null,
         type: (h.type as 'crisis' | 'emergency' | 'psychological' | 'facility' | 'text') ?? 'crisis',
         description: (h.description as string) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.crisisResources = feCrisis.length;
 
@@ -694,7 +660,7 @@ export async function runSeeds(): Promise<void> {
   const feCourses = readFe<{ courses: Array<Record<string, unknown> & { id: string }> }>('courses')
     .courses;
   for (const c of feCourses) {
-    await courseRepo.upsert(
+    await courseRepo.save(
       courseRepo.create({
         id: c.id,
         title: String(c.title),
@@ -712,9 +678,7 @@ export async function runSeeds(): Promise<void> {
         certificate: Boolean(c.certificate),
         featured: Boolean(c.featured),
         counselorId: null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.courses = feCourses.length;
 
@@ -722,7 +686,7 @@ export async function runSeeds(): Promise<void> {
   const feArticles = readFe<{ articles: Array<Record<string, unknown> & { id: string }> }>('articles')
     .articles;
   for (const a of feArticles) {
-    await articleRepo.upsert(
+    await articleRepo.save(
       articleRepo.create({
         id: a.id,
         category: (a.category as string) ?? 'Tổng quát',
@@ -735,25 +699,21 @@ export async function runSeeds(): Promise<void> {
         image: (a.image as string) ?? null,
         body: (a.body as string) ?? null,
         slug: String(a.id),
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.articles = feArticles.length;
 
   const faqRepo = AppDataSource.getRepository(Faq);
   const feFaqs = readFe<{ faqs: Array<Record<string, unknown> & { id: string }> }>('faq').faqs;
   for (const [index, f] of feFaqs.entries()) {
-    await faqRepo.upsert(
+    await faqRepo.save(
       faqRepo.create({
         id: f.id,
         question: String(f.question),
         answer: String(f.answer),
         // Vi tri: FE sap xep theo thu tu file, giu de hien thi dung.
         position: index,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.faqs = feFaqs.length;
 
@@ -761,16 +721,14 @@ export async function runSeeds(): Promise<void> {
   const feSteps = readFe<{ steps: Array<Record<string, unknown> & { id: string }> }>('how-it-works')
     .steps;
   for (const [index, s] of feSteps.entries()) {
-    await stepRepo.upsert(
+    await stepRepo.save(
       stepRepo.create({
         id: s.id,
         position: index,
         title: String(s.title),
         description: (s.description as string) ?? null,
         icon: (s.icon as string) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.howItWorks = feSteps.length;
 
@@ -779,16 +737,14 @@ export async function runSeeds(): Promise<void> {
     'partners',
   ).partners;
   for (const p of fePartners) {
-    await partnerRepo.upsert(
+    await partnerRepo.save(
       partnerRepo.create({
         id: p.id,
         name: String(p.name),
         // JSON co `fullName` + `type` — giu vao `url` de khong mat thong tin.
         logo: (p.fullName as string) ?? null,
         url: (p.type as string) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.partners = fePartners.length;
 
@@ -797,7 +753,7 @@ export async function runSeeds(): Promise<void> {
     testimonials: Array<Record<string, unknown> & { id: string }>;
   }>('testimonials').testimonials;
   for (const t of feTestimonials) {
-    await testimonialRepo.upsert(
+    await testimonialRepo.save(
       testimonialRepo.create({
         id: t.id,
         name: String(t.name),
@@ -805,16 +761,14 @@ export async function runSeeds(): Promise<void> {
         content: (t.text as string) ?? null,
         rating: Number(t.rating ?? 5),
         avatar: (t.avatar as string) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.testimonials = feTestimonials.length;
 
   const statRepo = AppDataSource.getRepository(PlatformStat);
   const feStats = readFe<{ stats: Array<Record<string, unknown> & { id: string }> }>('stats').stats;
   for (const s of feStats) {
-    await statRepo.upsert(
+    await statRepo.save(
       statRepo.create({
         // Entity dung `key` unique, JSON dung `id`.
         id: `ps-${s.id}`,
@@ -824,9 +778,7 @@ export async function runSeeds(): Promise<void> {
         label: String(s.label),
         source: (s.source as string) ?? null,
         icon: null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.stats = feStats.length;
 
@@ -837,7 +789,7 @@ export async function runSeeds(): Promise<void> {
   }>('moods').moods;
   const moodRepo = AppDataSource.getRepository(MoodLog);
   for (const m of feMoods) {
-    await moodRepo.upsert(
+    await moodRepo.save(
       moodRepo.create({
         id: m.id,
         clientId: m.clientId,
@@ -847,9 +799,7 @@ export async function runSeeds(): Promise<void> {
         anxiety: Number(m.anxiety ?? 5),
         sleep: Number(m.sleep ?? 5),
         note: (m.note as string) ?? null,
-      }),
-      ['id'],
-    );
+      }));
   }
   counts.moodLogs = feMoods.length;
 

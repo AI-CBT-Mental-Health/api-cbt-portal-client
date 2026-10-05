@@ -14,7 +14,7 @@ import express, { type Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
-import pinoHttp from 'pino-http';
+import { pinoHttp, type Options as PinoHttpOptions } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 import type { DataSource } from 'typeorm';
 import { pinoHttpLogger } from './core/http/logging.js';
@@ -66,12 +66,12 @@ export function createApp(dataSource: DataSource): Express {
     pinoHttp({
       logger: pinoHttpLogger,
       // KHONG log body request — chua mat khau + noi dung lam sang.
-      customLogLevel: (_req, res, error) => {
+      customLogLevel: (_req: unknown, res: { statusCode: number }, error?: unknown) => {
         if (error || res.statusCode >= 500) return 'error';
         if (res.statusCode >= 400) return 'warn';
         return 'info';
       },
-    }),
+    } as PinoHttpOptions),
   );
 
   app.use(generalLimiter);
