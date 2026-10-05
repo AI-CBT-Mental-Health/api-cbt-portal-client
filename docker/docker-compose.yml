@@ -37,9 +37,10 @@ services:
           '/dev/null',
         ]
       interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
+      # sqlcmd khoi dong lau tren MSSQL 2022 — 5s se timeout ngay o lan check dau.
+      timeout: 10s
+      retries: 15
+      start_period: 45s
     restart: unless-stopped
 
   api:

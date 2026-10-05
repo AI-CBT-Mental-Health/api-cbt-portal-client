@@ -7,11 +7,11 @@ import { logger } from '../../core/logger/logger.js';
 /** CLI rollback migration gan nhat: `npm run migration:revert`. */
 async function main(): Promise<void> {
   const dataSource = await AppDataSource.initialize();
-  await dataSource.undoLastMigration({
-    migrations: [InitialSchema1700000000000],
-    transaction: 'all',
-  });
+  dataSource.setOptions({ migrations: [InitialSchema1700000000000] });
+
+  await dataSource.undoLastMigration({ transaction: 'all' });
   logger.info('Reverted last migration');
+
   await dataSource.destroy();
 }
 

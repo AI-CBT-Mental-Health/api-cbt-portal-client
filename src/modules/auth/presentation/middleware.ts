@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { AppError, ERROR_CODES } from '../../core/errors/AppError.js';
-import { ROLES, type Role } from '../../config/constants.js';
-import { verifyAccessToken } from './domain/token.js';
+import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
+import { ROLES, type Role } from '../../../config/constants.js';
+import { verifyAccessToken } from '../domain/token.js';
 
 /** Lay access token tu Authorization header. */
 function extractToken(req: Request): string | null {

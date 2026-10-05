@@ -3,6 +3,8 @@
 .env.local
 .env.*.local
 !.env.example
+# Bien moi truong rieng cho docker compose
+docker/.env
 
 # --- Node ---
 node_modules/

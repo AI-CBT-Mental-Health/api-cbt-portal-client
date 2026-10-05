@@ -6,18 +6,23 @@ import { logger } from '../../core/logger/logger.js';
 
 /**
  * CLI chay migration: `npm run migration:run`.
- * Migration duoc dang ky thu cong de khong phai load file .js da compile
- * (tsx chay .ts nhung TypeORM migration loader tim file .js).
+ *
+ * Migration duoc gan truc tiep vao `migrations` cua DataSource tai day
+ * (thay vi dua vao data-source.ts) de khong phai load file `.js` da bien
+ * dich — `tsx` chay `.ts` nhung TypeORM migration loader mac dinh tim `.js`.
  */
 async function main(): Promise<void> {
   const dataSource = await AppDataSource.initialize();
-  await dataSource.runMigrations({
-    migrations: [InitialSchema1700000000000],
-    transaction: 'all',
-  });
+  dataSource.setOptions({ migrations: [InitialSchema1700000000000] });
+
+  const applied = await dataSource.runMigrations({ transaction: 'all' });
+  logger.info({ applied: applied.length }, 'Migrations complete');
 
   const hasPending = await dataSource.showMigrations();
-  logger.info({ hasPending }, 'Migrations complete');
+  if (hasPending) {
+    logger.warn('Van con migration chua duoc ap dung');
+  }
+
   await dataSource.destroy();
 }
 
