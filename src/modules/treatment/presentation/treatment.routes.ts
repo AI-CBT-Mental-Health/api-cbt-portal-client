@@ -33,8 +33,31 @@ const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
 const listSchema = z.object({
   counselorId: z.string().max(64).optional(),
+  /** `mine=true` — chỉ curriculum do tham vấn viên đang đăng nhập soạn. */
+  mine: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+
+/**
+ * `schedule.json` / `quiz-assignments.json` của FE từng dùng slug ngắn làm
+ * `courseId` (`depression-cbt`) trong khi `curricula.json` dùng id đầy đủ
+ * (`curriculum-depression-001`). Seed giữ nguyên giá trị trong cột nên hai hệ
+ * id vẫn còn lẫn lộn trong DB. Route này dịch 1 chiều để FE chỉ còn phải biết
+ * id thật — nếu không, mọi chỗ gắn "khoá học ↔ buổi hẹn" sẽ rơi về `null`.
+ */
+const FE_COURSE_ID_ALIASES: Record<string, string> = {
+  'depression-cbt': 'curriculum-depression-001',
+  'anxiety-cbt': 'curriculum-anxiety-001',
+  'ptsd-cbt': 'curriculum-panic-ptsd-001',
+};
+
+function resolveCourseId(courseId: string | null | undefined): string | null {
+  if (!courseId) return null;
+  return FE_COURSE_ID_ALIASES[courseId] ?? courseId;
+}
 
 const recommendSchema = z.object({
   clientId: z.string().max(64).optional(),
@@ -75,6 +98,32 @@ const createSchema = z.object({
       }),
     )
     .min(1),
+});
+
+const updateSchema = z.object({
+  title: z.string().min(1).max(500).optional(),
+  shortTitle: z.string().max(255).nullable().optional(),
+  summary: z.string().max(4000).nullable().optional(),
+  targetSpecialty: z.array(z.string().max(200)).optional(),
+  minSeverity: z.string().max(32).optional(),
+  maxSeverity: z.string().max(32).optional(),
+  populationSuitability: z.array(z.string().max(200)).optional(),
+  sessionDurationMin: z.number().int().min(5).max(240).optional(),
+  format: z.string().max(32).optional(),
+  techniques: z.array(z.string().max(200)).optional(),
+  source: z.string().max(500).nullable().optional(),
+  sessions: z
+    .array(
+      z.object({
+        number: z.number().int().min(1),
+        title: z.string().min(1).max(500),
+        durationMin: z.number().int().min(5).max(240).nullable().optional(),
+        objectives: z.array(z.string().max(1000)).default([]),
+        agenda: z.array(z.string().max(1000)).default([]),
+      }),
+    )
+    .min(1)
+    .optional(),
 });
 
 const enrollSchema = z.object({
@@ -118,6 +167,10 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof listSchema> }).validatedQuery;
       const curricula = await curriculumRepo.find({
+        where: {
+          ...(q.mine ? { authorCounselorId: req.user!.id } : {}),
+          ...(q.counselorId ? { authorCounselorId: q.counselorId } : {}),
+        },
         relations: { sessions: true },
         order: { createdAt: 'ASC' },
         take: q.limit,
@@ -370,10 +423,113 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     }),
   );
 
+  /**
+   * PATCH /api/v1/curricula/:id — sua curriculum cua chinh tham van vien.
+   *
+   * Chi tac gia duoc sua. Curriculum clone tu thu vien mau cung do tac gia soan
+   * nen van sua duoc; curriculum seed (khong co `authorCounselorId`) thi read-only.
+   * `sessions` thay the toan bo danh sach khi gui, con khong gui thi giu nguyen.
+   */
+  router.patch(
+    '/:id',
+    requireAuth,
+    COUNSELOR_UP,
+    validate({ body: updateSchema }),
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      const body = req.body as z.infer<typeof updateSchema>;
+
+      const existing = await curriculumRepo.findOne({
+        where: { id },
+        relations: { sessions: true },
+      });
+      if (!existing) throw AppError.notFound('curriculum');
+      if (existing.authorCounselorId !== req.user!.id) {
+        throw AppError.forbidden('Chi tac gia curriculum moi sua duoc ban nay');
+      }
+
+      const { sessions, ...scalars } = body;
+      const patch: Record<string, unknown> = { ...scalars };
+      if (sessions) {
+        patch.sessionCount = sessions.length;
+      }
+      if (Object.keys(patch).length > 0) {
+        await curriculumRepo.update({ id }, patch as never);
+      }
+
+      if (sessions) {
+        // Xoa het session cu (ke ca dang soft-delete truoc do) roi ghi lai —
+        // `number` la khoa nghiep vu nen thay the ca duoi don gian hon diff.
+        await sessionRepo.delete({ curriculumId: id });
+        await sessionRepo.save(
+          sessions.map((s) =>
+            sessionRepo.create({
+              id: `cs-${id}-${s.number}`,
+              curriculumId: id,
+              number: s.number,
+              title: s.title,
+              durationMin: s.durationMin ?? existing.sessionDurationMin,
+              objectives: s.objectives,
+              agenda: s.agenda,
+            }),
+          ),
+        );
+      }
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'update',
+        entity: 'treatment_curriculum',
+        entityId: id,
+        metadata: { fields: Object.keys(body) },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await curriculumRepo.findOne({
+        where: { id },
+        relations: { sessions: true },
+      });
+      res.json(updated);
+    }),
+  );
+
+  /**
+   * DELETE /api/v1/curricula/:id — xoa curriculum cua chinh tham van vien.
+   *
+   * Xoa mem (`softDelete`) nhung van tra ve 204: du lieu da gan cho benh nhan
+   * nen khong xoa hanh.
+   */
+  router.delete(
+    '/:id',
+    requireAuth,
+    COUNSELOR_UP,
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      const existing = await curriculumRepo.findOneBy({ id });
+      if (!existing) throw AppError.notFound('curriculum');
+      if (existing.authorCounselorId !== req.user!.id) {
+        throw AppError.forbidden('Chi tac gia curriculum moi xoa duoc ban nay');
+      }
+
+      await curriculumRepo.softDelete({ id });
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'delete',
+        entity: 'treatment_curriculum',
+        entityId: id,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.status(204).send();
+    }),
+  );
+
   /** POST /api/v1/curricula/enroll — keo lai benh nhan vao curriculum. */
   router.post(
-    '/enroll',
-    requireAuth,
+    '/enroll',    requireAuth,
     COUNSELOR_UP,
     validate({ body: enrollSchema }),
     asyncHandler(async (req, res) => {

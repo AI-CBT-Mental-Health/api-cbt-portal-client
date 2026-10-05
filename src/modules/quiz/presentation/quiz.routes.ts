@@ -20,6 +20,17 @@ import { QUIZ_QUESTION_TYPES } from '../../../config/constants.js';
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
+/**
+ * `quiz-assignments.json` cua FE luu slug ngan (`depression-cbt`) trong khi
+ * curriculum trong DB dung id day du. Seed giu nguyen gia tri nen route dich 1
+ * chieu de FE khong phai ghep 2 he id bang tay.
+ */
+const FE_COURSE_ID_ALIASES: Record<string, string> = {
+  'depression-cbt': 'curriculum-depression-001',
+  'anxiety-cbt': 'curriculum-anxiety-001',
+  'ptsd-cbt': 'curriculum-panic-ptsd-001',
+};
+
 const listQuizSchema = z.object({
   quizId: z.string().max(64).optional(),
   clientId: z.string().max(64).optional(),
@@ -154,6 +165,8 @@ export function createQuizRouter(dataSource: DataSource): Router {
       res.json({
         assignments: assignments.map((a) => ({
           ...a,
+          // FE hien `courseId` de gan bai theo curriculum cua buoi hoc.
+          courseId: FE_COURSE_ID_ALIASES[a.courseId ?? ''] ?? a.courseId,
           quizTitle: a.quiz?.title ?? null,
         })),
       });
@@ -245,7 +258,7 @@ export function createQuizRouter(dataSource: DataSource): Router {
               therapistId,
               clientId,
               clientName: body.clientName ?? null,
-              courseId: body.courseId ?? null,
+              courseId: FE_COURSE_ID_ALIASES[body.courseId ?? ''] ?? body.courseId ?? null,
               sessionId: body.sessionId ?? null,
               quizId: body.quizId,
               dueDate: body.dueDate ?? null,
@@ -431,6 +444,75 @@ export function createQuizRouter(dataSource: DataSource): Router {
       }
 
       res.json({ assignment });
+    }),
+  );
+
+  /**
+   * GET /api/v1/quizzes/assignments/:id/result — cham lai bai da nop.
+   *
+   * Van de: `QuizAttempt` luu diem + `responses` nhung KHONG luu `perQuestion`.
+   * Tham vien can xem chi tiet tung cau de ngoi chuyen sau buoi, nen phai cham
+   * lai tu `responses` bang chinh `gradeQuiz` — dung bo cham, khong viet them
+   * mot `gradeQuiz` thu hai (hai ban se lech nhau ngay thoi diem dau tien).
+   *
+   * Khi quiz `showFeedback='never'` thi bo `userAnswer`/`correctAnswer` khoi
+   * ket qua — benh nhan khong duoc xem dap an, va tham vien cung khong nen
+   * xem duoc thay benh nhan.
+   */
+  router.get(
+    '/assignments/:id/result',
+    requireAuth,
+    ALL_ROLES,
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      const assignment = await assignmentRepo.findOne({
+        where: { id },
+        relations: { quiz: true, attempts: true },
+      });
+      if (!assignment) throw AppError.notFound('quiz assignment');
+
+      if (req.user!.role === 'client' && assignment.clientId !== req.user!.id) {
+        throw AppError.forbidden('Ban chi duoc xem ket qua cua chinh minh');
+      }
+
+      const attempts = [...(assignment.attempts ?? [])].sort(
+        (a, b) => new Date(b.submittedAt ?? 0).getTime() - new Date(a.submittedAt ?? 0).getTime(),
+      );
+      const latest = attempts[0] ?? null;
+
+      if (!latest) {
+        // Chua nop → khong phai loi, chi la chua co du lieu.
+        res.json({ result: null, attemptCount: 0 });
+        return;
+      }
+
+      const questions = await questionRepo.find({
+        where: { quizId: assignment.quizId },
+        order: { createdAt: 'ASC' },
+      });
+      const graded = gradeQuiz(questions, latest.responses, {
+        passingScore: assignment.quiz?.passingScore ?? 70,
+      });
+      const reveal = assignment.quiz?.showFeedback !== 'never';
+
+      res.json({
+        attemptId: latest.id,
+        submittedAt: latest.submittedAt,
+        score: graded.score,
+        total: graded.total,
+        percent: graded.percent,
+        passed: graded.passed,
+        perQuestion: reveal
+          ? graded.perQuestion
+          : graded.perQuestion.map((p) => ({
+              id: p.id,
+              type: p.type,
+              isCorrect: p.isCorrect,
+              earned: p.earned,
+              points: p.points,
+            })),
+        attemptCount: attempts.length,
+      });
     }),
   );
 

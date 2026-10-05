@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { CounselorProfile } from '../../../database/entities/index.js';
+import { CounselorProfile, User } from '../../../database/entities/index.js';
 import {
   rankCounselors,
   suggestPopulations,
@@ -40,6 +40,11 @@ const matchQuerySchema = z.object({
  */
 const updateProfileSchema = z
   .object({
+    // Hai truong nay nam tren `users` chu khong phai `counselor_profiles`, nhung
+    // FE sua ho so trong 1 form duy nhat nen schema gom chung va route tach
+    // ra ghi 2 bang trong 1 transaction.
+    fullName: z.string().min(1).max(255).optional(),
+    email: z.string().email().max(255).optional(),
     title: z.string().min(1).max(120).optional(),
     bio: z.string().max(4000).optional(),
     approach: z.string().max(4000).optional(),
@@ -69,6 +74,51 @@ const updateProfileSchema = z
   })
   .strict();
 
+/**
+ * Shape public cua 1 tham van vien.
+ *
+ * Entity `CounselorProfile` luu phan chuyen bien (kinh nghiem la
+ * `experienceYears`, lich trong la `nextAvailableAt`) va tro toi user qua
+ * `userId`. Giao dien marketing lai hien thi ten/anh tren theo kieu
+ * `fullName`/`avatar`/`experience`/`nextAvailable` — trả entity tho se vỡ hết
+ * các trang do. Day la adapter duy nhat giua 2 shape.
+ *
+ * `id` dung bang `userId` (khong phai `cp-*`) vi day la id ma FE giu va gui
+ * trong URL `/counselors/:id` va trong `assignedCounselorId`. Tra ca hai de
+ * client nao can ghi van DB van co `profileId`.
+ */
+function toPublicCounselor(p: CounselorProfile): Record<string, unknown> {
+  return {
+    id: p.userId,
+    profileId: p.id,
+    userId: p.userId,
+    fullName: p.user?.fullName ?? null,
+    email: p.user?.email ?? null,
+    avatar: p.user?.avatar ?? null,
+    phone: p.user?.phone ?? null,
+    title: p.title,
+    specialty: p.specialty ?? [],
+    rating: Number(p.rating),
+    totalSessions: p.totalSessions,
+    pricePerSession: p.pricePerSession,
+    experience: p.experienceYears,
+    bio: p.bio,
+    approach: p.approach,
+    languages: p.languages ?? [],
+    certifications: p.certifications ?? [],
+    nextAvailable: p.nextAvailableAt ? p.nextAvailableAt.toISOString() : null,
+    education: p.education ?? [],
+    populationSuitability: p.populationSuitability ?? [],
+    crisisCompetent: p.crisisCompetent,
+    maxSeverity: p.maxSeverity,
+    treatmentModalities: p.treatmentModalities ?? [],
+    sessionFormats: p.sessionFormats ?? [],
+    location: p.location,
+    responseTime: p.responseTime,
+    courseCount: p.courseCount,
+  };
+}
+
 export function createCounselorsRouter(dataSource: DataSource): Router {
   const router = Router();
   const profileRepo = dataSource.getRepository(CounselorProfile);
@@ -77,8 +127,8 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
   router.get(
     '/',
     asyncHandler(async (_req, res) => {
-      const counselors = await profileRepo.find();
-      res.json({ counselors });
+      const counselors = await profileRepo.find({ relations: { user: true } });
+      res.json({ counselors: counselors.map(toPublicCounselor) });
     }),
   );
 
@@ -90,21 +140,29 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
       const q = (req as unknown as { validatedQuery: z.infer<typeof matchQuerySchema> })
         .validatedQuery;
 
-      const profiles = await profileRepo.find();
-      const counselors: MatchableCounselor[] = profiles.map((p) => ({
-        id: p.id,
-        specialty: p.specialty ?? [],
-        populationSuitability: p.populationSuitability ?? [],
-        crisisCompetent: p.crisisCompetent,
-        maxSeverity: p.maxSeverity ?? undefined,
-        nextAvailable: p.nextAvailableAt ? p.nextAvailableAt.toISOString() : null,
-        rating: Number(p.rating),
-        pricePerSession: p.pricePerSession,
-        courseCount: p.courseCount,
-        treatmentModalities: p.treatmentModalities ?? [],
-        sessionFormats: p.sessionFormats ?? [],
-        experience: p.experienceYears,
-      }));
+      const profiles = await profileRepo.find({ relations: { user: true } });
+      // Ghep shape public voi truong tinh diem so: `rankCounselors` can
+      // `specialty`/`populationSuitability`/..., UI can `fullName`/`avatar`.
+      // `as MatchableCounselor` vi `toPublicCounselor` tra `Record<string, unknown>`
+      // de an cac truong nullable, va `rankCounselors` chi can mot subset — ta
+      // chi can dam bao cac field bat buoc (`id`, `specialty`) co mat.
+      const counselors: MatchableCounselor[] = profiles.map(
+        (p) =>
+          ({
+            ...toPublicCounselor(p),
+            specialty: p.specialty ?? [],
+            populationSuitability: p.populationSuitability ?? [],
+            crisisCompetent: p.crisisCompetent,
+            maxSeverity: p.maxSeverity ?? undefined,
+            nextAvailable: p.nextAvailableAt ? p.nextAvailableAt.toISOString() : null,
+            rating: Number(p.rating),
+            pricePerSession: p.pricePerSession,
+            courseCount: p.courseCount,
+            treatmentModalities: p.treatmentModalities ?? [],
+            sessionFormats: p.sessionFormats ?? [],
+            experience: p.experienceYears,
+          }) as MatchableCounselor,
+      );
 
       const specialtyNeeded =
         q.specialtyNeeded.length > 0
@@ -160,9 +218,17 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
   router.get(
     '/:id',
     asyncHandler(async (req, res) => {
-      const counselor = await profileRepo.findOne({ where: { id: req.params.id as string } });
-      if (!counselor) throw AppError.notFound('counselor');
-      res.json(counselor);
+      const id = req.params.id as string;
+      const counselor = await profileRepo.findOne({
+        where: { userId: id },
+        relations: { user: true },
+      });
+      // Cho phep tra theo ca id user (`t-001`) va id ho so (`cp-t-001`) de
+      // duong dan cu cua frontend khong vo khi no truyen nham.
+      const fallback =
+        counselor ?? (await profileRepo.findOne({ where: { id }, relations: { user: true } }));
+      if (!fallback) throw AppError.notFound('counselor');
+      res.json(toPublicCounselor(fallback));
     }),
   );
 
@@ -180,17 +246,41 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
         throw AppError.forbidden('Chi sua duoc ho so cua chinh minh');
       }
 
+      // Route doc nhan `userId` (id ma FE gui trong URL). Route ghi lai dung
+      // khoa `counselor_profiles.id` nen phai tra lai — sua theo `userId`
+      // se khong update dong nao.
+      const target = await profileRepo.findOne({ where: { userId: targetId } });
+      if (!target) throw AppError.notFound('counselor');
+
       // Schema `.strict()` da loai truong la thay va con duoc gui, nen body
       // con la chinh la tap truong hop le. `req.body` khai bao la `any` trong
       // Express 5 nen phai ep qua kieu da validate, khong lan `any` vao DB.
-      const patch = req.body as z.infer<typeof updateProfileSchema>;
-      if (Object.keys(patch).length === 0) {
+      const { fullName, email, ...profilePatch } = req.body as z.infer<typeof updateProfileSchema>;
+
+      // `fullName`/`email` nam tren bang `users`, khong phai `counselor_profiles`.
+      // Ke chung vo schema `.strict()` o tren de FE chi can mot endpoint.
+      const userPatch: Record<string, unknown> = {};
+      if (fullName !== undefined) userPatch.fullName = fullName;
+      if (email !== undefined) userPatch.email = email;
+
+      if (Object.keys(profilePatch).length === 0 && Object.keys(userPatch).length === 0) {
         throw AppError.validation({}, 'Khong co truong nao de cap nhat');
       }
 
-      await profileRepo.update({ id: targetId }, patch);
-      const updated = await profileRepo.findOne({ where: { id: targetId } });
-      res.json(updated);
+      await dataSource.transaction(async (manager) => {
+        if (Object.keys(userPatch).length > 0) {
+          await manager.getRepository(User).update({ id: target.userId }, userPatch as never);
+        }
+        if (Object.keys(profilePatch).length > 0) {
+          await manager.getRepository(CounselorProfile).update({ id: target.id }, profilePatch as never);
+        }
+      });
+
+      const updated = await profileRepo.findOne({
+        where: { id: target.id },
+        relations: { user: true },
+      });
+      res.json({ counselor: toPublicCounselor(updated!) });
     }),
   );
 
@@ -199,7 +289,12 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
     '/:id',
     roleGuard('admin'),
     asyncHandler(async (req, res) => {
-      const result = await profileRepo.softDelete({ id: req.params.id as string });
+      const id = req.params.id as string;
+      const target =
+        (await profileRepo.findOneBy({ userId: id })) ?? (await profileRepo.findOneBy({ id }));
+      if (!target) throw AppError.notFound('counselor');
+
+      const result = await profileRepo.softDelete({ id: target.id });
       if (!result.affected) throw AppError.notFound('counselor');
       res.status(204).send();
     }),

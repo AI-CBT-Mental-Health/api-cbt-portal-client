@@ -19,6 +19,23 @@ const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
 const SESSION_STATUSES = ['scheduled', 'completed', 'cancelled', 'no-show'] as const;
 
+/**
+ * `schedule.json` cua FE dung slug ngan lam `courseId` (`depression-cbt`) con
+ * curriculum trong DB dung id day du (`curriculum-depression-001`). Seed giu
+ * nguyen gia tri cu, nen moi route tra ra deu dich 1 chieu — FE chi can biet id
+ * that, va `enrollmentContext` khong con phai ghep 2 he id bang tay.
+ */
+const FE_COURSE_ID_ALIASES: Record<string, string> = {
+  'depression-cbt': 'curriculum-depression-001',
+  'anxiety-cbt': 'curriculum-anxiety-001',
+  'ptsd-cbt': 'curriculum-panic-ptsd-001',
+};
+
+function resolveCourseId(courseId: string | null | undefined): string | null {
+  if (!courseId) return null;
+  return FE_COURSE_ID_ALIASES[courseId] ?? courseId;
+}
+
 const listSchema = z.object({
   clientId: z.string().max(64).optional(),
   counselorId: z.string().max(64).optional(),
@@ -121,7 +138,7 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
         .take(q.limit)
         .getMany();
 
-      res.json({ sessions });
+      res.json({ sessions: sessions.map((s) => ({ ...s, courseId: resolveCourseId(s.courseId) })) });
     }),
   );
 
@@ -190,7 +207,9 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
 
-      res.status(201).json({ sessions: saved });
+      res.status(201).json({
+        sessions: saved.map((s) => ({ ...s, courseId: resolveCourseId(s.courseId) })),
+      });
     }),
   );
 
@@ -212,7 +231,11 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
       }
 
       // Chi cho doi counselor giao — clientId/scheduledAt khoa theo buoi da gui.
+      // `courseId` dich slug cua FE sang id curriculum that truoc khi ghi.
       const patch: Record<string, unknown> = { ...body };
+      if (patch.courseId !== undefined) {
+        patch.courseId = resolveCourseId(patch.courseId as string | null);
+      }
       await sessionRepo.update({ id }, patch);
       const updated = await sessionRepo.findOneBy({ id });
 

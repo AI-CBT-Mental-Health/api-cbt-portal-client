@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm';
 import type { NextFunction, Request, Response } from 'express';
 import { createAuthRouter } from '../modules/auth/presentation/auth.routes.js';
 import { createContentRouter } from '../modules/content/presentation/content.routes.js';
+import { createContentAdminRouter } from '../modules/content/presentation/contentAdmin.routes.js';
 import { createCounselorsRouter } from '../modules/counselors/presentation/counselors.routes.js';
 import { createClientsRouter } from '../modules/clients/presentation/clients.routes.js';
 import { createTreatmentRouter } from '../modules/treatment/presentation/treatment.routes.js';
@@ -45,6 +46,10 @@ export function createV1Router(dataSource: DataSource): Router {
 
   // 11 resource GET public — khop 1-1 voi ten file trong public/data cua frontend
   router.use('/', createContentRouter(dataSource));
+  // Route GHI noi dung. Dung chung prefix `/` nen phai khai bao SAU content
+  // router: Express khop route theo thu tu, va content router chi co GET nen
+  // khong nao chong.
+  router.use('/', createContentAdminRouter(dataSource));
   router.use('/counselors', createCounselorsRouter(dataSource));
   router.use('/clients', createClientsRouter(dataSource));
   router.use('/curricula', createTreatmentRouter(dataSource));

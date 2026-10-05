@@ -16,7 +16,7 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { logger } from '../../../core/logger/logger.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AuditService } from '../../audit/application/AuditService.js';
-import { CrisisResource, SafetyPlanEntity, User } from '../../../database/entities/index.js';
+import { Alert, CrisisResource, SafetyPlanEntity, User } from '../../../database/entities/index.js';
 import { CRISIS_RESPONSE_NOTE, type Role } from '../../../config/constants.js';
 import { detectCrisis } from '../domain/crisisDetector.js';
 import {
@@ -124,6 +124,7 @@ function toDomainPlan(row: {
 export function createCrisisRouter(dataSource: DataSource): Router {
   const router = Router();
   const crisisRepo = dataSource.getRepository(CrisisResource);
+  const alertRepo = dataSource.getRepository(Alert);
   const planRepo = dataSource.getRepository(SafetyPlanEntity);
   const userRepo = dataSource.getRepository(User);
   const audit = new AuditService(dataSource);
@@ -150,7 +151,7 @@ export function createCrisisRouter(dataSource: DataSource): Router {
 
   /**
    * POST /api/v1/crisis/detect — quet noi dung bat ky (chat, intake, ghi chu).
-   * Severity `high` se tao Alert de counselor/supervisor xu ly ngay.
+   * Severity `high`/`medium` se tao Alert de counselor/supervisor xu ly ngay.
    */
   router.post(
     '/detect',
@@ -187,6 +188,37 @@ export function createCrisisRouter(dataSource: DataSource): Router {
           { severity: result.severity, actorId: req.user?.id },
           'Crisis detected trong noi dung nguoi dung',
         );
+
+        // Tao Alert de co nguoi chiu trach nhiem xu ly. Khong tao thi phat hien
+        // khung hoang chi ton tai o log — khong ai nhin thay, va man hinh
+        // giám sát / triage (`GET /alerts`) luon rong.
+        //
+        // Client thi gan cho chinh minh; nhan vien y te ghi chu ve benh nhan
+        // khac nen khong gan `clientId` (khong ro danh tinh ai) — supervisor
+        // se gan nguoi xu ly khi triage.
+        const role = req.user?.role;
+        const isClient = role === 'client';
+        const alert = await alertRepo.save(
+          alertRepo.create({
+            id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            clientId: isClient ? (req.user?.id ?? null) : null,
+            counselorId: null,
+            severity: result.severity,
+            type: result.hardBlock ? 'crisis' : 'chat_risk',
+            title: isClient
+              ? 'Canh bao khung hoang tu noi dung benh nhan'
+              : 'Canh bao khung hoang phat hien trong ghi chu nhan vien',
+            // Chi luu so luong tu khoa bi flag, khong luu nguyen van ban.
+            description:
+              `Phat hien ${result.flaggedTerms.length} tu khoa rui ro` +
+              (result.hardBlock ? ', chan noi dung ngay' : '') +
+              '.',
+            triggeredAt: new Date(),
+            status: 'pending',
+          }),
+        );
+
+        result.alertId = alert.id;
       }
 
       res.json(result);

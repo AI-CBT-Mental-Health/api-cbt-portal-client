@@ -99,6 +99,11 @@ export interface CrisisDetection {
   hotlines: Hotline[];
   /** Khi true: chan nguoi dung tiep tuc dung chat/intake. */
   hardBlock: boolean;
+  /**
+   * Id cua Alert da tao, chi co khi severity = high|medium va request den
+   * `/crisis/detect` (route tu gan, khong phai ket qua don thuan cua domain).
+   */
+  alertId?: string;
 }
 
 export interface CrisisDetectorOptions extends EscalationContext {

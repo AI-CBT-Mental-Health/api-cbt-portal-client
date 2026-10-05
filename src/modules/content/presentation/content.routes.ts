@@ -37,7 +37,6 @@ export function createContentRouter(dataSource: DataSource): Router {
   resource('/courses', 'courses', 'courses');
   resource('/crisis-resources', 'crisis_resources', 'hotlines');
   resource('/handouts', 'handout_definitions', 'handouts');
-  resource('/question-bank', 'quiz_questions', 'questions', { where: { scope: 'global' } });
   resource('/faq', 'faq', 'faqs');
   resource('/how-it-works', 'how_it_works', 'steps');
   resource('/partners', 'partners', 'partners');

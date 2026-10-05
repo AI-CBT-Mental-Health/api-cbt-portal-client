@@ -47,15 +47,27 @@ import {
 } from '../entities/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FE_DATA_DIR = resolve(HERE, '../../../../cbt-portal-client/public/data');
+/**
+ * Mock JSON đã chuyển sang `public/_legacy/data/` khi hoàn tất tích hợp FE↔BE
+ * (xem plan `integrate-fe-be-api`). Seed vẫn cần đọc để:
+ *  - chạy lại lần đầu trên DB mới (`npm run seed`),
+ *  - reset dữ liệu mẫu trên môi trường dev/test.
+ * Ưu tiên `_legacy/data/`, fallback `public/data/` cho máy chưa archive.
+ */
+const FE_DATA_DIR_PRIMARY = resolve(HERE, '../../../../cbt-portal-client/public/_legacy/data');
+const FE_DATA_DIR_FALLBACK = resolve(HERE, '../../../../cbt-portal-client/public/data');
 
 /** Doc JSON tu frontend. Fail-fast neu thieu file. */
 function readFe<T>(file: string): T {
-  const path = resolve(FE_DATA_DIR, `${file}.json`);
-  if (!existsSync(path)) {
-    throw new Error(`Khong tim thay file seed: ${path}`);
+  const primary = resolve(FE_DATA_DIR_PRIMARY, `${file}.json`);
+  if (existsSync(primary)) {
+    return JSON.parse(readFileSync(primary, 'utf8')) as T;
   }
-  return JSON.parse(readFileSync(path, 'utf8')) as T;
+  const fallback = resolve(FE_DATA_DIR_FALLBACK, `${file}.json`);
+  if (existsSync(fallback)) {
+    return JSON.parse(readFileSync(fallback, 'utf8')) as T;
+  }
+  throw new Error(`Khong tim thay file seed: ${primary} (fallback ${fallback})`);
 }
 
 const asArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
