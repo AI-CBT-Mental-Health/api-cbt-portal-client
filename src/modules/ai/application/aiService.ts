@@ -133,6 +133,18 @@ interface SchemaLike<T> {
  * Low-level wrapper: gọi LLM, validate JSON, charge cost, log audit metadata.
  * Trả về raw response + parsed JSON (validated) nếu schema là valid Zod schema.
  */
+import * as fs from 'node:fs';
+
+const DEBUG_LOG_PATH = 'C:/Users/ACER/AppData/Local/Temp/cbt-ai-debug.log';
+function debugLog(line) {
+  try {
+    fs.appendFileSync(DEBUG_LOG_PATH, line + '\n');
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error('[DEBUG_LOG_FAIL]', e?.message);
+  }
+}
+
 async function callWithSchema<T>(
   messages: ReturnType<typeof crisisPrompt>,
   meta: CallMeta,
@@ -141,6 +153,7 @@ async function callWithSchema<T>(
     jsonMode?: boolean;
   } = {},
 ): Promise<{ raw: ChatCompletionResponse; parsed: T | null }> {
+  debugLog(`[${new Date().toISOString()}] callWithSchema feature=${meta.feature}`);
   const res = await chatCompletion(messages, {
     jsonMode: options.jsonMode ?? true,
     temperature: options.temperature ?? 0.3,
@@ -172,6 +185,18 @@ async function callWithSchema<T>(
   if (options.schema) {
     const content = extractContent(res);
     const json = tryParseJson<unknown>(content);
+    // Debug: always log LLM output to file
+    debugLog(`[${new Date().toISOString()}] ${meta.feature}`);
+    debugLog(`  RAW: ${(content || '').slice(0, 1000)}`);
+    debugLog(`  JSON: ${JSON.stringify(json)?.slice(0, 1000) || 'null'}`);
+    if (json !== null) {
+      const _r = options.schema.safeParse(json);
+      if (!_r.success) {
+        debugLog(`  ZOD_FAIL: ${JSON.stringify(_r.error.issues)?.slice(0, 1500)}`);
+      }
+    } else {
+      debugLog('  JSON_PARSE_FAIL');
+    }
     if (json !== null) {
       const result = options.schema.safeParse(json);
       if (result.success) {
