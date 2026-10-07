@@ -269,10 +269,10 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
 
       await dataSource.transaction(async (manager) => {
         if (Object.keys(userPatch).length > 0) {
-          await manager.getRepository(User).update({ id: target.userId }, userPatch as never);
+          await manager.getRepository(User).update({ id: target.userId }, userPatch);
         }
         if (Object.keys(profilePatch).length > 0) {
-          await manager.getRepository(CounselorProfile).update({ id: target.id }, profilePatch as never);
+          await manager.getRepository(CounselorProfile).update({ id: target.id }, profilePatch);
         }
       });
 

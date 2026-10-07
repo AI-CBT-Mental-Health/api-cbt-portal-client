@@ -45,19 +45,9 @@ const listSchema = z.object({
  * `schedule.json` / `quiz-assignments.json` của FE từng dùng slug ngắn làm
  * `courseId` (`depression-cbt`) trong khi `curricula.json` dùng id đầy đủ
  * (`curriculum-depression-001`). Seed giữ nguyên giá trị trong cột nên hai hệ
- * id vẫn còn lẫn lộn trong DB. Route này dịch 1 chiều để FE chỉ còn phải biết
- * id thật — nếu không, mọi chỗ gắn "khoá học ↔ buổi hẹn" sẽ rơi về `null`.
+ * id vẫn còn lẫn lộn trong DB. Module `therapy-sessions` da co helper
+ * `resolveCourseId` de dich 1 chieu, nen module nay khong can nua.
  */
-const FE_COURSE_ID_ALIASES: Record<string, string> = {
-  'depression-cbt': 'curriculum-depression-001',
-  'anxiety-cbt': 'curriculum-anxiety-001',
-  'ptsd-cbt': 'curriculum-panic-ptsd-001',
-};
-
-function resolveCourseId(courseId: string | null | undefined): string | null {
-  if (!courseId) return null;
-  return FE_COURSE_ID_ALIASES[courseId] ?? courseId;
-}
 
 const recommendSchema = z.object({
   clientId: z.string().max(64).optional(),
@@ -454,7 +444,7 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
         patch.sessionCount = sessions.length;
       }
       if (Object.keys(patch).length > 0) {
-        await curriculumRepo.update({ id }, patch as never);
+        await curriculumRepo.update({ id }, patch);
       }
 
       if (sessions) {

@@ -24,7 +24,7 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { QuizQuestion } from '../../../database/entities/index.js';
-import { QUIZ_QUESTION_TYPES } from '../../../config/constants.js';
+import { QUIZ_QUESTION_TYPES, type Role } from '../../../config/constants.js';
 
 /** Chi quan tri vien va giam sat duoc sua noi dung dung chung. */
 const CONTENT_EDITOR = roleGuard('admin', 'supervisor');
@@ -42,7 +42,7 @@ const CONTENT_EDITOR = roleGuard('admin', 'supervisor');
  * `createdBy` lay tu `createdById` de khop ten truong FE dung khi phan quyen.
  */
 function toBankQuestion(q: QuizQuestion): Record<string, unknown> {
-  const payload = (q.payload ?? {}) as Record<string, unknown>;
+  const payload = (q.payload ?? {});
   return {
     id: q.id,
     type: q.type,
@@ -52,8 +52,8 @@ function toBankQuestion(q: QuizQuestion): Record<string, unknown> {
     topic: q.topic,
     scope: q.scope,
     createdBy: q.createdById ?? null,
-    status: (payload.status as string) ?? 'published',
-    clonedFrom: (payload.clonedFrom as string) ?? null,
+    status: (payload.status) ?? 'published',
+    clonedFrom: (payload.clonedFrom) ?? null,
     // `payload` van duoc tra nguyen de FE giu nguyen phan chua biet (nhieu
     // loai cau co du lieu dac thu nhu `items`, `cards`, `hotspots`).
     ...payload,
@@ -316,9 +316,9 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
 
   /** Kiem tra quyen ghi cau hoi theo `scope`. */
   const assertCanWriteQuestion = (
-    question: { scope?: string; createdBy?: string | null },
+    question: { scope?: 'global' | 'personal'; createdBy?: string | null },
     actorId: string | undefined,
-    actorRole: string | undefined,
+    actorRole: Role | undefined,
   ): void => {
     if (question.scope === 'global' && actorRole !== 'admin') {
       throw AppError.forbidden('Chi quan tri vien moi sua duoc kho cau hoi chung');

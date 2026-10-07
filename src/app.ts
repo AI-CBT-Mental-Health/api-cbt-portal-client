@@ -103,9 +103,26 @@ export function createApp(dataSource: DataSource): Express {
     const site = req.headers['sec-fetch-site'];
     // Không có header: curl / server-to-server / test — cho qua, CSRF token
     // vẫn là lop bao ve that su.
-    if (site === undefined || site === 'same-origin' || site === 'none') {
+    // `same-origin` / `same-site` / `none` luôn pass.
+    if (
+      site === undefined ||
+      site === 'same-origin' ||
+      site === 'same-site' ||
+      site === 'none'
+    ) {
       next();
       return;
+    }
+    // `cross-site`: chi cho qua khi `Origin` nam trong whitelist CORS.
+    // Day la truong hop binh thuong khi SPA dev tren mot cong (vd 5173)
+    // goi API tren cong khac (vd 8000) — browser xem la cross-site vi
+    // port nam trong origin. Neu Origin khong match whitelist, chan.
+    if (site === 'cross-site') {
+      const origin = req.headers['origin'];
+      if (origin !== undefined && corsOrigins.includes(origin)) {
+        next();
+        return;
+      }
     }
     next(new AppError(ERROR_CODES.FORBIDDEN, 'Cross-origin request bi chan'));
   });
