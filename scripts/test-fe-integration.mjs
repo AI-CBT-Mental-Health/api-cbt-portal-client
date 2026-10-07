@@ -299,9 +299,11 @@ async function testPhq9Score() {
   });
   record('clinical', 'phq9.score', r);
 
-  // GET history
+  // GET history (PHQ-9 va GAD-7 phai co route rieng)
   const hist = await call('GET', `/clients/${clientId}/phq9`, { cookies: cookieHeader() });
   record('clinical', 'phq9.history', hist);
+  const gadHist = await call('GET', `/clients/${clientId}/gad7`, { cookies: cookieHeader() });
+  record('clinical', 'gad7.history', gadHist);
 }
 
 async function testQuestionBankRoutes() {

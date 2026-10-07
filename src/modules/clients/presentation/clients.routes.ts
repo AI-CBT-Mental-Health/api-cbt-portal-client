@@ -304,6 +304,33 @@ export function createClientsRouter(dataSource: DataSource): Router {
     }),
   );
 
+  /**
+   * GET /:id/gad7 — lich su GAD-7 cua benh nhan, moi nhat truoc.
+   *
+   * Doi xung voi `POST /:id/gad7/score`: FE can lay danh sach cac lan cham
+   * diem de ve bieu do trend. Tra ve `{ gad7: [...] }` (khoa `gad7` khop
+   * ten path, FE hook chuan hoa thanh `gad7History` neu can).
+   *
+   * Client chi xem lich su cua chinh minh; therapist/supervisor/admin xem
+   * cua bat ky client nao.
+   */
+  router.get(
+    '/:id/gad7',
+    requireAuth,
+    roleGuard('client', 'therapist', 'supervisor', 'admin'),
+    asyncHandler(async (req, res) => {
+      const clientId = req.params.id as string;
+      if (!(await userRepo.exists({ where: { id: clientId } }))) {
+        throw AppError.notFound('client');
+      }
+      const rows = await gad7Repo.find({
+        where: { clientId },
+        order: { assessedAt: 'DESC' },
+      });
+      res.json({ gad7: rows });
+    }),
+  );
+
   // ─── Safety plan (Stanley-Brown 6 buoc) ───────────────────────────
   const safetyRepo = dataSource.getRepository(SafetyPlanEntity);
 
