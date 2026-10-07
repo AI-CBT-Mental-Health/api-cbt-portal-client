@@ -306,7 +306,14 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       const rows = await questionRepo
         .createQueryBuilder('q')
         .where('q.quiz_id IS NULL')
-        .andWhere('(q.scope = @0 OR q.created_by_id = @1)', ['global', actorId])
+        // MSSQL driver khong chap nhan `@0`/`@1` (chi chap nhan `@name`),
+        // nen phai dung object parameter thay vi positional array.
+        // TypeORM QueryBuilder mac dinh dung property name (createdById) chu
+        // khong phai column name (created_by), nen truy van theo property.
+        .andWhere('(q.scope = :global OR q.createdById = :actorId)', {
+          global: 'global',
+          actorId,
+        })
         .orderBy('q.created_at', 'DESC')
         .getMany();
 
