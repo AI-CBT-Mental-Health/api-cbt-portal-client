@@ -323,14 +323,19 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
 
   /** Kiem tra quyen ghi cau hoi theo `scope`. */
   const assertCanWriteQuestion = (
-    question: { scope?: 'global' | 'personal'; createdBy?: string | null },
+    question: { scope?: string | null; createdBy?: string | null },
     actorId: string | undefined,
     actorRole: Role | undefined,
   ): void => {
-    if (question.scope === 'global' && actorRole !== 'admin') {
+    // Narrow string → union literal de khop schema Zod va cac branch ben duoi.
+    // Du lieu trong DB la column TypeORM (`string`), nhung gia tri hop le chi
+    // gom 2 muc: 'global' / 'personal'.
+    const scope: 'global' | 'personal' =
+      question.scope === 'global' ? 'global' : 'personal';
+    if (scope === 'global' && actorRole !== 'admin') {
       throw AppError.forbidden('Chi quan tri vien moi sua duoc kho cau hoi chung');
     }
-    if (question.scope !== 'global' && question.createdBy && question.createdBy !== actorId) {
+    if (scope !== 'global' && question.createdBy && question.createdBy !== actorId) {
       throw AppError.forbidden('Chi sua duoc cau hoi trong kho cua chinh minh');
     }
   };
