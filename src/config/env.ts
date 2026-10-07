@@ -51,6 +51,19 @@ const envSchema = z
     CLINICAL_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
 
     SEED_DEMO_PASSWORD: z.string().min(6).default('123456'),
+
+    // ─── AI / Vilao LLM ───────────────────────────────────────────────
+    /**
+     * Bearer token từ Vilao console (định dạng `pat-xxx...`).
+     * DEV/TEST có thể để placeholder; production bắt buộc rotate trên console.
+     */
+    VILAO_API_KEY: z.string().min(8).default('placeholder-dev-key'),
+    /** OpenAI-compatible base URL. Có thể trỏ tới gateway riêng. */
+    VILAO_API_URL: z.string().url().default('https://api.vilao.ai/v1'),
+    /** Model mặc định — `kimi-k3` là lựa chọn tiết kiệm theo plan. */
+    VILAO_MODEL: z.string().min(1).default('kimi-k3'),
+    /** Tổng quota VND/tháng để guard chi phí. 0 = unlimited. */
+    AI_MONTHLY_BUDGET_VND: z.coerce.number().int().nonnegative().default(5_000_000),
   })
   .superRefine((env, ctx) => {
     // Cookie `SameSite=None` mà không `Secure` sẽ bị browser chặn ngay, và

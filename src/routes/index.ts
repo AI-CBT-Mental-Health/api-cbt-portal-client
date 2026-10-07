@@ -15,6 +15,7 @@ import { createAuditRouter } from '../modules/audit/presentation/audit.routes.js
 import { createDashboardRouter } from '../modules/dashboard/presentation/dashboard.routes.js';
 import { createAdminsRouter } from '../modules/admin/presentation/admins.routes.js';
 import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
+import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 
 /** Gom toan bo router v1. */
@@ -61,6 +62,7 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/audit', createAuditRouter(dataSource));
   router.use('/admins', createAdminsRouter(dataSource));
   router.use('/exercises', createExercisesRouter(dataSource));
+  router.use('/ai', createAiRouter());
   router.use('/auth', createAuthRouter(dataSource));
 
   return router;
