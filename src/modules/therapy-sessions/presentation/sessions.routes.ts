@@ -17,7 +17,7 @@ import { RecurringRule, TherapySession, User } from '../../../database/entities/
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
-const SESSION_STATUSES = ['scheduled', 'completed', 'cancelled', 'no-show'] as const;
+const SESSION_STATUSES = ['scheduled', 'proposed', 'completed', 'cancelled', 'no-show'] as const;
 
 /**
  * `schedule.json` cua FE dung slug ngan lam `courseId` (`depression-cbt`) con

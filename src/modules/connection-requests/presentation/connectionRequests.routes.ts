@@ -41,6 +41,7 @@ import {
   generateConnectionRequestId,
   type ConnectionStatus,
 } from '../domain/connectionRequestService.js';
+import { pickAndCreateProposedSession } from '../application/slotPicker.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const CLIENT_ONLY = roleGuard('client');
@@ -357,6 +358,71 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
 
+      // 7. Phase 4: heuristic slot picker — tạo proposed session.
+      //    - Lấy slot tốt nhất theo counselor availability + client constraints.
+      //    - Nếu có slot → tạo TherapySession status='proposed', update
+      //      connection_request.sessionId, alert counselor để confirm/adjust.
+      //    - Nếu counselor full lịch 14 ngày tới → null, FE vẫn thấy accepted
+      //      (client kết nối thành công) nhưng phải tự hẹn session sau.
+      let proposedSession: {
+        sessionId: string;
+        startsAt: string;
+        durationMin: number;
+        matchedProposedAt: boolean;
+      } | null = null;
+      try {
+        const picked = await pickAndCreateProposedSession(dataSource, {
+          counselorId: request.counselorId,
+          clientId: request.clientId,
+          proposedAt: request.proposedAt ?? null,
+          notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
+          horizonDays: 14,
+        });
+        if (picked) {
+          await requestRepo.update({ id }, { sessionId: picked.sessionId });
+          proposedSession = {
+            sessionId: picked.sessionId,
+            startsAt: picked.startsAt,
+            durationMin: picked.durationMin,
+            matchedProposedAt:
+              request.proposedAt != null &&
+              Math.abs(new Date(picked.startsAt).getTime() - new Date(request.proposedAt).getTime()) <
+                60 * 60_000,
+          };
+          // Alert cho counselor xác nhận slot.
+          await alertRepo.save(
+            alertRepo.create({
+              id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              clientId: request.clientId,
+              counselorId: request.counselorId,
+              severity: 'medium',
+              type: 'ai_proposed_session',
+              title: 'AI đã đề xuất lịch hẹn — vui lòng xác nhận',
+              description: `Buoi hen lan dau da duoc tao (status=proposed) luc ${new Date(
+                picked.startsAt,
+              ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.`,
+              triggeredAt: now,
+              status: 'pending',
+              assignedToId: request.counselorId,
+            }),
+          );
+        }
+      } catch (slotErr) {
+        // Slot picker fail khong duoc rollback accept — ghi log audit de trace.
+        await audit.record({
+          actorId,
+          action: 'update',
+          entity: 'connection_request',
+          entityId: id,
+          metadata: {
+            via: 'heuristic_failed',
+            error: slotErr instanceof Error ? slotErr.message : String(slotErr),
+          },
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      }
+
       const updated = await requestRepo.findOne({
         where: { id },
         relations: { counselor: true },
@@ -371,6 +437,7 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           sessionId: updated!.sessionId,
         },
         peerCancelled: peerPending.map((p) => p.id),
+        proposedSession,
       });
     }),
   );
