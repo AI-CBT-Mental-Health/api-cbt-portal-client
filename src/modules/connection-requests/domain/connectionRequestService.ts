@@ -37,10 +37,20 @@ export interface CreateRequestInput {
 /**
  * Kiem tra co the tao request moi hay khong.
  * Tra ve null neu OK, hoac thong bao loi neu vi pham.
+ *
+ * Phase 6 hardening:
+ *  - Block khi counselor da la assigned_counselor_id cua client (chap nhan
+ *    accept flow, hoac supervisor reassign). Tranh client spam request cho
+ *    counselor hien tai (UI co the warning, nhung server bat cung).
+ *    Neu muon doi counselor: supervisor/admin phai reassign truoc, hoac
+ *    client cancel va reconnect qua kenh khac.
  */
 export function assertCanCreateRequest(input: CreateRequestInput): string | null {
   if (input.clientId === input.counselorId) {
     return 'Khong the gui yeu cau cho chinh minh';
+  }
+  if (input.currentAssignedCounselorId === input.counselorId) {
+    return `Counselor nay da la counselor hien tai cua ban (${input.counselorId}). Khong can gui yeu cau moi.`;
   }
   if (input.currentPendingCount >= MAX_PENDING_PER_CLIENT) {
     return `Ban da co ${input.currentPendingCount} yeu cau dang cho phan hoi (toi da ${MAX_PENDING_PER_CLIENT})`;

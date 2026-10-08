@@ -2,9 +2,9 @@ import { Router } from 'express';
 import type { DataSource } from 'typeorm';
 import { z } from 'zod';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
-import { roleGuard } from '../../auth/presentation/middleware.js';
+import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { CounselorProfile, User } from '../../../database/entities/index.js';
+import { ConnectionRequest, CounselorProfile, User } from '../../../database/entities/index.js';
 import {
   rankCounselors,
   suggestPopulations,
@@ -132,13 +132,21 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
     }),
   );
 
-  /** GET /api/v1/counselors/match/ranked — xep hang theo 7 trong so. */
+  /** GET /api/v1/counselors/match/ranked — xep hang theo 7 trong so.
+   *
+   * Phase 6 (§6.2): loai bo counselor ma client da tung tu choi (status='declined')
+   * de tranh goi y lai nguoi do. Ap dung ngay sau khi rank de khong anh huong
+   * thu tu va `limit` — rank rong, roi moi filter declined.
+   */
   router.get(
     '/match/ranked',
+    requireAuth,
+    roleGuard('client', 'therapist', 'supervisor', 'admin'),
     validate({ query: matchQuerySchema }),
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof matchQuerySchema> })
         .validatedQuery;
+      const clientId = req.user!.id;
 
       const profiles = await profileRepo.find({ relations: { user: true } });
       // Ghep shape public voi truong tinh diem so: `rankCounselors` can
@@ -171,19 +179,37 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
       const populations =
         q.populations.length > 0 ? q.populations : suggestPopulations(q.intakeText, q.ageGroup);
 
-      const ranked = rankCounselors(
-        counselors,
-        {
-          specialtyNeeded,
-          phq9Score: q.phq9Score,
-          crisis: q.crisis,
-          populations,
-          preferredFormat: q.preferredFormat,
-        },
-        q.limit,
-      );
+      const ranked = rankCounselors(counselors, {
+        specialtyNeeded,
+        phq9Score: q.phq9Score,
+        crisis: q.crisis,
+        populations,
+        preferredFormat: q.preferredFormat,
+      });
 
-      res.json({ counselors: ranked, specialtyNeeded, populations });
+      // §6.2 Exclude declined counselors for this client.
+      // Query 1 lan cac counselorId ma clientId da decline; loai khoi list.
+      // Note: counselor da duoc ASSIGN qua claim/reassign van hien (co the la
+      // nguoi tot nhat cho case nay) — chi `declined` bi loai.
+      const declinedRows = await dataSource
+        .getRepository(ConnectionRequest)
+        .createQueryBuilder('cr')
+        .select('DISTINCT cr.counselor_id', 'counselorId')
+        .where('cr.client_id = :cid', { cid: clientId })
+        .andWhere("cr.status = 'declined'")
+        .getRawMany<{ counselorId: string }>();
+      const declinedIds = new Set(declinedRows.map((r) => r.counselorId));
+      const filtered =
+        declinedIds.size > 0
+          ? ranked.filter((c) => !declinedIds.has(c.id))
+          : ranked;
+
+      res.json({
+        counselors: filtered,
+        specialtyNeeded,
+        populations,
+        excludedDeclinedCount: declinedIds.size,
+      });
     }),
   );
 
