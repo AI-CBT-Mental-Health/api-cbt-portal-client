@@ -1,24 +1,36 @@
 /**
  * Chat WebSocket gateway — socket.io server setup.
  *
- * ADR-002 §B.4:
- * - JWT auth: lay token tu socket.handshake.auth.token.
+ * ADR-002 §B.4 + §8.4 (Phase 8 E2E):
+ * - JWT auth tu socket.handshake.auth.token hoac cookie.
  * - Room: moi thread = 1 room "thread:<threadId>".
  * - Events: message:send, message:read, typing:start/stop, thread:join.
  * - Rate limit: token bucket 30 msg/min/user.
  * - Idempotency: clientMessageId UUID.
+ *
+ * Phase 8 (E2E):
+ * - `message:send` chap nhan ca 2 dang:
+ *   1. Phase 7: { threadId, body: string, clientMessageId? } — plaintext fallback.
+ *   2. Phase 8: { threadId, envelope: { ciphertext, nonce, senderPubkeyId }, clientMessageId? } — encrypted.
+ * - Mode = 'off'           → chi chap nhan (1) plaintext.
+ * - Mode = 'opportunistic' → counselor co CounselorKey thi FE gui (2); chua co thi (1).
+ * - Mode = 'forced'        → reject (1) voi ENCRYPTION_REQUIRED neu sender la counselor chua setup.
  */
 import type { Server as HttpServer } from 'node:http';
 import type { Socket } from 'socket.io';
 import { Server as IOServer } from 'socket.io';
+import type { DataSource } from 'typeorm';
 import { verifyAccessToken } from '../../auth/domain/token.js';
 import { ChatService } from '../domain/chatService.js';
 import { chatRateLimitMiddleware } from './chatRateLimit.js';
 import { logger } from '../../../core/logger/logger.js';
+import { env as appEnv } from '../../../config/env.js';
+import { CryptoKeyService } from '../../crypto/domain/cryptoKeyService.js';
 import type { ChatMessage } from '../../../database/entities/ChatMessage.js';
 
 export interface ChatSocketDeps {
   httpServer: HttpServer;
+  dataSource: DataSource;
   chatService: ChatService;
   corsOrigins: string[];
 }
@@ -27,7 +39,8 @@ export interface ChatSocketDeps {
  * Tao va khoi dong socket.io server.
  * Tra IOServer de server.ts co the lay server tham chieu.
  */
-export function createChatSocket({ httpServer, chatService, corsOrigins }: ChatSocketDeps): IOServer {
+export function createChatSocket({ httpServer, dataSource, chatService, corsOrigins }: ChatSocketDeps): IOServer {
+  const cryptoKeyService = new CryptoKeyService(dataSource);
   const io = new IOServer(httpServer, {
     path: '/chat',
     // transports: [websocket, polling] — auto-fallback cho corporate proxy
@@ -111,19 +124,14 @@ export function createChatSocket({ httpServer, chatService, corsOrigins }: ChatS
     // ── Send message ────────────────────────────────────────────────────────
     socket.on('message:send', async (data: MessageSendPayload, ack?: (res: AckResponse) => void) => {
       try {
-        const { threadId, body, clientMessageId } = data;
+        const { threadId, body, envelope, clientMessageId } = data;
 
-        // Validate body
-        if (!body || typeof body !== 'string' || body.trim().length === 0) {
-          if (ack) ack({ ok: false, error: 'Tin nhan rong' });
-          return;
-        }
-        if (body.length > 4000) {
-          if (ack) ack({ ok: false, error: 'Tin nhan qua dai (toi da 4000 ky tu)' });
+        if (!threadId) {
+          if (ack) ack({ ok: false, error: 'threadId is required' });
           return;
         }
 
-        // Idempotency check
+        // Idempotency check (ca 2 dang deu dung clientMessageId)
         if (clientMessageId) {
           const existing = await chatService.findMessageByClientId(clientMessageId);
           if (existing) {
@@ -134,6 +142,65 @@ export function createChatSocket({ httpServer, chatService, corsOrigins }: ChatS
         }
 
         const thread = await chatService.assertCanMessage(threadId, userId);
+
+        // ── Phase 8: encrypted message path ────────────────────────────────
+        if (envelope) {
+          if (appEnv.CHAT_ENCRYPTION_MODE === 'off') {
+            if (ack) ack({ ok: false, error: 'CHAT_ENCRYPTION_MODE=off khong chap nhan envelope' });
+            return;
+          }
+          if (!envelope.ciphertext || !envelope.nonce || !envelope.senderPubkeyId) {
+            if (ack) ack({ ok: false, error: 'Envelope thieu ciphertext/nonce/senderPubkeyId' });
+            return;
+          }
+
+          let ciphertext: Buffer;
+          let nonce: Buffer;
+          try {
+            ciphertext = Buffer.from(envelope.ciphertext, 'base64');
+            nonce = Buffer.from(envelope.nonce, 'base64');
+          } catch {
+            if (ack) ack({ ok: false, error: 'Envelope ciphertext/nonce khong phai base64' });
+            return;
+          }
+
+          // Verify senderPubkeyId belongs to this counselor (chong IDOR).
+          const senderHasKey = await cryptoKeyService.hasKey(userId);
+          if (!senderHasKey) {
+            if (ack) ack({ ok: false, error: 'Sender chua setup E2E key', code: 'NO_KEY' });
+            return;
+          }
+
+          const message = await chatService.saveEncryptedMessage(
+            thread,
+            userId,
+            { ciphertext, nonce, senderPubkeyId: envelope.senderPubkeyId },
+            clientMessageId,
+          );
+
+          io.to(`thread:${threadId}`).emit('message:new', {
+            thread: { id: thread.id, clientAlias: thread.clientAlias },
+            message: serializeMessage(message),
+          });
+          if (ack) ack({ ok: true, message: serializeMessage(message) });
+          return;
+        }
+
+        // ── Phase 7: plaintext fallback ────────────────────────────────────
+        if (appEnv.CHAT_ENCRYPTION_MODE === 'forced') {
+          if (ack) ack({ ok: false, error: 'CHAT_ENCRYPTION_MODE=forced: phai gui envelope', code: 'ENCRYPTION_REQUIRED' });
+          return;
+        }
+
+        if (!body || typeof body !== 'string' || body.trim().length === 0) {
+          if (ack) ack({ ok: false, error: 'Tin nhan rong' });
+          return;
+        }
+        if (body.length > 4000) {
+          if (ack) ack({ ok: false, error: 'Tin nhan qua dai (toi da 4000 ky tu)' });
+          return;
+        }
+
         const message = await chatService.saveMessage(thread, userId, body.trim(), clientMessageId);
 
         // Broadcast to all in room (including sender)
@@ -190,15 +257,28 @@ export function createChatSocket({ httpServer, chatService, corsOrigins }: ChatS
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+export interface MessageEnvelopePayload {
+  /** XChaCha20-Poly1305 ciphertext, base64. */
+  ciphertext: string;
+  /** 24-byte nonce, base64. */
+  nonce: string;
+  /** ID cua CounselorKey row ma sender su dung (de receiver lay pubKey verify). */
+  senderPubkeyId: string;
+}
+
 export interface MessageSendPayload {
   threadId: string;
-  body: string;
+  /** Phase 7: plaintext body. Phase 8: omit va dung `envelope` thay the. */
+  body?: string;
+  /** Phase 8: E2E envelope (ciphertext + nonce + sender pubkey). */
+  envelope?: MessageEnvelopePayload;
   clientMessageId?: string;
 }
 
 export interface AckResponse {
   ok: boolean;
   error?: string;
+  code?: string;
   message?: SerializedMessage;
   deduped?: boolean;
   threadId?: string;
@@ -213,6 +293,10 @@ export interface SerializedMessage {
   body: string | null;
   clientMessageId: string | null;
   readAt: string | null;
+  /** Phase 8 fields (NULL neu plaintext). */
+  ciphertext: string | null;
+  nonce: string | null;
+  senderPubkeyId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -227,6 +311,9 @@ export function serializeMessage(msg: ChatMessage): SerializedMessage {
     body: msg.body,
     clientMessageId: msg.clientMessageId,
     readAt: msg.readAt ? msg.readAt.toISOString() : null,
+    ciphertext: msg.ciphertext ? Buffer.from(msg.ciphertext).toString('base64') : null,
+    nonce: msg.nonce ? Buffer.from(msg.nonce).toString('base64') : null,
+    senderPubkeyId: msg.senderPubkeyId ?? null,
     createdAt: msg.createdAt.toISOString(),
     updatedAt: msg.updatedAt.toISOString(),
   };

@@ -130,7 +130,66 @@ export class ChatService {
       action: 'chat_message_sent',
       entity: 'chat_message',
       entityId: message.id,
-      metadata: { threadId: thread.id, role: senderRole, bodyLength: body.length },
+      metadata: { threadId: thread.id, role: senderRole, bodyLength: body.length, encrypted: false },
+    });
+
+    return message;
+  }
+
+  /**
+   * Phase 8: luu message da ma hoa (ciphertext + nonce + sender pubkey).
+   * BE KHONG co plaintext body — chi luu ciphertext. plaintext chi ton tai o client.
+   *
+   * @param envelope.ciphertext XChaCha20-Poly1305 ciphertext (max 8000 bytes)
+   * @param envelope.nonce 24 bytes
+   * @param envelope.senderPubkeyId ID cua CounselorKey row ma sender su dung
+   */
+  async saveEncryptedMessage(
+    thread: ChatThread,
+    senderId: string,
+    envelope: { ciphertext: Buffer; nonce: Buffer; senderPubkeyId: string },
+    clientMessageId?: string,
+  ): Promise<ChatMessage> {
+    if (envelope.ciphertext.length > 8000) {
+      throw new AppError(ERROR_CODES.PAYLOAD_TOO_LARGE, 'Ciphertext vuot qua 8000 bytes');
+    }
+    if (envelope.nonce.length !== 24) {
+      throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Nonce phai dung 24 bytes');
+    }
+
+    const isClient = thread.clientId === senderId;
+    const senderRole: 'client' | 'counselor' = isClient ? 'client' : 'counselor';
+
+    const message = this.messageRepo.create({
+      id: `cm-${Date.now()}-${randomHex(6)}`,
+      threadId: thread.id,
+      senderId,
+      senderRole,
+      // body = NULL Phase 8: server khong luu plaintext
+      body: null,
+      clientMessageId: clientMessageId ?? null,
+      readAt: null,
+      ciphertext: envelope.ciphertext,
+      nonce: envelope.nonce,
+      senderPubkeyId: envelope.senderPubkeyId,
+    });
+    await this.messageRepo.save(message);
+
+    const updateField = isClient ? 'counselorUnreadCount' : 'clientUnreadCount';
+    await this.threadRepo.increment({ id: thread.id }, updateField, 1);
+    await this.threadRepo.update(thread.id, { lastMessageAt: new Date() });
+
+    await this.audit.record({
+      actorId: senderId,
+      action: 'chat_message_sent',
+      entity: 'chat_message',
+      entityId: message.id,
+      metadata: {
+        threadId: thread.id,
+        role: senderRole,
+        encrypted: true,
+        // KHONG log ciphertext length (co the correlate voi message cu the).
+      },
     });
 
     return message;

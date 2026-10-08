@@ -49,6 +49,7 @@ async function bootstrap(): Promise<void> {
   const chatService = new ChatService(AppDataSource);
   const chatIo = createChatSocket({
     httpServer,
+    dataSource: AppDataSource,
     chatService,
     corsOrigins,
   });

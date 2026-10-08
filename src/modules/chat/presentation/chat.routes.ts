@@ -198,6 +198,10 @@ interface SerializedMessage {
   body: string | null;
   clientMessageId: string | null;
   readAt: string | null;
+  /** Phase 8 (E2E) — null neu message plaintext Phase 7. */
+  ciphertext: string | null;
+  nonce: string | null;
+  senderPubkeyId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -226,6 +230,9 @@ function serializeMessage(m: ChatMessage): SerializedMessage {
     body: m.body,
     clientMessageId: m.clientMessageId,
     readAt: m.readAt ? m.readAt.toISOString() : null,
+    ciphertext: m.ciphertext ? Buffer.from(m.ciphertext).toString('base64') : null,
+    nonce: m.nonce ? Buffer.from(m.nonce).toString('base64') : null,
+    senderPubkeyId: m.senderPubkeyId ?? null,
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),
   };

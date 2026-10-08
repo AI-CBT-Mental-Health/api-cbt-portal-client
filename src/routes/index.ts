@@ -19,6 +19,7 @@ import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
 import { createConnectionRequestsRouter } from '../modules/connection-requests/presentation/connectionRequests.routes.js';
 import { createSessionRoomRouter } from '../modules/session-room/presentation/session-room.routes.js';
 import { createChatRouter } from '../modules/chat/presentation/chat.routes.js';
+import { createCryptoRouter } from '../modules/crypto/presentation/crypto.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 
 /** Gom toan bo router v1. */
@@ -70,6 +71,7 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/auth', createAuthRouter(dataSource));
   router.use('/connection-requests', createConnectionRequestsRouter(dataSource));
   router.use('/chat', createChatRouter(dataSource));
+  router.use('/crypto', createCryptoRouter(dataSource));
 
   return router;
 }

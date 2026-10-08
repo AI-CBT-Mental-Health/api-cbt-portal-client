@@ -64,6 +64,22 @@ const envSchema = z
     VILAO_MODEL: z.string().min(1).default('kimi-k3'),
     /** Tổng quota VND/tháng để guard chi phí. 0 = unlimited. */
     AI_MONTHLY_BUDGET_VND: z.coerce.number().int().nonnegative().default(5_000_000),
+
+    // ─── E2E chat (Phase 8) ──────────────────────────────────────────
+    /**
+     * Chế độ mã hoá chat:
+     * - `off`           — Phase 7 fallback (plaintext).
+     * - `opportunistic` — counselor có CounselorKey thì mã hoá; không thì plaintext.
+     * - `forced`        — bắt buộc mã hoá (reject nếu counselor chưa setup).
+     */
+    CHAT_ENCRYPTION_MODE: z
+      .enum(['off', 'opportunistic', 'forced'])
+      .default('opportunistic'),
+    /**
+     * Secret >= 32 bytes cho BE-side HMAC ký challenge + audit.
+     * KHÔNG dùng để derive/unwrap user key (chỉ counselor giữ private key).
+     */
+    KEY_SERVER_SECRET: z.string().min(32, 'KEY_SERVER_SECRET phải >= 32 ký tự'),
   })
   .superRefine((env, ctx) => {
     // Cookie `SameSite=None` mà không `Secure` sẽ bị browser chặn ngay, và
@@ -103,6 +119,14 @@ const envSchema = z
           message: `${secret} vẫn là giá trị mẫu, phải thay bằng chuỗi bí mật thật`,
         });
       }
+    }
+
+    if (env.KEY_SERVER_SECRET.includes('thay_bang') || env.KEY_SERVER_SECRET.toLowerCase().includes('change')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['KEY_SERVER_SECRET'],
+        message: 'KEY_SERVER_SECRET vẫn là giá trị mẫu, phải thay bằng chuỗi bí mật thật ở production',
+      });
     }
   });
 

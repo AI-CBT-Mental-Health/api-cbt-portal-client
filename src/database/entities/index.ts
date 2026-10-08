@@ -66,6 +66,8 @@ export { ConnectionRequest } from './ConnectionRequest.js';
 // Chat (Phase 7)
 export { ChatThread } from './ChatThread.js';
 export { ChatMessage } from './ChatMessage.js';
+// E2E encryption (Phase 8)
+export { CounselorKey } from './CounselorKey.js';
 
 import { User } from './User.js';
 import { RefreshToken } from './RefreshToken.js';
@@ -117,6 +119,7 @@ import { AuditLog } from './AuditLog.js';
 import { ConnectionRequest } from './ConnectionRequest.js';
 import { ChatThread } from './ChatThread.js';
 import { ChatMessage } from './ChatMessage.js';
+import { CounselorKey } from './CounselorKey.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 
 /** Danh sach entity cho DataSource. Thu tu khong quan trong. */
@@ -188,4 +191,6 @@ export const ENTITIES = [
   // Chat (Phase 7)
   ChatThread,
   ChatMessage,
+  // E2E encryption (Phase 8)
+  CounselorKey,
 ] as const;
