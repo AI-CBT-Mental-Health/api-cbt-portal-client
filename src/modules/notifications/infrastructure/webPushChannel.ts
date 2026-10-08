@@ -16,9 +16,16 @@ import type { NotificationContext, NotificationEvent } from '../domain/eventMatr
 
 let initialized = false;
 
-/** Khoi tao VAPID. Idempotent. */
+/** Khoi tao VAPID. Idempotent. Skip neu placeholder. */
 export function initWebPushChannel(): void {
   if (initialized) return;
+
+  // Skip neu VAPID chua duoc config (placeholder) — cho phep dev start BE
+  // ma khong can generate keys that. Production fail-fast qua env validation.
+  if (env.VAPID_PUBLIC_KEY.includes('placeholder') || env.VAPID_PRIVATE_KEY.includes('placeholder')) {
+    logger.warn('VAPID keys chua duoc cau hinh (placeholder), web-push channel bi skip');
+    return;
+  }
 
   webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
   initialized = true;

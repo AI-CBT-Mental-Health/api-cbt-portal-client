@@ -65,8 +65,12 @@ async function bootstrap(): Promise<void> {
   // ─── Notification channels (Phase 9) ────────────────────────────────────
   bindInAppChannel(chatIo);
   initEmailChannel();
-  initWebPushChannel();
-  logger.info('Notification channels da khoi dong (in-app + email + web-push)');
+  try {
+    initWebPushChannel();
+  } catch (err) {
+    logger.error({ err }, 'Web-push channel init failed, continuing without push');
+  }
+  logger.info('Notification channels da khoi dong (in-app + email + web-push if configured)');
 
   // ─── Race timeout cron ──────────────────────────────────────────────────────
   startRaceTimeoutCron(AppDataSource);
