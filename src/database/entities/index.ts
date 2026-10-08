@@ -68,6 +68,12 @@ export { ChatThread } from './ChatThread.js';
 export { ChatMessage } from './ChatMessage.js';
 // E2E encryption (Phase 8)
 export { CounselorKey } from './CounselorKey.js';
+// Notifications (Phase 9)
+export { NotificationPreference } from './NotificationPreference.js';
+export { NotificationLog } from './NotificationLog.js';
+// Retention (Phase 10)
+export { DataRetentionPolicy } from './DataRetentionPolicy.js';
+export { DeletionRequest } from './DeletionRequest.js';
 
 import { User } from './User.js';
 import { RefreshToken } from './RefreshToken.js';
@@ -120,6 +126,10 @@ import { ConnectionRequest } from './ConnectionRequest.js';
 import { ChatThread } from './ChatThread.js';
 import { ChatMessage } from './ChatMessage.js';
 import { CounselorKey } from './CounselorKey.js';
+import { NotificationPreference } from './NotificationPreference.js';
+import { NotificationLog } from './NotificationLog.js';
+import { DataRetentionPolicy } from './DataRetentionPolicy.js';
+import { DeletionRequest } from './DeletionRequest.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 
 /** Danh sach entity cho DataSource. Thu tu khong quan trong. */
@@ -193,4 +203,10 @@ export const ENTITIES = [
   ChatMessage,
   // E2E encryption (Phase 8)
   CounselorKey,
+  // Notifications (Phase 9)
+  NotificationPreference,
+  NotificationLog,
+  // Retention (Phase 10)
+  DataRetentionPolicy,
+  DeletionRequest,
 ] as const;

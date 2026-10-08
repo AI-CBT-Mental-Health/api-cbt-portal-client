@@ -80,6 +80,29 @@ const envSchema = z
      * KHÔNG dùng để derive/unwrap user key (chỉ counselor giữ private key).
      */
     KEY_SERVER_SECRET: z.string().min(32, 'KEY_SERVER_SECRET phải >= 32 ký tự'),
+
+    // ─── Notifications (Phase 9) ──────────────────────────────────────
+    /**
+     * SMTP cho email channel. Mac dinh Gmail SMTP (smtp.gmail.com:587).
+     * Production: doi sang Mailgun, SES, hay server rieng.
+     *
+     * SMTP_PASS phai la App Password (khong phai password thuong, ke ca 2FA off).
+     */
+    SMTP_HOST: z.string().min(1).default('smtp.gmail.com'),
+    SMTP_PORT: z.coerce.number().int().positive().default(587),
+    SMTP_USER: z.string().min(1).default('placeholder@gmail.com'),
+    SMTP_PASS: z.string().min(1).default('placeholder-app-password'),
+    SMTP_FROM: z.string().min(1).default('placeholder@gmail.com'),
+    /** Ten hien thi trong email (vd "CBT Portal"). */
+    SMTP_FROM_NAME: z.string().min(1).default('CBT Portal'),
+    /**
+     * VAPID keys cho Web Push (Phase 9.2). Generate 1 lan:
+     *   npx web-push generate-vapid-keys
+     * Paste output vao day. Public key se duoc FE include trong subscribe().
+     */
+    VAPID_PUBLIC_KEY: z.string().min(20).default('placeholder-vapid-public-key-replace-me'),
+    VAPID_PRIVATE_KEY: z.string().min(20).default('placeholder-vapid-private-key-replace-me'),
+    VAPID_SUBJECT: z.string().min(1).default('mailto:admin@cbt.vn'),
   })
   .superRefine((env, ctx) => {
     // Cookie `SameSite=None` mà không `Secure` sẽ bị browser chặn ngay, và
@@ -127,6 +150,22 @@ const envSchema = z
         path: ['KEY_SERVER_SECRET'],
         message: 'KEY_SERVER_SECRET vẫn là giá trị mẫu, phải thay bằng chuỗi bí mật thật ở production',
       });
+    }
+
+    if (env.NODE_ENV === 'production') {
+      for (const secret of [
+        'SMTP_PASS',
+        'VAPID_PUBLIC_KEY',
+        'VAPID_PRIVATE_KEY',
+      ] as const) {
+        if (env[secret].includes('placeholder') || env[secret].includes('thay_bang')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [secret],
+            message: `${secret} vẫn là giá trị mẫu ở production`,
+          });
+        }
+      }
     }
   });
 

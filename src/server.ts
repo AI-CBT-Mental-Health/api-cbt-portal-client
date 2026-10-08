@@ -18,6 +18,13 @@ import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
 import { createChatSocket } from './modules/chat/infrastructure/chatSocket.js';
 import { startRaceTimeoutCron, stopRaceTimeoutCron } from './modules/connection-requests/application/raceTimeoutCron.js';
+import { createNotificationsRouter } from './modules/notifications/presentation/notifications.routes.js';
+import { bindInAppChannel } from './modules/notifications/infrastructure/inAppChannel.js';
+import { initEmailChannel } from './modules/notifications/infrastructure/emailChannel.js';
+import { initWebPushChannel } from './modules/notifications/infrastructure/webPushChannel.js';
+import { startReminderCron, stopReminderCron } from './modules/notifications/application/reminderCron.js';
+import { startRetentionCron, stopRetentionCron } from './modules/retention/application/retentionCron.js';
+import { startDeletionCron, stopDeletionCron } from './modules/account/application/deletionCron.js';
 
 async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
@@ -55,13 +62,29 @@ async function bootstrap(): Promise<void> {
   });
   logger.info('Socket.io da khoi dong tai /chat');
 
+  // ─── Notification channels (Phase 9) ────────────────────────────────────
+  bindInAppChannel(chatIo);
+  initEmailChannel();
+  initWebPushChannel();
+  logger.info('Notification channels da khoi dong (in-app + email + web-push)');
+
   // ─── Race timeout cron ──────────────────────────────────────────────────────
   startRaceTimeoutCron(AppDataSource);
+
+  // ─── Reminder cron (Phase 9) ──────────────────────────────────────────────
+  startReminderCron(AppDataSource);
+
+  // ─── Retention cron (Phase 10) ─────────────────────────────────────────────
+  startRetentionCron(AppDataSource);
+  startDeletionCron(AppDataSource);
 
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Dang tat server...');
 
     // Dung cron truoc
+    stopDeletionCron();
+    stopRetentionCron();
+    stopReminderCron();
     stopRaceTimeoutCron();
 
     // Dong socket.io

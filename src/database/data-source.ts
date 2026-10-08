@@ -6,6 +6,8 @@ import { ENTITIES } from './entities/index.js';
 import { InitialSchema1700000000000 } from './migrations/1700000000000-InitialSchema.js';
 import { MakeQuizQuestionQuizIdNullable } from './migrations/1770000000000-MakeQuizQuestionQuizIdNullable.js';
 import { CreateConnectionRequests } from './migrations/1739000000000-CreateConnectionRequests.js';
+import { CreateNotificationTables1750000003000 as CreateNotificationTables } from './migrations/1750000003000-CreateNotificationTables.js';
+import { CreateRetentionAndArchiveSchema1780000000000 as CreateRetentionAndArchiveSchema } from './migrations/1780000000000-CreateRetentionAndArchiveSchema.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -57,6 +59,8 @@ export const AppDataSource = new DataSource({
     InitialSchema1700000000000,
     MakeQuizQuestionQuizIdNullable,
     CreateConnectionRequests,
+    CreateNotificationTables,
+    CreateRetentionAndArchiveSchema,
   ],
   migrationsTableName: 'migrations',
 });
