@@ -63,6 +63,9 @@ export { HowItWorksStep } from './HowItWorksStep.js';
 // Audit
 export { AuditLog } from './AuditLog.js';
 export { ConnectionRequest } from './ConnectionRequest.js';
+// Chat (Phase 7)
+export { ChatThread } from './ChatThread.js';
+export { ChatMessage } from './ChatMessage.js';
 
 import { User } from './User.js';
 import { RefreshToken } from './RefreshToken.js';
@@ -112,6 +115,8 @@ import { Partner } from './Partner.js';
 import { HowItWorksStep } from './HowItWorksStep.js';
 import { AuditLog } from './AuditLog.js';
 import { ConnectionRequest } from './ConnectionRequest.js';
+import { ChatThread } from './ChatThread.js';
+import { ChatMessage } from './ChatMessage.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 
 /** Danh sach entity cho DataSource. Thu tu khong quan trong. */
@@ -179,4 +184,8 @@ export const ENTITIES = [
 
   // Workflow
   ConnectionRequest,
+
+  // Chat (Phase 7)
+  ChatThread,
+  ChatMessage,
 ] as const;

@@ -1,0 +1,232 @@
+/**
+ * Chat REST routes — REST fallback + pagination.
+ *
+ * ADR-002 §4.3:
+ * - GET  /api/v1/chat/threads           — list threads
+ * - GET  /api/v1/chat/threads/:id      — get thread
+ * - GET  /api/v1/chat/threads/:id/messages — paginated history
+ * - POST /api/v1/chat/threads           — create thread (client only)
+ * - POST /api/v1/chat/threads/:id/read   — mark read
+ * - POST /api/v1/chat/threads/:id/archive — archive thread
+ *
+ * Real-time: socket.io (chatSocket.ts).
+ * REST chi dung cho initial load + fallback.
+ */
+import { Router } from 'express';
+import { z } from 'zod';
+import type { DataSource } from 'typeorm';
+import { asyncHandler, validate } from '../../../core/http/validate.js';
+import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
+import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+import { ChatService } from '../domain/chatService.js';
+import type { ChatThread } from '../../../database/entities/ChatThread.js';
+import type { ChatMessage } from '../../../database/entities/ChatMessage.js';
+
+const CLIENT_ONLY = roleGuard('client');
+const THREAD_MEMBER = roleGuard('client', 'therapist', 'supervisor', 'admin');
+
+const threadIdParam = z.object({
+  id: z.string().min(1).max(64),
+});
+
+const createThreadSchema = z.object({
+  counselorId: z.string().min(1).max(64),
+});
+
+const messagesQuery = z.object({
+  cursor: z.string().datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export function createChatRouter(dataSource: DataSource): Router {
+  const router = Router();
+  const chatService = new ChatService(dataSource);
+
+  /**
+   * GET /api/v1/chat/threads
+   * List threads cua user hien tai.
+   */
+  router.get(
+    '/threads',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const userId = req.user!.id;
+      const role = req.user!.role as 'client' | 'counselor';
+
+      const threads = await chatService.listThreads(userId, role);
+      const totalUnread = threads.reduce(
+        (sum, t) => sum + (role === 'client' ? t.clientUnreadCount : t.counselorUnreadCount),
+        0,
+      );
+
+      res.json({
+        threads: threads.map(serializeThread),
+        totalUnread,
+      });
+    }),
+  );
+
+  /**
+   * GET /api/v1/chat/threads/:id
+   * Lay chi tiet thread (cho sidebar click).
+   */
+  router.get(
+    '/threads/:id',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: threadIdParam }),
+    asyncHandler(async (req, res) => {
+      const userId = req.user!.id;
+      const { id } = req.params as z.infer<typeof threadIdParam>;
+
+      const thread = await chatService.assertCanMessage(id, userId);
+      res.json({ thread: serializeThread(thread) });
+    }),
+  );
+
+  /**
+   * POST /api/v1/chat/threads
+   * Tao thread moi (client only).
+   * Counselor chi doc, khong tao thread.
+   *
+   * 422 neu client chua co assigned_counselor_id.
+   */
+  router.post(
+    '/threads',
+    requireAuth,
+    CLIENT_ONLY,
+    validate({ body: createThreadSchema }),
+    asyncHandler(async (req, res) => {
+      const clientId = req.user!.id;
+      const { counselorId } = req.body as z.infer<typeof createThreadSchema>;
+
+      // 422 neu chua duoc assign (client co the gap counselor chua assign)
+      if (!counselorId) {
+        throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Client chua duoc assign counselor');
+      }
+
+      const thread = await chatService.getOrCreateThread(clientId, counselorId);
+      res.status(201).json({ thread: serializeThread(thread) });
+    }),
+  );
+
+  /**
+   * GET /api/v1/chat/threads/:id/messages
+   * Paginated message history (cursor-based).
+   */
+  router.get(
+    '/threads/:id/messages',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: threadIdParam, query: messagesQuery }),
+    asyncHandler(async (req, res) => {
+      const userId = req.user!.id;
+      const { id } = req.params as z.infer<typeof threadIdParam>;
+      const queryRaw = req.query as unknown as z.infer<typeof messagesQuery>;
+      const cursor = queryRaw.cursor;
+      const limit = queryRaw.limit;
+
+      const result = await chatService.getMessages(id, userId, cursor, limit);
+
+      res.json({
+        messages: result.messages.map(serializeMessage),
+        nextCursor: result.nextCursor ?? null,
+      });
+    }),
+  );
+
+  /**
+   * POST /api/v1/chat/threads/:id/read
+   * Danh dau thread la da doc.
+   */
+  router.post(
+    '/threads/:id/read',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: threadIdParam }),
+    asyncHandler(async (req, res) => {
+      const userId = req.user!.id;
+      const { id } = req.params as z.infer<typeof threadIdParam>;
+
+      await chatService.markRead(id, userId);
+      res.json({ ok: true });
+    }),
+  );
+
+  /**
+   * POST /api/v1/chat/threads/:id/archive
+   * Archive thread (soft-delete).
+   * Counselor hoac client deu co the archive.
+   */
+  router.post(
+    '/threads/:id/archive',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: threadIdParam }),
+    asyncHandler(async (req, res) => {
+      const userId = req.user!.id;
+      const { id } = req.params as z.infer<typeof threadIdParam>;
+
+      await chatService.archiveThread(id, userId);
+      res.json({ ok: true });
+    }),
+  );
+
+  return router;
+}
+
+// ─── Serializers ─────────────────────────────────────────────────────────────
+
+interface SerializedThread {
+  id: string;
+  clientId: string;
+  counselorId: string;
+  clientAlias: string;
+  lastMessageAt: string | null;
+  clientUnreadCount: number;
+  counselorUnreadCount: number;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface SerializedMessage {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderRole: string;
+  body: string | null;
+  clientMessageId: string | null;
+  readAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function serializeThread(t: ChatThread): SerializedThread {
+  return {
+    id: t.id,
+    clientId: t.clientId,
+    counselorId: t.counselorId,
+    clientAlias: t.clientAlias,
+    lastMessageAt: t.lastMessageAt ? t.lastMessageAt.toISOString() : null,
+    clientUnreadCount: t.clientUnreadCount,
+    counselorUnreadCount: t.counselorUnreadCount,
+    archivedAt: t.archivedAt ? t.archivedAt.toISOString() : null,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+  };
+}
+
+function serializeMessage(m: ChatMessage): SerializedMessage {
+  return {
+    id: m.id,
+    threadId: m.threadId,
+    senderId: m.senderId,
+    senderRole: m.senderRole,
+    body: m.body,
+    clientMessageId: m.clientMessageId,
+    readAt: m.readAt ? m.readAt.toISOString() : null,
+    createdAt: m.createdAt.toISOString(),
+    updatedAt: m.updatedAt.toISOString(),
+  };
+}

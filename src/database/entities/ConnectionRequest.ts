@@ -60,4 +60,27 @@ export class ConnectionRequest extends AppBaseEntity {
   /** ID buổi hẹn được tạo khi accept (Phase 4 hook LLM). */
   @Column({ name: 'session_id', type: 'nvarchar', length: 64, nullable: true })
   sessionId!: string | null;
+
+  // ─── Phase 7.5: Q1 D+ Race Group ────────────────────────────────────────────
+
+  /**
+   * UUID nhom race — 3 requests cung 1 race (top-3 counselors).
+   * Nullable: request don le (flow cu PLAN-001) khong co race group.
+   */
+  @Column({ name: 'race_group_id', type: 'nvarchar', length: 64, nullable: true })
+  raceGroupId!: string | null;
+
+  /**
+   * Thoi diem timeout race.
+   * Set khi `raceGroupId != null`. Mac dinh 2h sau khi tao race.
+   */
+  @Column({ name: 'race_expires_at', type: 'datetime2', nullable: true })
+  raceExpiresAt!: Date | null;
+
+  /**
+   * Vi tri trong top-3 (1, 2, 3).
+   * Hien thi UI counselor: "Top-1", "Top-2", "Top-3".
+   */
+  @Column({ name: 'race_position', type: 'int', nullable: true })
+  racePosition!: number | null;
 }

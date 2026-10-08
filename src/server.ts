@@ -4,14 +4,19 @@
  * Trach nhiem:
  * 1. Nap `.env` (dotenv) TRUOC moi import config.
  * 2. Khoi tao DataSource (synchronize: false — chi migration moi tao bang).
- * 3. Tao Express app + listen.
- * 4. Graceful shutdown: dong HTTP truoc, dong DB sau.
+ * 3. Tao Express app + HTTP server.
+ * 4. Khoi dong socket.io cung http server.
+ * 5. Graceful shutdown: dong socket.io + HTTP truoc, dong DB sau.
  */
 import 'dotenv/config';
+import type { Server as HttpServer } from 'node:http';
+import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { AppDataSource } from './database/data-source.js';
 import { logger } from './core/logger/logger.js';
-import { env, isProduction } from './config/env.js';
+import { env, isProduction, corsOrigins } from './config/env.js';
+import { ChatService } from './modules/chat/domain/chatService.js';
+import { createChatSocket } from './modules/chat/infrastructure/chatSocket.js';
 
 async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
@@ -29,13 +34,32 @@ async function bootstrap(): Promise<void> {
   }
 
   const app = createApp(AppDataSource);
-  const server = app.listen(env.PORT, () => {
+
+  // Tao HTTP server de socket.io co the lang nghe cung port
+  const httpServer: HttpServer = createServer(app);
+
+  const server = httpServer.listen(env.PORT, () => {
     logger.info(`API san sang tai http://localhost:${env.PORT}${env.API_PREFIX}`);
     logger.info(`Swagger tai http://localhost:${env.PORT}/api/docs`);
+    logger.info(`WebSocket tai ws://localhost:${env.PORT}/chat`);
   });
+
+  // ─── Socket.io ──────────────────────────────────────────────────────────────
+  const chatService = new ChatService(AppDataSource);
+  const chatIo = createChatSocket({
+    httpServer,
+    chatService,
+    corsOrigins,
+  });
+  logger.info('Socket.io da khoi dong tai /chat');
 
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Dang tat server...');
+
+    // Dong socket.io truoc
+    chatIo.close();
+
+    // Dong HTTP server
     server.close(() => {
       void AppDataSource.destroy().finally(() => {
         logger.info('Da dong ket noi database');
@@ -43,7 +67,7 @@ async function bootstrap(): Promise<void> {
       });
     });
 
-    // Khong cho request treo treo lam server khong tat duoc.
+    // Khong cho request treo lam server khong tat duoc.
     setTimeout(() => {
       logger.error('Force exit sau 10s');
       process.exit(1);
