@@ -16,6 +16,7 @@ import { createDashboardRouter } from '../modules/dashboard/presentation/dashboa
 import { createAdminsRouter } from '../modules/admin/presentation/admins.routes.js';
 import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
 import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
+import { createConnectionRequestsRouter } from '../modules/connection-requests/presentation/connectionRequests.routes.js';
 import { createSessionRoomRouter } from '../modules/session-room/presentation/session-room.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 
@@ -66,6 +67,7 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/ai', createAiRouter());
   router.use('/sessions', createSessionRoomRouter(dataSource));
   router.use('/auth', createAuthRouter(dataSource));
+  router.use('/connection-requests', createConnectionRequestsRouter(dataSource));
 
   return router;
 }

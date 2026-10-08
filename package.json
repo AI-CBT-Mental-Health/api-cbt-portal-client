@@ -15,6 +15,7 @@
     "migration:run": "tsx src/database/cli/run-migrations.ts",
     "migration:revert": "tsx src/database/cli/revert-migration.ts",
     "seed": "tsx src/database/seeds/run-seeds.ts",
+    "db:reset": "tsx src/database/cli/db-reset.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

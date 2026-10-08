@@ -5,6 +5,7 @@ import { logger } from '../core/logger/logger.js';
 import { ENTITIES } from './entities/index.js';
 import { InitialSchema1700000000000 } from './migrations/1700000000000-InitialSchema.js';
 import { MakeQuizQuestionQuizIdNullable } from './migrations/1770000000000-MakeQuizQuestionQuizIdNullable.js';
+import { CreateConnectionRequests } from './migrations/1739000000000-CreateConnectionRequests.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -52,7 +53,11 @@ export const AppDataSource = new DataSource({
   // `dataSource.migrations` mot lan trong `initialize()` tu `options.migrations`
   // — goi `setOptions({ migrations })` sau do se bi bo qua (CLI migration
   // da gap loi nay: `applied: 0` ma schema khong tao gi).
-  migrations: [InitialSchema1700000000000, MakeQuizQuestionQuizIdNullable],
+  migrations: [
+    InitialSchema1700000000000,
+    MakeQuizQuestionQuizIdNullable,
+    CreateConnectionRequests,
+  ],
   migrationsTableName: 'migrations',
 });
 

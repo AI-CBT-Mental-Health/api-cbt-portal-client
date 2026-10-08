@@ -62,6 +62,7 @@ export { HowItWorksStep } from './HowItWorksStep.js';
 
 // Audit
 export { AuditLog } from './AuditLog.js';
+export { ConnectionRequest } from './ConnectionRequest.js';
 
 import { User } from './User.js';
 import { RefreshToken } from './RefreshToken.js';
@@ -110,6 +111,7 @@ import { Faq } from './Faq.js';
 import { Partner } from './Partner.js';
 import { HowItWorksStep } from './HowItWorksStep.js';
 import { AuditLog } from './AuditLog.js';
+import { ConnectionRequest } from './ConnectionRequest.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 
 /** Danh sach entity cho DataSource. Thu tu khong quan trong. */
@@ -174,4 +176,7 @@ export const ENTITIES = [
 
   // Audit
   AuditLog,
+
+  // Workflow
+  ConnectionRequest,
 ] as const;
