@@ -14,8 +14,12 @@ export const CrisisLlmSchema = z
     severity: z.enum(['none', 'low', 'medium', 'high']),
     riskLevel: z.number().int().min(0).max(100),
     flaggedTerms: z.array(z.string().min(1).max(100)).max(5),
-    recommendation: z.string().max(500),
-    actions: z.array(z.string().min(1).max(200)).max(3),
+    /**
+     * Recommendation dành cho counselor — 2-4 câu tiếng Việt.
+     * Tăng lên 1000 để chứa đủ context kèm Vietnamese diacritics.
+     */
+    recommendation: z.string().max(1000),
+    actions: z.array(z.string().min(1).max(300)).max(3),
   })
   .strict();
 
@@ -24,7 +28,12 @@ export const ChatAnalyzeLlmSchema = z
     sentiment: z.enum(['positive', 'neutral', 'negative', 'anxious', 'depressed']),
     distortions: z.array(distortionSchema).max(3),
     suggestedFrameworks: z.array(z.string().min(1).max(120)).max(4),
-    empathicReply: z.string().min(1).max(500),
+    /**
+     * Empathic reply có thể dài 2-4 câu tiếng Việt với chừng 60-120 từ —
+     * ước lượng an toàn ~ 800-1000 chars (kể cả dấu và khoảng trắng).
+     * Limit 500 chars trước đây fail liên tục với model `kimi-k3` nên đẩy lên 1000.
+     */
+    empathicReply: z.string().min(1).max(1000),
   })
   .strict();
 
@@ -36,15 +45,19 @@ export const ThoughtRecordLlmSchema = z
           .object({
             type: distortionSchema,
             confidence: z.number().min(0).max(1),
-            reason: z.string().min(1).max(300),
+            reason: z.string().min(1).max(500),
           })
           .strict(),
       )
       .min(1)
       .max(3),
-    socraticQuestions: z.array(z.string().min(1).max(300)).min(2).max(3),
-    balancedThought: z.string().min(1).max(500),
-    reframingPrompt: z.string().min(1).max(300),
+    socraticQuestions: z.array(z.string().min(1).max(500)).min(2).max(3),
+    /**
+     * Balanced thought có thể là 2-3 câu tiếng Việt — tăng lên 1000 để
+     * model không bị cắt giữa chừng và fail validation.
+     */
+    balancedThought: z.string().min(1).max(1000),
+    reframingPrompt: z.string().min(1).max(500),
   })
   .strict();
 
@@ -53,7 +66,12 @@ export const MatchingLlmSchema = z
     suggestedSpecialties: z.array(z.string().min(1).max(120)).min(1).max(3),
     suggestedPopulations: z.array(z.string().min(1).max(120)).min(1).max(2),
     crisisCompetenceRequired: z.boolean(),
-    matchRationale: z.string().min(1).max(500),
+    /**
+     * Match rationale có thể dài 2-3 câu tiếng Việt — ước lượng an toàn
+     * ~ 800-1000 chars. Trước đây limit 500 khiến LLM `kimi-k3` thỉnh thoảng
+     * bị reject → `result: null` trên UI → user không thấy AI rationale.
+     */
+    matchRationale: z.string().min(1).max(1000),
   })
   .strict();
 
@@ -74,20 +92,20 @@ export const QuizGenLlmSchema = z
         z
           .object({
             type: z.enum(['mcq', 'multi', 'truefalse', 'fillblank']),
-            content: z.string().min(1).max(500),
+            content: z.string().min(1).max(1000),
             options: z
               .array(
                 z
                   .object({
                     id: z.string().min(1).max(5),
-                    text: z.string().min(1).max(300),
+                    text: z.string().min(1).max(500),
                     correct: z.boolean().optional(),
                   })
                   .strict(),
               )
               .optional(),
-            correctAnswer: z.string().min(1).max(500),
-            explanation: z.string().min(1).max(500),
+            correctAnswer: z.string().min(1).max(1000),
+            explanation: z.string().min(1).max(1000),
           })
           .strict(),
       )

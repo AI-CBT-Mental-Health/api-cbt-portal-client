@@ -107,7 +107,7 @@ Trả về JSON:
   "sentiment": "positive"|"neutral"|"negative"|"anxious"|"depressed",
   "distortions": string[] (id từ danh sách trên, tối đa 3),
   "suggestedFrameworks": string[] (vd: "Grounding 5-4-3-2-1", "ABC model", "Thought record", "Behavioral activation"),
-  "empathicReply": string (1-3 câu đồng cảm, tiếng Việt, không khuyên bảo, không kết luận)
+  "empathicReply": string (2-3 câu đồng cảm, tiếng Việt, không khuyên bảo, không kết luận — tối đa 1000 ký tự)
 }`;
 
   const user = JSON.stringify({
@@ -192,7 +192,7 @@ Trả về JSON:
   "suggestedSpecialties": string[] (1-3 chuyên ngành),
   "suggestedPopulations": string[] (1-2 nhóm),
   "crisisCompetenceRequired": boolean (true nếu crisisFlag=true hoặc PHQ-9 >= 15),
-  "matchRationale": string (1-2 câu giải thích bằng tiếng Việt, vì sao ghép counselor)
+  "matchRationale": string (2-3 câu giải thích bằng tiếng Việt, vì sao ghép counselor — tối đa 1000 ký tự)
 }`;
 
   const user = JSON.stringify({

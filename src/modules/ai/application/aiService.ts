@@ -133,18 +133,6 @@ interface SchemaLike<T> {
  * Low-level wrapper: gọi LLM, validate JSON, charge cost, log audit metadata.
  * Trả về raw response + parsed JSON (validated) nếu schema là valid Zod schema.
  */
-import * as fs from 'node:fs';
-
-const DEBUG_LOG_PATH = 'C:/Users/ACER/AppData/Local/Temp/cbt-ai-debug.log';
-function debugLog(line) {
-  try {
-    fs.appendFileSync(DEBUG_LOG_PATH, line + '\n');
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error('[DEBUG_LOG_FAIL]', e?.message);
-  }
-}
-
 async function callWithSchema<T>(
   messages: ReturnType<typeof crisisPrompt>,
   meta: CallMeta,
@@ -153,12 +141,15 @@ async function callWithSchema<T>(
     jsonMode?: boolean;
   } = {},
 ): Promise<{ raw: ChatCompletionResponse; parsed: T | null }> {
-  debugLog(`[${new Date().toISOString()}] callWithSchema feature=${meta.feature}`);
   const res = await chatCompletion(messages, {
     jsonMode: options.jsonMode ?? true,
     temperature: options.temperature ?? 0.3,
     timeoutMs: options.timeoutMs,
     maxRetries: options.maxRetries,
+    // QUAN TRỌNG: phải pass max_tokens vì LLM cần đủ token cho output dài
+    // (quiz, SOAP, chat analyze). Default 1024 dùng cho chat ngắn — quiz/SOAP
+    // thường vượt 1024 token dẫn đến truncated response + Zod fail.
+    max_tokens: options.max_tokens,
   });
 
   const cost = estimateCostVnd(
@@ -185,18 +176,6 @@ async function callWithSchema<T>(
   if (options.schema) {
     const content = extractContent(res);
     const json = tryParseJson<unknown>(content);
-    // Debug: always log LLM output to file
-    debugLog(`[${new Date().toISOString()}] ${meta.feature}`);
-    debugLog(`  RAW: ${(content || '').slice(0, 1000)}`);
-    debugLog(`  JSON: ${JSON.stringify(json)?.slice(0, 1000) || 'null'}`);
-    if (json !== null) {
-      const _r = options.schema.safeParse(json);
-      if (!_r.success) {
-        debugLog(`  ZOD_FAIL: ${JSON.stringify(_r.error.issues)?.slice(0, 1500)}`);
-      }
-    } else {
-      debugLog('  JSON_PARSE_FAIL');
-    }
     if (json !== null) {
       const result = options.schema.safeParse(json);
       if (result.success) {
@@ -253,7 +232,11 @@ export async function analyzeChat(
     const { parsed } = await callWithSchema(chatAnalyzePrompt(input), {
       feature: 'chat_analyze',
       userId: meta.userId,
-    }, { schema: ChatAnalyzeLlmSchema });
+    }, {
+      schema: ChatAnalyzeLlmSchema,
+      // Empathic reply + frameworks dài — cho 1.5K.
+      max_tokens: 1536,
+    });
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -270,7 +253,10 @@ export async function coachThoughtRecord(
     const { parsed } = await callWithSchema(thoughtRecordPrompt(input), {
       feature: 'thought_record',
       userId: meta.userId,
-    }, { schema: ThoughtRecordLlmSchema });
+    }, {
+      schema: ThoughtRecordLlmSchema,
+      max_tokens: 1536,
+    });
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -287,7 +273,10 @@ export async function suggestMatching(
     const { parsed } = await callWithSchema(matchingPrompt(input), {
       feature: 'matching',
       userId: meta.userId,
-    }, { schema: MatchingLlmSchema });
+    }, {
+      schema: MatchingLlmSchema,
+      max_tokens: 1536,
+    });
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -304,7 +293,13 @@ export async function draftSoapNote(
     const { parsed } = await callWithSchema(soapNotePrompt(input), {
       feature: 'soap_note',
       userId: meta.userId,
-    }, { schema: SoapNoteLlmSchema });
+    }, {
+      schema: SoapNoteLlmSchema,
+      // SOAP gồm 4 trường dài (subjective/objective/assessment/plan) +
+      // homework suggestions — cho 2K token.
+      max_tokens: 2048,
+      timeoutMs: 60_000,
+    });
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -321,7 +316,14 @@ export async function generateQuiz(
     const { parsed } = await callWithSchema(quizGenPrompt(input), {
       feature: 'quiz_gen',
       userId: meta.userId,
-    }, { schema: QuizGenLlmSchema });
+    }, {
+      schema: QuizGenLlmSchema,
+      // Quiz gen tạo nhiều câu (mặc định 5, max 20) với content + options +
+      // explanation — output dễ vượt 2K token. Cho 4K để an toàn.
+      max_tokens: 4096,
+      // 60s vì quiz gen output lớn, model kimi-k3 chậm với prompt dài.
+      timeoutMs: 60_000,
+    });
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
