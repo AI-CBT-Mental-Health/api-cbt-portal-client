@@ -43,7 +43,20 @@ export function createChatSocket({ httpServer, chatService, corsOrigins }: ChatS
   // ─── JWT Auth Middleware ─────────────────────────────────────────────────────
   io.use(async (socket: Socket, next: (err?: Error) => void) => {
     try {
-      const token = socket.handshake.auth?.token as string | undefined;
+      // Token co the o:
+      // 1. socket.handshake.auth.token (FE tu extract tu cookie - khong nen)
+      // 2. socket.handshake.headers.cookie (httpOnly cookie - browser tu gui qua WS upgrade)
+      let token: string | undefined = socket.handshake.auth?.token as string | undefined;
+
+      if (!token) {
+        // Try extract tu cookie header
+        const cookieHeader = socket.handshake.headers.cookie;
+        if (cookieHeader) {
+          const match = /(?:^|;\s*)access_token=([^;]+)/.exec(cookieHeader);
+          if (match) token = match[1];
+        }
+      }
+
       if (!token) {
         logger.warn({ socketId: socket.id }, 'WS connect: missing token');
         return next(new Error('No token'));

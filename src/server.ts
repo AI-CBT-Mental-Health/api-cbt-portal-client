@@ -17,6 +17,7 @@ import { logger } from './core/logger/logger.js';
 import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
 import { createChatSocket } from './modules/chat/infrastructure/chatSocket.js';
+import { startRaceTimeoutCron, stopRaceTimeoutCron } from './modules/connection-requests/application/raceTimeoutCron.js';
 
 async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
@@ -38,7 +39,7 @@ async function bootstrap(): Promise<void> {
   // Tao HTTP server de socket.io co the lang nghe cung port
   const httpServer: HttpServer = createServer(app);
 
-  const server = httpServer.listen(env.PORT, () => {
+  httpServer.listen(env.PORT, () => {
     logger.info(`API san sang tai http://localhost:${env.PORT}${env.API_PREFIX}`);
     logger.info(`Swagger tai http://localhost:${env.PORT}/api/docs`);
     logger.info(`WebSocket tai ws://localhost:${env.PORT}/chat`);
@@ -53,14 +54,20 @@ async function bootstrap(): Promise<void> {
   });
   logger.info('Socket.io da khoi dong tai /chat');
 
+  // ─── Race timeout cron ──────────────────────────────────────────────────────
+  startRaceTimeoutCron(AppDataSource);
+
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Dang tat server...');
 
-    // Dong socket.io truoc
-    chatIo.close();
+    // Dung cron truoc
+    stopRaceTimeoutCron();
+
+    // Dong socket.io
+    void chatIo.close();
 
     // Dong HTTP server
-    server.close(() => {
+    void httpServer.close(() => {
       void AppDataSource.destroy().finally(() => {
         logger.info('Da dong ket noi database');
         process.exit(0);
@@ -77,7 +84,7 @@ async function bootstrap(): Promise<void> {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
-  process.on('unhandledRejection', (reason) => {
+  process.on('unhandledRejection', (reason: unknown) => {
     logger.error({ err: reason }, 'Unhandled promise rejection');
     if (isProduction) process.exit(1);
   });

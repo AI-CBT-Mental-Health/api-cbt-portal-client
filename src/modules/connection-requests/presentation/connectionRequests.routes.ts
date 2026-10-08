@@ -43,6 +43,7 @@ import {
 } from '../domain/connectionRequestService.js';
 import { pickAndCreateProposedSession } from '../application/slotPicker.js';
 import { runSchedulingOrchestrator, OrchestratorTimeoutError } from '../application/toolOrchestrator.js';
+import { RaceService } from '../application/raceService.js';
 import { logger } from '../../../core/logger/logger.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -61,6 +62,18 @@ const declineSchema = z.object({
 
 const idParamSchema = z.object({
   id: z.string().min(1).max(64),
+});
+
+// ─── Q1 D+ Race schemas ────────────────────────────────────────────────────────
+const createRaceSchema = z.object({
+  top3CounselorIds: z.array(z.string().min(1).max(64)).length(3, 'Can dung 3 counselors'),
+  message: z.string().max(1000).nullable().optional(),
+  proposedAt: z.coerce.date().nullable().optional(),
+});
+
+const supervisorOverrideSchema = z.object({
+  action: z.enum(['assign', 'cancel']),
+  newCounselorId: z.string().min(1).max(64).optional(),
 });
 
 export function createConnectionRequestsRouter(dataSource: DataSource): Router {
@@ -267,6 +280,29 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         relations: { counselor: true },
       });
       if (!request) throw AppError.notFound('yeu cau ket noi');
+
+      // Q1 D+ race: neu request thuoc race group, dung RaceService de
+      // winner accept + 2 losers cancel atomic.
+      if (request.raceGroupId) {
+        const { winner, losers } = await raceService.acceptRaceWinner({
+          requestId: id,
+          counselorId: actorId,
+        });
+
+        // Tra response cho FE (Phase 5B LLM scheduling se chen sau)
+        return res.json({
+          request: {
+            id: winner.id,
+            status: winner.status,
+            respondedAt: winner.respondedAt,
+            sessionId: winner.sessionId,
+          },
+          race: {
+            raceGroupId: request.raceGroupId,
+            losers: losers.map((l) => ({ id: l.id, counselorId: l.counselorId })),
+          },
+        });
+      }
 
       const err = assertCanRespond(request, actorId, 'accept');
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
@@ -621,6 +657,108 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
   // generalLimiter chi danh cho POST root; mounted o day de khong anh huwong cac
   // GET khac.
   router.use('/', generalLimiter);
+
+  // ─── Q1 D+ Race Group Endpoints ──────────────────────────────────────────────
+  const raceService = new RaceService(dataSource);
+
+  /**
+   * POST /api/v1/connection-requests/race
+   * Client tao race group: 3 requests toi top-3 counselors.
+   * Body: { top3CounselorIds: string[3], message?, proposedAt? }
+   */
+  router.post(
+    '/race',
+    requireAuth,
+    CLIENT_ONLY,
+    validate({ body: createRaceSchema }),
+    asyncHandler(async (req, res) => {
+      const clientId = req.user!.id;
+      const body = req.body as z.infer<typeof createRaceSchema>;
+
+      const result = await raceService.createRace({
+        clientId,
+        top3CounselorIds: body.top3CounselorIds,
+        message: body.message ?? null,
+        proposedAt: body.proposedAt ?? null,
+      });
+
+      res.status(201).json({
+        raceGroupId: result.raceGroupId,
+        expiresAt: result.expiresAt,
+        requests: result.requests.map((r) => ({
+          id: r.id,
+          counselorId: r.counselorId,
+          racePosition: r.racePosition,
+          status: r.status,
+        })),
+      });
+    }),
+  );
+
+  /**
+   * GET /api/v1/connection-requests/race/:raceGroupId
+   * Xem race state (status, expiresAt, 3 requests).
+   */
+  router.get(
+    '/race/:raceGroupId',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const { raceGroupId } = req.params as { raceGroupId: string };
+      const race = await raceService.getRace(raceGroupId);
+      if (!race) {
+        throw new AppError(ERROR_CODES.NOT_FOUND, 'Race không tồn tại');
+      }
+
+      // Auth: chi member xem (client cua race, hoac counselor trong race, hoac supervisor)
+      const userId = req.user!.id;
+      const userRole = req.user!.role;
+      const isClient = race.clientId === userId;
+      const isCounselorInRace = race.requests.some((r) => r.counselorId === userId);
+      const isSupervisor = userRole === 'supervisor' || userRole === 'admin';
+      if (!isClient && !isCounselorInRace && !isSupervisor) {
+        throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không liên quan tới race này');
+      }
+
+      res.json({
+        raceGroupId: race.raceGroupId,
+        clientId: race.clientId,
+        expiresAt: race.expiresAt,
+        requests: race.requests.map((r) => ({
+          id: r.id,
+          counselorId: r.counselorId,
+          racePosition: r.racePosition,
+          status: r.status,
+          respondedAt: r.respondedAt,
+        })),
+      });
+    }),
+  );
+
+  /**
+   * POST /api/v1/connection-requests/race/:raceGroupId/supervisor-override
+   * Supervisor xử lý race timeout: assign counselor khác hoặc cancel.
+   * Body: { action: 'assign' | 'cancel', newCounselorId? }
+   */
+  router.post(
+    '/race/:raceGroupId/supervisor-override',
+    requireAuth,
+    TRIAGE,
+    validate({ body: supervisorOverrideSchema }),
+    asyncHandler(async (req, res) => {
+      const supervisorId = req.user!.id;
+      const { raceGroupId } = req.params as { raceGroupId: string };
+      const body = req.body as z.infer<typeof supervisorOverrideSchema>;
+
+      const result = await raceService.supervisorOverride({
+        raceGroupId,
+        supervisorId,
+        action: body.action,
+        newCounselorId: body.newCounselorId,
+      });
+
+      res.json(result);
+    }),
+  );
 
   return router;
 }
