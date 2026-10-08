@@ -335,3 +335,179 @@ export async function createProposedSessionTool(
     status: 'proposed',
   };
 }
+
+// ─── Phase 5B: OpenAI function-calling tool schemas ──────────────
+//
+// `SCHEDULING_TOOLS` được LLM orchestrator gửi xuống Vilao để LLM biết có 3
+// tool khả dụng. Mỗi tool wrap OpenAI JSON Schema format (parameters
+// phải là JSON Schema object hợp lệ, type='object' với properties/required).
+//
+// Tool names phải trùng với function name mà LLM sẽ gọi; orchestrator sẽ
+// dispatch theo name tới handler tương ứng trong `toolOrchestrator.ts`.
+
+import type { Tool } from '../../../ai/domain/llmClient.js';
+
+/**
+ * Tool 1: lấy lịch bận & slot trống của counselor trong khoảng [startDate, endDate].
+ */
+const getCounselorAvailabilityToolSchema: Tool = {
+  type: 'function',
+  function: {
+    name: 'get_counselor_availability',
+    description:
+      'Lấy các khung giờ BẬN và TRỐNG của một tham vấn viên trong khoảng thời gian cho trước. ' +
+      'Dùng tool này TRƯỚC khi đề xuất lịch hẹn để chắc chắn slot counselor rảnh. ' +
+      'Trả về busySlots (đã có buổi hẹn hoặc recurring rule) và availableSlots (09:00-17:00 UTC mỗi ngày, slot 50 phút, bước 30 phút).',
+    parameters: {
+      type: 'object',
+      properties: {
+        counselorId: {
+          type: 'string',
+          description: 'ID của tham vấn viên (ví dụ "demo-therapist").',
+        },
+        startDate: {
+          type: 'string',
+          description: 'Ngày bắt đầu, định dạng YYYY-MM-DD (UTC).',
+          pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+        },
+        endDate: {
+          type: 'string',
+          description: 'Ngày kết thúc (inclusive), định dạng YYYY-MM-DD (UTC).',
+          pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+        },
+      },
+      required: ['counselorId', 'startDate', 'endDate'],
+      additionalProperties: false,
+    },
+  },
+};
+
+/**
+ * Tool 2: lấy buổi hẹn đã có của client (tránh trùng lịch) + preferred times.
+ */
+const getClientTimeConstraintsToolSchema: Tool = {
+  type: 'function',
+  function: {
+    name: 'get_client_time_constraints',
+    description:
+      'Lấy các buổi hẹn ĐÃ CÓ của bệnh nhân (scheduled/proposed/in_progress) để tránh đề xuất trùng giờ. ' +
+      'preferredTimeRanges có thể rỗng nếu chưa có intake.',
+    parameters: {
+      type: 'object',
+      properties: {
+        clientId: {
+          type: 'string',
+          description: 'ID của bệnh nhân (ví dụ "demo-client").',
+        },
+      },
+      required: ['clientId'],
+      additionalProperties: false,
+    },
+  },
+};
+
+/**
+ * Tool 3: tạo buổi hẹn draft status='proposed' sau khi LLM đã quyết định slot.
+ *
+ * Hành động này CÓ SIDE-EFFECT (INSERT vào therapy_sessions). Chỉ gọi khi
+ * LLM đã verify slot available qua tool #1 và không conflict client qua
+ * tool #2.
+ */
+const createProposedSessionToolSchema: Tool = {
+  type: 'function',
+  function: {
+    name: 'create_proposed_session',
+    description:
+      'Tạo một buổi hẹn DRAFT (status=proposed) giữa counselor và client. ' +
+      'BE sẽ validate overlap và từ chối nếu trùng lịch. Sau khi tạo, counselor xác nhận hoặc chỉnh sửa trước khi gửi client.',
+    parameters: {
+      type: 'object',
+      properties: {
+        counselorId: {
+          type: 'string',
+          description: 'ID tham vấn viên.',
+        },
+        clientId: {
+          type: 'string',
+          description: 'ID bệnh nhân.',
+        },
+        startsAt: {
+          type: 'string',
+          description: 'Thời điểm bắt đầu buổi hẹn, ISO 8601 datetime (UTC).',
+        },
+        durationMin: {
+          type: 'integer',
+          minimum: 15,
+          maximum: 240,
+          description: 'Thời lượng buổi hẹn (phút). Mặc định 50.',
+        },
+        notes: {
+          type: 'string',
+          description: 'Ghi chú tuỳ chọn cho counselor (tiếng Việt, tối đa 500 ký tự).',
+          maxLength: 500,
+        },
+      },
+      required: ['counselorId', 'clientId', 'startsAt', 'durationMin'],
+      additionalProperties: false,
+    },
+  },
+};
+
+/**
+ * Danh sách tools LLM orchestrator gửi cho Vilao. Thứ tự không quan trọng —
+ * LLM tự quyết định gọi cái nào trước.
+ */
+export const SCHEDULING_TOOLS: Tool[] = [
+  getCounselorAvailabilityToolSchema,
+  getClientTimeConstraintsToolSchema,
+  createProposedSessionToolSchema,
+];
+
+/** Map tool name → handler. Orchestrator dùng để dispatch. */
+export type ToolName = keyof typeof TOOL_HANDLERS;
+
+/**
+ * Tool executor — từ tên tool + JSON args (parsed từ LLM `tool_calls[].function.arguments`),
+ * gọi function tương ứng trả về JSON-serializable result.
+ *
+ * Throw nếu tool name không tồn tại hoặc args invalid — orchestrator sẽ
+ * chuyển thành tool error message gửi lại LLM.
+ */
+export const TOOL_HANDLERS = {
+  get_counselor_availability: async (
+    dataSource: DataSource,
+    args: { counselorId: string; startDate: string; endDate: string },
+  ) => {
+    const result = await getCounselorAvailabilityTool(dataSource, args.counselorId, {
+      startDate: args.startDate,
+      endDate: args.endDate,
+    });
+    return result;
+  },
+
+  get_client_time_constraints: async (
+    dataSource: DataSource,
+    args: { clientId: string },
+  ) => {
+    return await getClientTimeConstraintsTool(dataSource, args.clientId);
+  },
+
+  create_proposed_session: async (
+    dataSource: DataSource,
+    args: {
+      counselorId: string;
+      clientId: string;
+      startsAt: string;
+      durationMin: number;
+      notes?: string;
+    },
+  ) => {
+    return await createProposedSessionTool(dataSource, {
+      counselorId: args.counselorId,
+      clientId: args.clientId,
+      startsAt: args.startsAt,
+      durationMin: args.durationMin,
+      notes: args.notes,
+    });
+  },
+} as const;

@@ -13,6 +13,7 @@
  *
  * Usage: node --env-file=.env --import tsx scripts/verify-phase4.ts
  */
+import 'dotenv/config';
 import { DataSource } from 'typeorm';
 import 'reflect-metadata';
 import { AppDataSource } from '../src/database/data-source.js';
@@ -39,7 +40,9 @@ function cookieHeader(cookies: Map<string, string>): string {
 
 function applySetCookie(cookies: Map<string, string>, setCookieValues: string[]): void {
   for (const sc of setCookieValues) {
-    const [pair] = sc.split(';');
+    const parts = sc.split(';');
+    const pair = parts[0];
+    if (!pair) continue;
     const eq = pair.indexOf('=');
     if (eq < 0) continue;
     const name = pair.slice(0, eq).trim();
@@ -57,8 +60,10 @@ function readSetCookieFromRaw(raw: string | null): string[] {
   const re = /(^|,)\s*([^,]+?(?:=\s*[^,;]+)?(?:;\s*[^,]+)*)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(raw)) !== null) {
-    const seg = m[2].trim();
-    if (seg.includes('=')) out.push(seg);
+    const seg = m[2];
+    if (!seg) continue;
+    const trimmed = seg.trim();
+    if (trimmed.includes('=')) out.push(trimmed);
   }
   return out;
 }
@@ -84,7 +89,6 @@ async function fetchWithSession(
   // capture set-cookie — ưu tiên getSetCookie (Node 18+), fallback parse raw
   let setCookie: string[] = r.headers.getSetCookie?.() ?? [];
   if (setCookie.length === 0) {
-    // @ts-expect-error: getSetCookie ở trên đã fallback
     const raw: string | null = r.headers.get('set-cookie');
     setCookie = readSetCookieFromRaw(raw);
   }

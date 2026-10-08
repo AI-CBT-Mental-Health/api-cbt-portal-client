@@ -307,6 +307,85 @@ LƯU Ý:
   return wrap(system, user);
 }
 
+// ─── Scheduling (Phase 5B) ────────────────────────────────────────
+
+export interface SchedulingPromptInput {
+  counselorId: string;
+  counselorName: string;
+  clientId: string;
+  clientName: string;
+  /** ISO datetime — optional, LLM sẽ cố match nếu có. */
+  proposedAt?: string | null;
+  /** Số ngày tối đa để tìm slot. */
+  horizonDays: number;
+  /** Ngày bắt đầu horizon (YYYY-MM-DD UTC). */
+  startDate: string;
+  /** Ngày kết thúc horizon (YYYY-MM-DD UTC, inclusive). */
+  endDate: string;
+}
+
+export interface SchedulingPromptResult {
+  rationale: string;
+  startsAt: string;
+  durationMin: number;
+  notes?: string;
+}
+
+/**
+ * Prompt cho Phase 5B: LLM chọn slot buổi hẹn đầu tiên giữa counselor và
+ * client bằng cách gọi 3 tools.
+ *
+ * Output mong đợi khi LLM KHÔNG gọi tool nữa (đã chọn xong):
+ * { "rationale": "...", "startsAt": "ISO", "durationMin": 50, "notes": "..." }
+ *
+ * Output KHÔNG phải JSON mode (vì kết hợp tool_calls + final content), nhưng
+ * BE vẫn parse JSON ở round cuối cùng.
+ */
+export function schedulingPrompt(input: SchedulingPromptInput): ChatMessage[] {
+  const system = `${SYSTEM_BASE}
+
+Bạn là trợ lý AI cho hệ thống Cognitive Behavioral Therapy (CBT) tiếng Việt.
+Nhiệm vụ: chọn 1 khung giờ phù hợp cho BUỔI HẸN ĐẦU TIÊN giữa counselor và client.
+
+QUY TẮC BẮT BUỘC (Phase 5B):
+1. PHẢI dùng tool để query dữ liệu thật. KHÔNG được bịa slot.
+2. Gọi get_counselor_availability(counselorId, startDate, endDate) ĐẦU TIÊN
+   để biết counselor rảnh khi nào.
+3. Gọi get_client_time_constraints(clientId) để biết client đã có buổi nào.
+4. Chọn 1 slot available thỏa mãn:
+   - Trùng với proposedAt của client (±1 giờ) nếu có.
+   - Trong work hours 09:00-17:00 UTC, slot 50 phút, bước 30 phút.
+   - KHÔNG overlap với busy của counselor.
+   - KHÔNG trùng session đã có của client.
+5. Gọi create_proposed_session(counselorId, clientId, startsAt, durationMin, notes)
+   để tạo buổi hẹn draft. BE sẽ validate overlap một lần nữa.
+6. Sau khi create thành công, trả về JSON với rationale ngắn gọn (1-2 câu
+   tiếng Việt giải thích vì sao chọn slot này).
+
+Nếu counselor KHÔNG còn slot trống trong horizon → trả JSON:
+{ "rationale": "Counselor het lich trong X ngay", "startsAt": null, "durationMin": 0 }
+
+Output cuối cùng (sau khi đã gọi create_proposed_session thành công):
+{
+  "rationale": string (1-2 câu tiếng Việt),
+  "startsAt": string (ISO 8601 UTC, ví dụ "2026-10-09T10:00:00.000Z"),
+  "durationMin": number (thường 50),
+  "notes": string (optional, ghi chú cho counselor)
+}`;
+
+  const user = JSON.stringify({
+    counselor: { id: input.counselorId, name: input.counselorName },
+    client: { id: input.clientId, name: input.clientName },
+    proposedAt: input.proposedAt ?? null,
+    horizonDays: input.horizonDays,
+    dateRange: { startDate: input.startDate, endDate: input.endDate },
+    note:
+      'Tuân thủ QUY TẮC BẮT BUỘC: gọi tool trước khi quyết định, không bịa slot.',
+  });
+
+  return wrap(system, user);
+}
+
 // ─── Severity helpers ─────────────────────────────────────────────
 
 export const SEVERITY_LABEL = SEVERITY_LABEL_VI;

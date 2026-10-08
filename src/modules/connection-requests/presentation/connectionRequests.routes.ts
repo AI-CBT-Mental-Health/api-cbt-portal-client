@@ -42,6 +42,8 @@ import {
   type ConnectionStatus,
 } from '../domain/connectionRequestService.js';
 import { pickAndCreateProposedSession } from '../application/slotPicker.js';
+import { runSchedulingOrchestrator, OrchestratorTimeoutError } from '../application/toolOrchestrator.js';
+import { logger } from '../../../core/logger/logger.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const CLIENT_ONLY = roleGuard('client');
@@ -343,51 +345,65 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         }),
       );
 
-      // 6. Audit accept tren request chinh.
-      await audit.record({
-        actorId,
-        action: 'accept',
-        entity: 'connection_request',
-        entityId: id,
-        metadata: {
-          clientId: request.clientId,
-          via: 'manual',
-          peerCancelledCount: peerPending.length,
-        },
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
+      // 6. (deferred) Audit accept — ghi SAU khi slot picker chay de biet
+      //    `via` chinh xac:
+      //      - 'heuristic'  : slot picker thanh cong, tao session.
+      //      - 'manual_no_session' : slot picker thanh cong nhung khong co slot
+      //        trong horizon (counselor full lich), van accept binh thuong.
+      //      - 'heuristic_failed'  : slot picker throw, audit rieng o catch.
+      //
+      //    (Phase 5B se them 'llm_tool_calling' / 'llm_fallback_heuristic').
 
-      // 7. Phase 4: heuristic slot picker — tạo proposed session.
-      //    - Lấy slot tốt nhất theo counselor availability + client constraints.
-      //    - Nếu có slot → tạo TherapySession status='proposed', update
-      //      connection_request.sessionId, alert counselor để confirm/adjust.
-      //    - Nếu counselor full lịch 14 ngày tới → null, FE vẫn thấy accepted
-      //      (client kết nối thành công) nhưng phải tự hẹn session sau.
+      // 7. Phase 5B: scheduleWithLlm — orchestrator (LLM) + heuristic fallback.
+      //
+      // Luồng:
+      //  1. Gọi LLM orchestrator (3 tools, function-calling loop).
+      //  2. Nếu LLM thành công → tạo session, alert counselor.
+      //  3. Nếu LLM fail (timeout, budget) → fallback heuristic.
+      //  4. Nếu counselor full lịch → null, accept vẫn thành công.
       let proposedSession: {
         sessionId: string;
         startsAt: string;
         durationMin: number;
         matchedProposedAt: boolean;
       } | null = null;
+      let schedulingVia: 'llm' | 'heuristic' | 'llm_fallback_heuristic' | 'none' = 'none';
+      let llmRounds = 0;
+      let llmToolsCalled: string[] = [];
+      let llmCostVnd = 0;
+      let schedulingError: string | null = null;
+      let rationale: string | null = null;
       try {
-        const picked = await pickAndCreateProposedSession(dataSource, {
+        const scheduled = await scheduleWithLlm(dataSource, {
           counselorId: request.counselorId,
+          counselorName,
           clientId: request.clientId,
+          clientName: req.user!.fullName, // tên người gọi accept (counselor), dùng làm fallback
           proposedAt: request.proposedAt ?? null,
-          notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
           horizonDays: 14,
+          notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
         });
-        if (picked) {
-          await requestRepo.update({ id }, { sessionId: picked.sessionId });
+        schedulingVia = scheduled.via;
+        llmRounds = scheduled.llmRounds;
+        llmToolsCalled = scheduled.llmToolsCalled;
+        llmCostVnd = scheduled.llmCostVnd;
+        schedulingError = scheduled.llmError;
+        rationale = scheduled.rationale;
+        if (scheduled.session) {
+          await requestRepo.update(
+            { id },
+            { sessionId: scheduled.session.sessionId },
+          );
           proposedSession = {
-            sessionId: picked.sessionId,
-            startsAt: picked.startsAt,
-            durationMin: picked.durationMin,
+            sessionId: scheduled.session.sessionId,
+            startsAt: scheduled.session.startsAt,
+            durationMin: scheduled.session.durationMin,
             matchedProposedAt:
               request.proposedAt != null &&
-              Math.abs(new Date(picked.startsAt).getTime() - new Date(request.proposedAt).getTime()) <
-                60 * 60_000,
+              Math.abs(
+                new Date(scheduled.session.startsAt).getTime() -
+                  new Date(request.proposedAt).getTime(),
+              ) < 60 * 60_000,
           };
           // Alert cho counselor xác nhận slot.
           await alertRepo.save(
@@ -399,8 +415,8 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
               type: 'ai_proposed_session',
               title: 'AI đã đề xuất lịch hẹn — vui lòng xác nhận',
               description: `Buoi hen lan dau da duoc tao (status=proposed) luc ${new Date(
-                picked.startsAt,
-              ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.`,
+                scheduled.session.startsAt,
+              ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.${rationale ? `\nLy do: ${rationale}` : ''}`,
               triggeredAt: now,
               status: 'pending',
               assignedToId: request.counselorId,
@@ -408,20 +424,46 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           );
         }
       } catch (slotErr) {
-        // Slot picker fail khong duoc rollback accept — ghi log audit de trace.
+        // Cả LLM và heuristic đều fail (rất hiếm) — ghi log audit de trace.
+        schedulingVia = 'none';
+        schedulingError = slotErr instanceof Error ? slotErr.message : String(slotErr);
         await audit.record({
           actorId,
           action: 'update',
           entity: 'connection_request',
           entityId: id,
           metadata: {
-            via: 'heuristic_failed',
-            error: slotErr instanceof Error ? slotErr.message : String(slotErr),
+            via: 'scheduling_failed',
+            error: schedulingError,
           },
           ipAddress: req.ip,
           userAgent: req.headers['user-agent'],
         });
+        proposedSession = null;
       }
+
+      // 8. Audit accept tren request chinh — ghi SAU slot picker de biet `via`
+      //    chinh xac. Phase 5B: ghi them llmRounds/llmToolsCalled/llmCostVnd.
+      await audit.record({
+        actorId,
+        action: 'accept',
+        entity: 'connection_request',
+        entityId: id,
+        metadata: {
+          clientId: request.clientId,
+          via: schedulingVia,
+          peerCancelledCount: peerPending.length,
+          sessionCreated: proposedSession != null,
+          sessionId: proposedSession?.sessionId ?? null,
+          llmRounds,
+          llmToolsCalled: llmToolsCalled.length > 0 ? llmToolsCalled : undefined,
+          llmCostVnd: llmCostVnd > 0 ? Math.round(llmCostVnd) : undefined,
+          rationale: rationale ?? undefined,
+          schedulingError: schedulingError ?? undefined,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
 
       const updated = await requestRepo.findOne({
         where: { id },
@@ -585,3 +627,151 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
 
 /** Suppress unused warning khi TRIAGE chua dung den. */
 void TRIAGE;
+
+// ─── Phase 5B: scheduleWithLlm (orchestrator + heuristic fallback) ──
+
+export interface ScheduleWithLlmInput {
+  counselorId: string;
+  counselorName: string;
+  clientId: string;
+  clientName: string;
+  proposedAt?: Date | null;
+  horizonDays?: number;
+  notes?: string;
+}
+
+export interface ScheduleWithLlmResult {
+  /** Source: 'llm' | 'heuristic' | 'llm_fallback_heuristic' | 'none'. */
+  via: 'llm' | 'heuristic' | 'llm_fallback_heuristic' | 'none';
+  /** Session đã tạo (null nếu không tạo được). */
+  session: {
+    sessionId: string;
+    counselorId: string;
+    clientId: string;
+    startsAt: string;
+    durationMin: number;
+  } | null;
+  /** Rationale từ LLM (null nếu dùng heuristic). */
+  rationale: string | null;
+  /** LLM cost. */
+  llmCostVnd: number;
+  llmRounds: number;
+  llmToolsCalled: string[];
+  /** Error message nếu LLM fail (cho audit). */
+  llmError: string | null;
+}
+
+/**
+ * Phase 5B — Always LLM, heuristic fallback.
+ *
+ * Flow:
+ *  1. Try LLM orchestrator (call Vilao với 3 tools + loop).
+ *  2. Nếu LLM thành công (session created) → return `via: 'llm'`.
+ *  3. Nếu LLM fail (timeout, budget, exception) → fallback heuristic.
+ *     - Heuristic thành công → return `via: 'llm_fallback_heuristic'`.
+ *     - Heuristic cũng fail → return `via: 'heuristic'`, session=null.
+ *  4. Nếu LLM không fail nhưng return session=null (counselor full lịch) →
+ *     return `via: 'llm'`, session=null. Không fallback (đó là kết quả LLM).
+ */
+export async function scheduleWithLlm(
+  dataSource: DataSource,
+  input: ScheduleWithLlmInput,
+): Promise<ScheduleWithLlmResult> {
+  // 1. Try LLM.
+  let llmResult: Awaited<ReturnType<typeof runSchedulingOrchestrator>> | null = null;
+  let llmError: string | null = null;
+  try {
+    llmResult = await runSchedulingOrchestrator(dataSource, {
+      counselorId: input.counselorId,
+      counselorName: input.counselorName,
+      clientId: input.clientId,
+      clientName: input.clientName,
+      proposedAt: input.proposedAt ?? null,
+      horizonDays: input.horizonDays ?? 14,
+    });
+  } catch (e) {
+    if (e instanceof OrchestratorTimeoutError) {
+      llmError = `LLM orchestrator timeout: ${e.message}`;
+    } else {
+      llmError = e instanceof Error ? e.message : String(e);
+    }
+    logger.warn({ err: llmError, counselorId: input.counselorId }, 'LLM scheduling failed');
+  }
+
+  if (llmResult) {
+    if (llmResult.session) {
+      return {
+        via: 'llm',
+        session: llmResult.session,
+        rationale: llmResult.rationale,
+        llmCostVnd: llmResult.costVnd,
+        llmRounds: llmResult.rounds,
+        llmToolsCalled: llmResult.toolsCalled,
+        llmError: null,
+      };
+    }
+    // LLM thành công nhưng counselor full lịch → return nguyên trạng.
+    return {
+      via: 'llm',
+      session: null,
+      rationale: llmResult.rationale,
+      llmCostVnd: llmResult.costVnd,
+      llmRounds: llmResult.rounds,
+      llmToolsCalled: llmResult.toolsCalled,
+      llmError: null,
+    };
+  }
+
+  // 2. LLM fail → fallback heuristic.
+  try {
+    const picked = await pickAndCreateProposedSession(dataSource, {
+      counselorId: input.counselorId,
+      clientId: input.clientId,
+      proposedAt: input.proposedAt ?? null,
+      notes: input.notes,
+      horizonDays: input.horizonDays ?? 14,
+    });
+    if (picked) {
+      return {
+        via: 'llm_fallback_heuristic',
+        session: {
+          sessionId: picked.sessionId,
+          counselorId: picked.counselorId,
+          clientId: picked.clientId,
+          startsAt: picked.startsAt,
+          durationMin: picked.durationMin,
+        },
+        rationale: null,
+        llmCostVnd: 0,
+        llmRounds: 0,
+        llmToolsCalled: [],
+        llmError,
+      };
+    }
+    // Heuristic trả null → counselor full lịch.
+    return {
+      via: 'heuristic',
+      session: null,
+      rationale: null,
+      llmCostVnd: 0,
+      llmRounds: 0,
+      llmToolsCalled: [],
+      llmError,
+    };
+  } catch (e2) {
+    const heuristicError = e2 instanceof Error ? e2.message : String(e2);
+    logger.error(
+      { err: heuristicError, llmError },
+      'Both LLM and heuristic scheduling failed',
+    );
+    return {
+      via: 'none',
+      session: null,
+      rationale: null,
+      llmCostVnd: 0,
+      llmRounds: 0,
+      llmToolsCalled: [],
+      llmError: `${llmError ?? '?'} | heuristic: ${heuristicError}`,
+    };
+  }
+}

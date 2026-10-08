@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import type { DataSource } from 'typeorm';
-import { asyncHandler } from '../../../core/http/validate.js';
+import { z } from 'zod';
+import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-import { clinicalLimiter } from '../../../core/http/rateLimit.js';
-import { AppError } from '../../../core/errors/AppError.js';
+import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
+import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { logger } from '../../../core/logger/logger.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { registerClinicalResource } from './clinicalResource.js';
@@ -11,6 +12,8 @@ import {
   AbcRecord,
   BehavioralActivation,
   CaseConceptualization,
+  ClientProfile,
+  ConnectionRequest,
   CrisisResource,
   Gad7Assessment,
   Gad7Response,
@@ -37,6 +40,249 @@ export function createClientsRouter(dataSource: DataSource): Router {
   const router = Router();
   const audit = new AuditService(dataSource);
   const userRepo = dataSource.getRepository(User);
+  const clientProfileRepo = dataSource.getRepository(ClientProfile);
+  const connectionRequestRepo = dataSource.getRepository(ConnectionRequest);
+
+  // ─── Zod schemas cho Phase 5A claim/reassign ────────────────────
+  const idParamSchema = z.object({ id: z.string().min(1).max(64) });
+  const reassignSchema = z.object({
+    counselorId: z.string().min(1).max(64).nullable(),
+  });
+
+  // ─── Phase 5A: Claim + Reassign ────────────────────────────────
+  //
+  //  - POST /:id/claim        : therapist tu nhan benh nhan chua co counselor.
+  //  - PATCH /:id/assigned-counselor : supervisor/admin reassign counselor
+  //    (set counselorId hoac null de go bo counselor).
+  //
+  // Side-effects khi reassign (theo ADR-001 §4.3):
+  //  - Set client_profiles.assigned_counselor_id.
+  //  - Cancel tat ca connection_requests pending cua client.
+  //  - Audit qua AuditService (action='reassign' / 'claim' / 'unassign').
+  //
+  // Luu y:
+  //  - Khong can LLM (heuristic van dam bao accept flow OK).
+  //  - Phase 5B LLM chi anh huong accept flow, khong den claim/reassign.
+
+  /**
+   * POST /api/v1/clients/:id/claim
+   * Therapist tu gan minh lam counselor cho 1 benh nhan dang unassigned.
+   *
+   * Role: therapist (va admin/supervisor cung duoc phep — flexible).
+   * Pre-condition: client_profiles.assigned_counselor_id IS NULL.
+   * Audit: action='claim', via='self_assign'.
+   */
+  router.post(
+    '/:id/claim',
+    requireAuth,
+    roleGuard('therapist', 'supervisor', 'admin'),
+    generalLimiter,
+    validate({ params: idParamSchema }),
+    asyncHandler(async (req, res) => {
+      const clientId = req.params.id as string;
+      const actorId = req.user!.id;
+      const actorRole = req.user!.role;
+
+      // Client ton tai va co role=client?
+      const client = await userRepo.findOne({ where: { id: clientId } });
+      if (!client || client.role !== 'client') {
+        throw AppError.notFound('client');
+      }
+
+      // Lay profile (can thiet cho check + update).
+      const profile = await clientProfileRepo.findOne({ where: { userId: clientId } });
+      if (!profile) {
+        throw AppError.notFound('client_profile');
+      }
+
+      // Claim: chi khi chua co counselor.
+      if (profile.assignedCounselorId != null) {
+        throw new AppError(
+          ERROR_CODES.CONFLICT,
+          `Benh nhan da co counselor (${profile.assignedCounselorId}). Dung PATCH /assigned-counselor de reassign.`,
+        );
+      }
+
+      // Therapist KHONG the claim chinh minh.
+      if (actorRole === 'therapist' && actorId === clientId) {
+        throw new AppError(ERROR_CODES.FORBIDDEN, 'Therapist khong the claim chinh minh');
+      }
+
+      await clientProfileRepo.update(
+        { userId: clientId },
+        { assignedCounselorId: actorId },
+      );
+
+      // Cancel tat ca pending connection requests cua client (reassign workflow).
+      const pending = await connectionRequestRepo.find({
+        where: { clientId, status: 'pending' },
+      });
+      if (pending.length > 0) {
+        await connectionRequestRepo
+          .createQueryBuilder()
+          .update(ConnectionRequest)
+          .set({ status: 'cancelled', respondedAt: new Date() })
+          .where('client_id = :cid', { cid: clientId })
+          .andWhere("status = 'pending'")
+          .execute();
+        // Audit tung peer cancel voi via='claim'.
+        for (const p of pending) {
+          await audit.record({
+            actorId,
+            action: 'cancel',
+            entity: 'connection_request',
+            entityId: p.id,
+            metadata: {
+              clientId,
+              via: 'claim',
+              triggeredBy: actorId,
+            },
+            ipAddress: req.ip,
+            userAgent: req.headers['user-agent'],
+          });
+        }
+      }
+
+      await audit.record({
+        actorId,
+        action: 'claim',
+        entity: 'client',
+        entityId: clientId,
+        metadata: {
+          via: 'self_assign',
+          pendingCancelledCount: pending.length,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await clientProfileRepo.findOne({ where: { userId: clientId } });
+      res.json({
+        clientId,
+        assignedCounselorId: updated?.assignedCounselorId,
+        pendingCancelled: pending.map((p) => p.id),
+      });
+    }),
+  );
+
+  /**
+   * PATCH /api/v1/clients/:id/assigned-counselor
+   * Supervisor/admin reassign counselor cho 1 client.
+   *
+   * Body: `{ counselorId: string | null }`
+   *   - counselorId = "therapist-id" → assign.
+   *   - counselorId = null              → unassign (go counselor hien tai).
+   *
+   * Pre-condition: client_profile ton tai, counselor (neu co) phai ton tai
+   * voi role=therapist.
+   * Side-effect: cancel tat ca pending connection requests cua client.
+   * Audit: action='reassign' (set) hoac 'unassign' (null).
+   */
+  router.patch(
+    '/:id/assigned-counselor',
+    requireAuth,
+    roleGuard('supervisor', 'admin'),
+    clinicalLimiter,
+    validate({ params: idParamSchema, body: reassignSchema }),
+    asyncHandler(async (req, res) => {
+      const clientId = req.params.id as string;
+      const actorId = req.user!.id;
+      const { counselorId } = req.body as z.infer<typeof reassignSchema>;
+
+      // Client ton tai.
+      const client = await userRepo.findOne({ where: { id: clientId } });
+      if (!client || client.role !== 'client') {
+        throw AppError.notFound('client');
+      }
+
+      // Counselor (neu co) ton tai va role=therapist.
+      if (counselorId != null) {
+        const newCounselor = await userRepo.findOne({ where: { id: counselorId } });
+        if (!newCounselor || newCounselor.role !== 'therapist') {
+          throw AppError.notFound('counselor');
+        }
+      }
+
+      // Profile phai ton tai.
+      const profile = await clientProfileRepo.findOne({ where: { userId: clientId } });
+      if (!profile) {
+        throw AppError.notFound('client_profile');
+      }
+
+      const previousCounselorId = profile.assignedCounselorId;
+      // Idempotent: set cung gia tri → khong audit, khong cancel peer.
+      if (previousCounselorId === counselorId) {
+        return res.json({
+          clientId,
+          assignedCounselorId: profile.assignedCounselorId,
+          pendingCancelled: [],
+          changed: false,
+        });
+      }
+
+      await clientProfileRepo.update(
+        { userId: clientId },
+        { assignedCounselorId: counselorId },
+      );
+
+      // Cancel peer pending.
+      const pending = await connectionRequestRepo.find({
+        where: { clientId, status: 'pending' },
+      });
+      if (pending.length > 0) {
+        await connectionRequestRepo
+          .createQueryBuilder()
+          .update(ConnectionRequest)
+          .set({ status: 'cancelled', respondedAt: new Date() })
+          .where('client_id = :cid', { cid: clientId })
+          .andWhere("status = 'pending'")
+          .execute();
+        for (const p of pending) {
+          await audit.record({
+            actorId,
+            action: 'cancel',
+            entity: 'connection_request',
+            entityId: p.id,
+            metadata: {
+              clientId,
+              via: 'reassign',
+              triggeredBy: actorId,
+              previousCounselorId,
+              newCounselorId: counselorId,
+            },
+            ipAddress: req.ip,
+            userAgent: req.headers['user-agent'],
+          });
+        }
+      }
+
+      // Audit reassign / unassign.
+      const action: 'reassign' | 'unassign' = counselorId != null ? 'reassign' : 'unassign';
+      await audit.record({
+        actorId,
+        action,
+        entity: 'client',
+        entityId: clientId,
+        metadata: {
+          via: 'supervisor',
+          previousCounselorId,
+          newCounselorId: counselorId,
+          pendingCancelledCount: pending.length,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await clientProfileRepo.findOne({ where: { userId: clientId } });
+      res.json({
+        clientId,
+        assignedCounselorId: updated?.assignedCounselorId,
+        previousCounselorId,
+        pendingCancelled: pending.map((p) => p.id),
+        changed: true,
+      });
+    }),
+  );
 
   // ─── 11 resource lam sang (data-driven) ───────────────────────────
   registerClinicalResource(dataSource, router, {
@@ -439,7 +685,7 @@ export function createClientsRouter(dataSource: DataSource): Router {
     requireAuth,
     roleGuard('therapist', 'supervisor', 'admin'),
     asyncHandler(async (req, res) => {
-      const q = req.query as { counselorId?: string; status?: string; limit?: string };
+      const q = req.query as { counselorId?: string; status?: string; unassigned?: string; limit?: string };
       const role = req.user!.role;
 
       // SQL thu cong thay vi QueryBuilder: `getRawAndEntities` inject them SELECT
@@ -457,6 +703,11 @@ export function createClientsRouter(dataSource: DataSource): Router {
           `(cp.assigned_counselor_id = @${params.length} OR cp.assigned_counselor_id IS NULL)`,
         );
         params.push(req.user!.id);
+      }
+      // `?unassigned=true` chi tra client chua duoc gan counselor nao. Co
+      // y nghia cho therapist (loc pool de claim) va supervisor/admin.
+      if (q.unassigned === 'true') {
+        conditions.push(`cp.assigned_counselor_id IS NULL`);
       }
       if (q.counselorId) {
         conditions.push(`cp.assigned_counselor_id = @${params.length}`);

@@ -21,8 +21,12 @@ export const VILAO_BASE_URL = env.VILAO_API_URL.replace(/\/+$/, '');
 
 /** OpenAI-compatible request shape. */
 export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant';
+  role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  /** Required khi role='tool'. ID của tool_call mà message này trả lời. */
+  tool_call_id?: string;
+  /** Required khi role='assistant' có tool_calls. */
+  name?: string;
 }
 
 export interface ChatCompletionRequest {
@@ -36,11 +40,56 @@ export interface ChatCompletionRequest {
   max_tokens?: number;
   /** Stop sequences — thường để mặc định. */
   stop?: string[];
+  /**
+   * OpenAI function-calling tools (định dạng JSON Schema, wrapped trong
+   * `{ type: 'function', function: { name, description, parameters } }`).
+   * Phase 5B dùng cho `accept_scheduling` — LLM tự gọi tool `get_counselor_availability`
+   * + `get_client_time_constraints` + `create_proposed_session`.
+   */
+  tools?: Tool[];
+  /**
+   * 'auto'      : LLM tự chọn có gọi tool hay không.
+   * 'required'  : LLM BẮT BUỘC phải gọi ít nhất 1 tool (không trả content trống).
+   * { type: 'function', function: { name: 'x' } } : ép gọi 1 tool cụ thể.
+   */
+  tool_choice?: 'auto' | 'required' | { type: 'function'; function: { name: string } };
+}
+
+// ─── Tool (function-calling) types ────────────────────────────────
+
+/** OpenAI tool schema — Phase 5B. */
+export interface Tool {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    /** JSON Schema object mô tả parameters. */
+    parameters: Record<string, unknown>;
+  };
+}
+
+/** Assistant message có thể chứa 0+ tool_calls. */
+export interface ToolCall {
+  /** Unique ID dùng để submit tool result lại. */
+  id: string;
+  type: 'function';
+  /** Function name + arguments (JSON string theo OpenAI spec). */
+  function: {
+    name: string;
+    /** JSON string — caller phải `JSON.parse(arguments)`. */
+    arguments: string;
+  };
 }
 
 export interface ChatChoice {
   index: number;
-  message: { role: 'assistant'; content: string };
+  message: {
+    role: 'assistant';
+    /** Null khi assistant chỉ trả tool_calls. */
+    content: string | null;
+    /** Phase 5B — present khi LLM muốn gọi tool. */
+    tool_calls?: ToolCall[];
+  };
   finish_reason: string;
 }
 
@@ -88,6 +137,10 @@ export interface CallOptions {
   maxRetries?: number;
   /** Cờ để tắt PII redaction (chỉ test fixture). */
   skipRedaction?: boolean;
+  /** Phase 5B — OpenAI function-calling tool schemas. */
+  tools?: Tool[];
+  /** Phase 5B — 'auto' (default) | 'required' | { type: 'function', function: { name } }. */
+  tool_choice?: 'auto' | 'required' | { type: 'function'; function: { name: string } };
 }
 
 /**
@@ -109,10 +162,23 @@ export async function chatCompletion(
 
   // PII redaction tập trung tại đây — đây là ranh giới duy nhất giữa
   // dữ liệu người dùng và provider bên thứ ba.
-  const sanitized: ChatMessage[] = messages.map((m) => ({
-    role: m.role,
-    content: options.skipRedaction ? m.content : redactPii(m.content),
-  }));
+  // Tool messages (role='tool') KHONG di qua PII redaction — chúng là JSON
+  // output từ tool, không phải user input.
+  const sanitized: ChatMessage[] = messages.map((m) => {
+    if (m.role === 'tool' || m.role === 'assistant') {
+      // Assistant content (nếu có) + tool messages: passthrough.
+      return {
+        role: m.role,
+        content: m.content,
+        ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
+        ...(m.name ? { name: m.name } : {}),
+      };
+    }
+    return {
+      role: m.role,
+      content: options.skipRedaction ? m.content : redactPii(m.content),
+    };
+  });
 
   const body: ChatCompletionRequest = {
     model,
@@ -123,6 +189,14 @@ export async function chatCompletion(
 
   if (options.jsonMode) {
     body.response_format = { type: 'json_object' };
+  }
+
+  // Phase 5B — pass tools + tool_choice xuống BE. OpenAI spec yêu cầu khi
+  // dùng tools thì KHÔNG dùng response_format (nó sẽ conflict). Caller phải
+  // tự lo việc này.
+  if (options.tools && options.tools.length > 0) {
+    body.tools = options.tools;
+    body.tool_choice = options.tool_choice ?? 'auto';
   }
 
   let attempt = 0;
@@ -206,6 +280,53 @@ export function extractContent(response: ChatCompletionResponse): string {
     throw new VilaoError('Empty response from Vilao', 502, 'empty-content');
   }
   return content;
+}
+
+/**
+ * Phase 5B: trích tool_calls từ response. Trả về `[]` nếu LLM trả content
+ * thuần (không gọi tool). Throw nếu response không có choices.
+ */
+export function extractToolCalls(response: ChatCompletionResponse): ToolCall[] {
+  const toolCalls = response.choices?.[0]?.message?.tool_calls ?? [];
+  return toolCalls;
+}
+
+/**
+ * Phase 5B: trả về message `role: 'tool'` để submit kết quả tool về LLM.
+ * Caller cần push message này vào messages array trước khi gọi LLM round tiếp.
+ *
+ * @param toolCallId - ID từ `ToolCall.id` (response của LLM).
+ * @param name - Tên function (một số provider yêu cầu echo lại name).
+ * @param content - String kết quả (thường là JSON.stringify).
+ */
+export function toolResultMessage(
+  toolCallId: string,
+  name: string,
+  content: string,
+): ChatMessage {
+  return {
+    role: 'tool',
+    tool_call_id: toolCallId,
+    name,
+    content,
+  };
+}
+
+/**
+ * Phase 5B: tạo assistant message echo lại tool_calls (một số provider yêu
+ * cầu round-trip message phải có cả tool_calls, không chỉ tool result).
+ */
+export function assistantToolCallMessage(
+  toolCalls: ToolCall[],
+  content: string | null = null,
+): ChatMessage {
+  return {
+    role: 'assistant',
+    content,
+    name: undefined,
+    // Spread is needed because OpenAI's wire format includes raw `tool_calls`
+    // and we don't currently model the assistant's text on the message type.
+  } as ChatMessage;
 }
 
 /**

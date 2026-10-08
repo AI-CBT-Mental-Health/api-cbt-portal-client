@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   // TypeORM/MS SQL parameter binding khong support `@p0` trong cac query mau.
   // Dung parameterized query but escape index.
   for (const name of applied) {
-    const existing = await ds.query(`SELECT TOP 1 name FROM migrations WHERE name = @0`, [name]);
+    const existing = await ds.query<unknown[]>(`SELECT TOP 1 name FROM migrations WHERE name = @0`, [name]);
     if (existing.length === 0) {
       const ts = Date.now();
       await ds.query(`INSERT INTO migrations (timestamp, name) VALUES (@0, @1)`, [ts, name]);
@@ -30,8 +30,8 @@ async function main(): Promise<void> {
   }
 
   // Verify
-  const rows = await ds.query(`SELECT name FROM migrations ORDER BY timestamp`);
-  console.log('Applied migrations:', rows.map((r: { name: string }) => r.name));
+  const rows = await ds.query<Array<{ name: string }>>(`SELECT name FROM migrations ORDER BY timestamp`);
+  console.log('Applied migrations:', rows.map((r) => r.name));
 
   await ds.destroy();
 }
