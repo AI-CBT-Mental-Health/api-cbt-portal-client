@@ -65,7 +65,7 @@ export function createChatSocket({ httpServer, dataSource, chatService, corsOrig
         // Try extract tu cookie header
         const cookieHeader = socket.handshake.headers.cookie;
         if (cookieHeader) {
-          const match = /(?:^|;\s*)access_token=([^;]+)/.exec(cookieHeader);
+          const match = /(?:^|;\s*)cbt_access=([^;]+)/.exec(cookieHeader);
           if (match) token = match[1];
         }
       }
