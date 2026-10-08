@@ -35,6 +35,9 @@ export function createApp(dataSource: DataSource): Express {
 
   // Docs tro truc tiep vao app nen phai truoc het.
   app.disable('x-powered-by');
+  app.disable('etag'); // tat ETag cho API JSON — tranh axios throw error 304
+                        // khi browser gui If-None-Match (FE cache response body
+                        // rat re cho notification prefs nho).
   app.set('trust proxy', 1);
 
   app.use(
