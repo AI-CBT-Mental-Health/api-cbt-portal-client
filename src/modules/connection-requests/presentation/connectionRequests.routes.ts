@@ -235,11 +235,19 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
    * Phase 1 implementation (khong LLM):
    *  - Set status=accepted, respondedAt=now.
    *  - Set `client_profiles.assigned_counselor_id` = counselorId.
-   *  - Cancel peer pending khac CUNG CLIENT (status=cancelled, via='peer_accepted').
-   *  - Audit via='accept'.
+   *  - Cancel peer pending khac CUNG CLIENT (status=cancelled, audit tung
+   *    request qua metadata via='peer_accepted' + actorId=counselor).
+   *  - Audit via='accept' tren request duoc accept.
+   *  - Alert cho client (type=connection_accepted).
    *  - KHONG tao session (Phase 4 LLM se fill).
    *
-   * Phase 3 se rotate lai thanh 1 orchestration: hook LLM truoc khi commit session.
+   * Phase 3 finalize:
+   *  - Audit tung peer-cancel (option A da chot voi user).
+   *  - Response `{ request, peerCancelled: [...] }` de FE biet peer nao da
+   *    bi anh huong.
+   *  - Alert title/description tieng Viet tu populated counselorName.
+   *
+   * Phase 4 se rotate: invite LLM tool-calling truoc khi commit session.
    */
   router.post(
     '/:id/accept',
@@ -251,81 +259,128 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const { id } = req.params as { id: string };
       const actorId = req.user!.id;
 
-      const request = await requestRepo.findOne({ where: { id } });
+      const request = await requestRepo.findOne({
+        where: { id },
+        relations: { counselor: true },
+      });
       if (!request) throw AppError.notFound('yeu cau ket noi');
 
       const err = assertCanRespond(request, actorId, 'accept');
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
 
       const now = new Date();
-      const ops: Promise<unknown>[] = [];
+      const counselorName = request.counselor?.fullName ?? req.user!.fullName;
 
       // 1. Request -> accepted.
-      ops.push(
-        requestRepo.update({ id }, { status: 'accepted', respondedAt: now, sessionId: null }),
+      await requestRepo.update(
+        { id },
+        { status: 'accepted', respondedAt: now, sessionId: null },
       );
 
-      // 2. Cap nhat ClientProfile.assigned_counselor_id.
-      // Chi ap dung neu counselor != currentAssigned (tranh ghi de khong can thiet)
-      // nhung van update de dam bao single source of truth.
-      ops.push(
-        clientProfileRepo.update(
-          { userId: request.clientId },
-          { assignedCounselorId: request.counselorId },
-        ),
+      // 2. Cap nhat ClientProfile.assigned_counselor_id (single source of truth).
+      await clientProfileRepo.update(
+        { userId: request.clientId },
+        { assignedCounselorId: request.counselorId },
       );
 
-      // 3. Cancel peer pending CUNG CLIENT.
-      ops.push(
-        requestRepo
+      // 3. Lay danh sach peer pending CUNG CLIENT truoc khi cancel, de audit
+      //    tung request (option A — audit tung peer-cancel).
+      const peerPending = await requestRepo
+        .createQueryBuilder('cr')
+        .select(['cr.id'])
+        .where('cr.client_id = :cid', { cid: request.clientId })
+        .andWhere('cr.id <> :id', { id })
+        .andWhere("cr.status = 'pending'")
+        .getMany();
+
+      // 4. Cancel peer pending (query bulk update).
+      if (peerPending.length > 0) {
+        await requestRepo
           .createQueryBuilder()
           .update(ConnectionRequest)
           .set({ status: 'cancelled', respondedAt: now })
           .where('client_id = :cid', { cid: request.clientId })
           .andWhere('id <> :id', { id })
           .andWhere("status = 'pending'")
-          .execute(),
+          .execute();
+
+        // Audit tung peer-cancel (action='cancel', actor=counselor da accept,
+        // via='peer_accepted' de phan biet voi client tu cancel).
+        for (const peer of peerPending) {
+          await audit.record({
+            actorId,
+            action: 'cancel',
+            entity: 'connection_request',
+            entityId: peer.id,
+            metadata: {
+              clientId: request.clientId,
+              via: 'peer_accepted',
+              triggeredBy: id,
+            },
+            ipAddress: req.ip,
+            userAgent: req.headers['user-agent'],
+          });
+        }
+      }
+
+      // 5. Alert cho client biet da ket noi.
+      await alertRepo.save(
+        alertRepo.create({
+          id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          clientId: request.clientId,
+          counselorId: request.counselorId,
+          severity: 'low',
+          type: 'connection_accepted',
+          title: `${counselorName} đã chấp nhận yêu cầu kết nối`,
+          description:
+            request.message
+              ? `Tin nhắn của bạn: "${request.message}". Bạn có thể liên hệ tham vấn viên qua mục Phiên hoặc Chat.`
+              : 'Bạn có thể liên hệ tham vấn viên qua mục Phiên hoặc Chat.',
+          triggeredAt: now,
+          status: 'pending',
+          assignedToId: request.clientId,
+        }),
       );
 
-      // 4. Alert cho client biet da ket noi.
-      ops.push(
-        alertRepo.save(
-          alertRepo.create({
-            id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            clientId: request.clientId,
-            counselorId: request.counselorId,
-            severity: 'low',
-            type: 'connection_accepted',
-            title: `Da ket noi voi TS. ${req.user!.fullName}`,
-            description: 'Counselor da chap nhan yeu cau ket noi cua ban.',
-            triggeredAt: now,
-            status: 'pending',
-            assignedToId: request.clientId,
-          }),
-        ),
-      );
-
-      await Promise.all(ops);
-
-      // Audit rieng de biet minh da accept.
+      // 6. Audit accept tren request chinh.
       await audit.record({
         actorId,
         action: 'accept',
         entity: 'connection_request',
         entityId: id,
-        metadata: { clientId: request.clientId, via: 'manual' },
+        metadata: {
+          clientId: request.clientId,
+          via: 'manual',
+          peerCancelledCount: peerPending.length,
+        },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      const updated = await requestRepo.findOne({ where: { id } });
-      res.json(updated);
+      const updated = await requestRepo.findOne({
+        where: { id },
+        relations: { counselor: true },
+      });
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          counselorName: updated!.counselor?.fullName ?? null,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+          sessionId: updated!.sessionId,
+        },
+        peerCancelled: peerPending.map((p) => p.id),
+      });
     }),
   );
 
   /**
    * POST /api/v1/connection-requests/:id/decline
    * Counselor decline yeu cau (bat buoc nhap ly do).
+   *
+   * Phase 3 bo sung: Alert cho client (de hien thi trong banner dashboard).
+   * Response shape `{ request }` giong accept.
    */
   router.post(
     '/:id/decline',
@@ -338,7 +393,10 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const actorId = req.user!.id;
       const { declineReason } = req.body as z.infer<typeof declineSchema>;
 
-      const request = await requestRepo.findOne({ where: { id } });
+      const request = await requestRepo.findOne({
+        where: { id },
+        relations: { counselor: true },
+      });
       if (!request) throw AppError.notFound('yeu cau ket noi');
 
       const err = assertCanRespond(request, actorId, 'decline');
@@ -350,18 +408,52 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         { status: 'declined', respondedAt: now, declineReason },
       );
 
+      const counselorName = request.counselor?.fullName ?? req.user!.fullName;
+
+      // Alert cho client biet bi tu choi + ly do.
+      await alertRepo.save(
+        alertRepo.create({
+          id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          clientId: request.clientId,
+          counselorId: request.counselorId,
+          severity: 'medium',
+          type: 'connection_declined',
+          title: `${counselorName} đã từ chối yêu cầu kết nối`,
+          description: `Lý do: ${declineReason}. Bạn có thể gửi yêu cầu tới tham vấn viên khác.`,
+          triggeredAt: now,
+          status: 'pending',
+          assignedToId: request.clientId,
+        }),
+      );
+
       await audit.record({
         actorId,
         action: 'decline',
         entity: 'connection_request',
         entityId: id,
-        metadata: { clientId: request.clientId, hasReason: true },
+        metadata: {
+          clientId: request.clientId,
+          hasReason: true,
+          reasonLength: declineReason.length,
+        },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      const updated = await requestRepo.findOne({ where: { id } });
-      res.json(updated);
+      const updated = await requestRepo.findOne({
+        where: { id },
+        relations: { counselor: true },
+      });
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          counselorName: updated!.counselor?.fullName ?? null,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+          declineReason: updated!.declineReason,
+        },
+      });
     }),
   );
 
@@ -401,8 +493,19 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
 
-      const updated = await requestRepo.findOne({ where: { id } });
-      res.json(updated);
+      const updated = await requestRepo.findOne({
+        where: { id },
+        relations: { counselor: true },
+      });
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          counselorName: updated!.counselor?.fullName ?? null,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+        },
+      });
     }),
   );
 
