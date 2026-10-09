@@ -68,6 +68,8 @@ export { ChatThread } from './ChatThread.js';
 export { ChatMessage } from './ChatMessage.js';
 // E2E encryption (Phase 8)
 export { CounselorKey } from './CounselorKey.js';
+// Chat system events (Phase 10 fix Bug 2 — persist)
+export { ChatSystemEvent } from './ChatSystemEvent.js';
 // Notifications (Phase 9)
 export { NotificationPreference } from './NotificationPreference.js';
 export { NotificationLog } from './NotificationLog.js';
@@ -126,6 +128,7 @@ import { ConnectionRequest } from './ConnectionRequest.js';
 import { ChatThread } from './ChatThread.js';
 import { ChatMessage } from './ChatMessage.js';
 import { CounselorKey } from './CounselorKey.js';
+import { ChatSystemEvent } from './ChatSystemEvent.js';
 import { NotificationPreference } from './NotificationPreference.js';
 import { NotificationLog } from './NotificationLog.js';
 import { DataRetentionPolicy } from './DataRetentionPolicy.js';
@@ -203,6 +206,8 @@ export const ENTITIES = [
   ChatMessage,
   // E2E encryption (Phase 8)
   CounselorKey,
+  // Chat system events (Phase 10 fix Bug 2 — persist)
+  ChatSystemEvent,
   // Notifications (Phase 9)
   NotificationPreference,
   NotificationLog,

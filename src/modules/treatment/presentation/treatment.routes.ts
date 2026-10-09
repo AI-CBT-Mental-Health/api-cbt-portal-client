@@ -531,6 +531,19 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
         throw AppError.notFound('curriculum');
       }
 
+      // Tránh duplicate enrollments: counselor bấm "Giao" 2 lần liên tiếp
+      // không được tạo 2 row enrollment trùng `clientId+curriculumId`. Nếu
+      // đã có row active → trả về 200 + row cũ (idempotent), nếu đã có
+      // row archived/cancelled → bỏ qua.
+      const existing = await enrollmentRepo.findOne({
+        where: { clientId: body.clientId, curriculumId: body.curriculumId },
+        order: { createdAt: 'DESC' },
+      });
+      if (existing && existing.status !== 'cancelled' && existing.status !== 'archived') {
+        // Idempotent: trả về row hiện tại, status 200 (không phải 201).
+        return res.status(200).json(existing);
+      }
+
       const id = `en-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const enrollment = await enrollmentRepo.save(
         enrollmentRepo.create({

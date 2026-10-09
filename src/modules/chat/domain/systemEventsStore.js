@@ -1,20 +1,23 @@
 /**
- * @file ChatSystemEventsStore — lưu trong RAM các "system events" (giao khoá
- * học, giao quiz...) trong thread chat.
+ * @file ChatSystemEventsStore — persist system events xuống DB thay vì
+ * in-memory. Trước Phase 10 fix bug 2, store chỉ trong RAM → counselor
+ * reload page hoặc restart BE sẽ mất hết "đã giao khoá học/quiz".
  *
- * Phase 10: thay vì persist xuống DB ngay (phải qua migration), ta lưu tạm
- * trong memory keyed by threadId. Cả counselor & client cùng truy cập nên
- * sẽ cùng thấy. Sau này migrate sang bảng `chat_system_events` thì chỉ cần
- * đổi implementation bên dưới.
+ * Giờ: `ChatSystemEvent` entity + `systemEventsRepo` TypeORM.
+ *  - addSystemEvent: insert row mới
+ *  - getSystemEvents: query theo threadId, sort ASC
  *
- * Lưu ý: in-memory → restart BE sẽ mất. Đủ cho session chat kéo dài vài
- * tiếng; nếu cần persist sau N giờ thì cần thêm cron flush xuống DB.
- *
- * @module modules/chat/domain/systemEventsStore
+ * Backward compat: API surface giữ nguyên (addSystemEvent, getSystemEvents)
+ * nên `chat.routes.ts` không cần đổi call site.
+ */
+import { ChatSystemEvent } from '../../../database/entities/ChatSystemEvent.js';
+
+/**
+ * @typedef {import('../../../database/entities/ChatSystemEvent.js').ChatSystemEvent} ChatSystemEvent
  */
 
 /**
- * @typedef {Object} SystemEvent
+ * @typedef {Object} AddSystemEventInput
  * @property {string} id
  * @property {string} threadId
  * @property {'curriculum'|'quiz'} kind
@@ -24,26 +27,39 @@
  * @property {string} createdBy
  */
 
-/** @type {Map<string, SystemEvent[]>} */
-const eventsByThread = new Map()
-
 /**
- * Thêm 1 system event cho thread.
- * @param {SystemEvent} event
- * @returns {SystemEvent}
+ * Insert 1 system event. Trả về row đã persist (kèm DB-generated createdAt
+ * nếu muốn — nhưng ở đây ta set trước để deterministic).
+ *
+ * @param {AddSystemEventInput} input
+ * @param {import('typeorm').Repository<ChatSystemEvent>} repo
+ * @returns {Promise<ChatSystemEvent>}
  */
-export function addSystemEvent(event) {
-  const list = eventsByThread.get(event.threadId) || []
-  list.push(event)
-  eventsByThread.set(event.threadId, list)
-  return event
+export async function addSystemEvent(input, repo) {
+  const row = repo.create({
+    id: input.id,
+    threadId: input.threadId,
+    kind: input.kind,
+    title: input.title,
+    linkTarget: input.linkTarget,
+    createdBy: input.createdBy,
+    createdAt: new Date(input.createdAt),
+    updatedAt: new Date(input.createdAt),
+  })
+  return await repo.save(row)
 }
 
 /**
- * Lấy tất cả system events của 1 thread.
+ * Lấy tất cả system events của 1 thread, sort ASC theo createdAt.
+ * Bao gồm cả soft-deleted? Không — TypeORM mặc định filter deletedAt NULL.
+ *
  * @param {string} threadId
- * @returns {SystemEvent[]}
+ * @param {import('typeorm').Repository<ChatSystemEvent>} repo
+ * @returns {Promise<ChatSystemEvent[]>}
  */
-export function getSystemEvents(threadId) {
-  return eventsByThread.get(threadId) || []
+export async function getSystemEvents(threadId, repo) {
+  return await repo.find({
+    where: { threadId },
+    order: { createdAt: 'ASC' },
+  })
 }

@@ -20,6 +20,7 @@ import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { ChatService } from '../domain/chatService.js';
 import { addSystemEvent, getSystemEvents } from '../domain/systemEventsStore.js';
+import { ChatSystemEvent } from '../../../database/entities/ChatSystemEvent.js';
 import type { ChatThread } from '../../../database/entities/ChatThread.js';
 import type { ChatMessage } from '../../../database/entities/ChatMessage.js';
 
@@ -42,6 +43,7 @@ const messagesQuery = z.object({
 export function createChatRouter(dataSource: DataSource): Router {
   const router = Router();
   const chatService = new ChatService(dataSource);
+  const systemEventsRepo = dataSource.getRepository(ChatSystemEvent);
 
   /**
    * GET /api/v1/chat/threads
@@ -194,16 +196,19 @@ export function createChatRouter(dataSource: DataSource): Router {
       const { id } = req.params as z.infer<typeof threadIdParam>;
       const body = req.body as z.infer<typeof systemEventSchema>;
       await chatService.assertCanMessage(id, userId);
-      const event = addSystemEvent({
-        id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        threadId: id,
-        kind: body.kind,
-        title: body.title,
-        linkTarget: body.linkTarget,
-        createdAt: new Date().toISOString(),
-        createdBy: userId,
-      });
-      res.status(201).json({ event });
+      const event = await addSystemEvent(
+        {
+          id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          threadId: id,
+          kind: body.kind,
+          title: body.title,
+          linkTarget: body.linkTarget,
+          createdAt: new Date().toISOString(),
+          createdBy: userId,
+        },
+        systemEventsRepo,
+      );
+      res.status(201).json({ event: serializeSystemEvent(event) });
     }),
   );
 
@@ -220,11 +225,36 @@ export function createChatRouter(dataSource: DataSource): Router {
       const userId = req.user!.id;
       const { id } = req.params as z.infer<typeof threadIdParam>;
       await chatService.assertCanMessage(id, userId);
-      res.json({ events: getSystemEvents(id) });
+      const events = await getSystemEvents(id, systemEventsRepo);
+      res.json({ events: events.map(serializeSystemEvent) });
     }),
   );
 
   return router;
+}
+
+// ─── Serializers ─────────────────────────────────────────────────────────────
+
+interface SerializedSystemEvent {
+  id: string;
+  threadId: string;
+  kind: 'curriculum' | 'quiz';
+  title: string;
+  linkTarget: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+function serializeSystemEvent(e: ChatSystemEvent): SerializedSystemEvent {
+  return {
+    id: e.id,
+    threadId: e.threadId,
+    kind: e.kind,
+    title: e.title,
+    linkTarget: e.linkTarget,
+    createdAt: e.createdAt.toISOString(),
+    createdBy: e.createdBy,
+  };
 }
 
 // ─── Serializers ─────────────────────────────────────────────────────────────

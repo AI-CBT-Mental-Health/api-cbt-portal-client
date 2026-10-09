@@ -12,6 +12,7 @@ import { CreateCounselorKeysTable1750000002000 } from './migrations/175000000200
 import { CreateChatTables1750000000000 as CreateChatTables } from './migrations/1750000000000-CreateChatTables.js';
 import { CreateNotificationTables1750000003000 as CreateNotificationTables } from './migrations/1750000003000-CreateNotificationTables.js';
 import { CreateRetentionAndArchiveSchema1780000000000 as CreateRetentionAndArchiveSchema } from './migrations/1780000000000-CreateRetentionAndArchiveSchema.js';
+import { CreateChatSystemEventsTable1780000000000 as CreateChatSystemEventsTable } from './migrations/1780000000000-CreateChatSystemEventsTable.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -69,6 +70,7 @@ export const AppDataSource = new DataSource({
     CreateChatTables,
     CreateNotificationTables,
     CreateRetentionAndArchiveSchema,
+    CreateChatSystemEventsTable,
   ],
   migrationsTableName: 'migrations',
 });
