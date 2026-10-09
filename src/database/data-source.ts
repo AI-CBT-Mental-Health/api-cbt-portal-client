@@ -4,8 +4,11 @@ import { env, isProduction } from '../config/env.js';
 import { logger } from '../core/logger/logger.js';
 import { ENTITIES } from './entities/index.js';
 import { InitialSchema1700000000000 } from './migrations/1700000000000-InitialSchema.js';
+import { AddProposedStatusToTherapySessions1746800000000 } from './migrations/1746800000000-AddProposedStatusToTherapySessions.js';
 import { MakeQuizQuestionQuizIdNullable } from './migrations/1770000000000-MakeQuizQuestionQuizIdNullable.js';
 import { CreateConnectionRequests } from './migrations/1739000000000-CreateConnectionRequests.js';
+import { AddRaceGroupToConnectionRequests1750000001000 } from './migrations/1750000001000-AddRaceGroupToConnectionRequests.js';
+import { CreateCounselorKeysTable1750000002000 } from './migrations/1750000002000-CreateCounselorKeysTable.js';
 import { CreateChatTables1750000000000 as CreateChatTables } from './migrations/1750000000000-CreateChatTables.js';
 import { CreateNotificationTables1750000003000 as CreateNotificationTables } from './migrations/1750000003000-CreateNotificationTables.js';
 import { CreateRetentionAndArchiveSchema1780000000000 as CreateRetentionAndArchiveSchema } from './migrations/1780000000000-CreateRetentionAndArchiveSchema.js';
@@ -60,6 +63,9 @@ export const AppDataSource = new DataSource({
     InitialSchema1700000000000,
     MakeQuizQuestionQuizIdNullable,
     CreateConnectionRequests,
+    AddProposedStatusToTherapySessions1746800000000,
+    AddRaceGroupToConnectionRequests1750000001000,
+    CreateCounselorKeysTable1750000002000,
     CreateChatTables,
     CreateNotificationTables,
     CreateRetentionAndArchiveSchema,

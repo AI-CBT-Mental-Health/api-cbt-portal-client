@@ -2,6 +2,7 @@ import 'dotenv/config';
 import 'reflect-metadata';
 import { AppDataSource } from '../data-source.js';
 import { logger } from '../../core/logger/logger.js';
+import { checkMigrationsRegistered } from './verify-migrations.js';
 
 /**
  * CLI chay migration: `npm run migration:run`.
@@ -15,6 +16,24 @@ import { logger } from '../../core/logger/logger.js';
  * `dataSource.migrations` trong `initialize()`, nen gan sau se bi bo qua.
  */
 async function main(): Promise<void> {
+  // Guard 1: Fail-fast neu co migration file chua duoc import/dang ky.
+  // TypeORM 1.x khong auto-discover file trong folder migrations/, nen
+  // neu developer them file moi ma quen import → migration bi bo qua im
+  // lặng → DB thieu schema → endpoint 500 khi runtime. Check nay phat
+  // hien truoc khi ket noi DB (khoi ton connection pool).
+  const guard = checkMigrationsRegistered();
+  if (!guard.ok) {
+    logger.error(
+      { problems: guard.problems },
+      'Migration registration mismatch — sua data-source.ts truoc khi chay migration:run',
+    );
+    process.exit(1);
+  }
+  logger.info(
+    { files: guard.fileCount, registered: guard.registeredCount },
+    'Migration registration OK',
+  );
+
   const dataSource = await AppDataSource.initialize();
 
   const applied = await dataSource.runMigrations({ transaction: 'all' });
