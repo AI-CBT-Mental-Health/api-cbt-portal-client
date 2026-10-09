@@ -19,6 +19,7 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { ChatService } from '../domain/chatService.js';
+import { addSystemEvent, getSystemEvents } from '../domain/systemEventsStore.js';
 import type { ChatThread } from '../../../database/entities/ChatThread.js';
 import type { ChatMessage } from '../../../database/entities/ChatMessage.js';
 
@@ -169,6 +170,57 @@ export function createChatRouter(dataSource: DataSource): Router {
 
       await chatService.archiveThread(id, userId);
       res.json({ ok: true });
+    }),
+  );
+
+  /**
+   * POST /api/v1/chat/threads/:id/system-events
+   * Ghi 1 system event vào thread (vd: "đã giao khoá học X"). Cả counselor
+   * & client đều đọc được qua GET cùng path. Phase 10 dùng cho in-app
+   * feedback khi counselor giao bài ngay trong session chat.
+   */
+  const systemEventSchema = z.object({
+    kind: z.enum(['curriculum', 'quiz']),
+    title: z.string().min(1).max(255),
+    linkTarget: z.string().min(1).max(500).default('/client/curriculum'),
+  });
+  router.post(
+    '/threads/:id/system-events',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: threadIdParam, body: systemEventSchema }),
+    asyncHandler(async (req, res) => {
+      const userId = req.user!.id;
+      const { id } = req.params as z.infer<typeof threadIdParam>;
+      const body = req.body as z.infer<typeof systemEventSchema>;
+      await chatService.assertCanMessage(id, userId);
+      const event = addSystemEvent({
+        id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        threadId: id,
+        kind: body.kind,
+        title: body.title,
+        linkTarget: body.linkTarget,
+        createdAt: new Date().toISOString(),
+        createdBy: userId,
+      });
+      res.status(201).json({ event });
+    }),
+  );
+
+  /**
+   * GET /api/v1/chat/threads/:id/system-events
+   * Trả tất cả system events của 1 thread (cả 2 phía đều thấy).
+   */
+  router.get(
+    '/threads/:id/system-events',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: threadIdParam }),
+    asyncHandler(async (req, res) => {
+      const userId = req.user!.id;
+      const { id } = req.params as z.infer<typeof threadIdParam>;
+      await chatService.assertCanMessage(id, userId);
+      res.json({ events: getSystemEvents(id) });
     }),
   );
 

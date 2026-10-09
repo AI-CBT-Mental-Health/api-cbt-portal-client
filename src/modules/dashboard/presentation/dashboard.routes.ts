@@ -97,17 +97,20 @@ export function createDashboardRouter(dataSource: DataSource): Router {
         ]);
 
       const counselor = profile?.assignedCounselorId
-        ? await counselorProfileRepo.findOneBy({ id: profile.assignedCounselorId })
+        ? await counselorProfileRepo.findOne({
+            where: { userId: profile.assignedCounselorId },
+            relations: { user: true },
+          })
         : null;
 
       res.json({
         profile,
         counselor: counselor
           ? {
-              id: counselor.id,
+              id: counselor.userId,
               title: counselor.title,
-              fullName: counselor.userId,
-              specialty: counselor.specialty,
+              fullName: counselor.user?.fullName ?? counselor.userId,
+              specialty: counselor.specialty?.join(', ') ?? null,
               avatar: null,
             }
           : null,
