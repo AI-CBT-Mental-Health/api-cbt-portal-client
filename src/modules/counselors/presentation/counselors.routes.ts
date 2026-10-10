@@ -5,6 +5,7 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { ConnectionRequest, CounselorProfile, User } from '../../../database/entities/index.js';
+import type { Role } from '../../../config/constants.js';
 import {
   rankCounselors,
   suggestPopulations,
@@ -12,6 +13,7 @@ import {
   type MatchableCounselor,
 } from '../../matching/domain/matcher.js';
 import { recommendCurricula, type Curriculum } from '../../treatment/domain/curriculum.js';
+import { maskCounselorForAudience } from '../../../core/format/identityMask.js';
 
 const matchQuerySchema = z.object({
   phq9Score: z.coerce.number().int().min(0).max(27).optional(),
@@ -87,8 +89,12 @@ const updateProfileSchema = z
  * trong URL `/counselors/:id` va trong `assignedCounselorId`. Tra ca hai de
  * client nao can ghi van DB van co `profileId`.
  */
-function toPublicCounselor(p: CounselorProfile): Record<string, unknown> {
-  return {
+function toPublicCounselor(
+  p: CounselorProfile,
+  viewerRole: Role | null = null,
+  viewerId: string | null = null,
+): Record<string, unknown> {
+  const raw = {
     id: p.userId,
     profileId: p.id,
     userId: p.userId,
@@ -117,6 +123,8 @@ function toPublicCounselor(p: CounselorProfile): Record<string, unknown> {
     responseTime: p.responseTime,
     courseCount: p.courseCount,
   };
+  // `p.userId` luon co (khoa chinh entity), nen khong can null-check o day.
+  return maskCounselorForAudience(raw, viewerRole, viewerId, p.userId);
 }
 
 export function createCounselorsRouter(dataSource: DataSource): Router {
@@ -126,9 +134,13 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
   /** GET /api/v1/counselors — danh sach public. */
   router.get(
     '/',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
       const counselors = await profileRepo.find({ relations: { user: true } });
-      res.json({ counselors: counselors.map(toPublicCounselor) });
+      const viewerRole = (req.user?.role as Role | undefined) ?? null;
+      const viewerId = req.user?.id ?? null;
+      res.json({
+        counselors: counselors.map((c) => toPublicCounselor(c, viewerRole, viewerId)),
+      });
     }),
   );
 
@@ -154,10 +166,15 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
       // `as MatchableCounselor` vi `toPublicCounselor` tra `Record<string, unknown>`
       // de an cac truong nullable, va `rankCounselors` chi can mot subset — ta
       // chi can dam bao cac field bat buoc (`id`, `specialty`) co mat.
+      //
+      // Mask identity theo viewer: therapist cung xem duoc mask cua therapist
+      // khac, chi therapist tu xem chinh minh moi thay full.
+      const viewerRole = (req.user!.role as Role | undefined) ?? null;
+      const viewerId = req.user!.id ?? null;
       const counselors: MatchableCounselor[] = profiles.map(
         (p) =>
           ({
-            ...toPublicCounselor(p),
+            ...toPublicCounselor(p, viewerRole, viewerId),
             specialty: p.specialty ?? [],
             populationSuitability: p.populationSuitability ?? [],
             crisisCompetent: p.crisisCompetent,
@@ -254,7 +271,9 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
       const fallback =
         counselor ?? (await profileRepo.findOne({ where: { id }, relations: { user: true } }));
       if (!fallback) throw AppError.notFound('counselor');
-      res.json(toPublicCounselor(fallback));
+      const viewerRole = (req.user?.role as Role | undefined) ?? null;
+      const viewerId = req.user?.id ?? null;
+      res.json(toPublicCounselor(fallback, viewerRole, viewerId));
     }),
   );
 
@@ -306,7 +325,9 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
         where: { id: target.id },
         relations: { user: true },
       });
-      res.json({ counselor: toPublicCounselor(updated!) });
+      // Response tu dong duoc mask theo viewer; neu therapist tu sua ho so
+      // minh (viewerId === targetId) helper tra raw nen form khong bi mat data.
+      res.json({ counselor: toPublicCounselor(updated!, user.role as Role, user.id) });
     }),
   );
 

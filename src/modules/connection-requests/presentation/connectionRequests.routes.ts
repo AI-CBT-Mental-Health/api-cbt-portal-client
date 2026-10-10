@@ -27,6 +27,7 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
+import { maskClientForTherapist, maskFullName } from '../../../core/format/identityMask.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import {
   Alert,
@@ -194,10 +195,12 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         relations: { counselor: true },
       });
       // Map ra shape gon cho FE.
+      // Client xem request cua minh: counselor name phai duoc mask, khong
+      // tra email/phone/avatar vi client chi duoc lien lac qua chat noi bo.
       const items = rows.map((r) => ({
         id: r.id,
         counselorId: r.counselorId,
-        counselorName: r.counselor?.fullName ?? null,
+        counselorName: maskFullName(r.counselor?.fullName ?? null),
         status: r.status,
         message: r.message,
         proposedAt: r.proposedAt,
@@ -227,19 +230,32 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         relations: { client: true },
         take: 200,
       } as never);
-      const items = rows.map((r) => ({
-        id: r.id,
-        clientId: r.clientId,
-        clientName: r.client?.fullName ?? null,
-        clientEmail: r.client?.email ?? null,
-        status: r.status,
-        message: r.message,
-        proposedAt: r.proposedAt,
-        respondedAt: r.respondedAt,
-        declineReason: r.declineReason,
-        sessionId: r.sessionId,
-        createdAt: r.createdAt,
-      }));
+      // Therapist chi nen thay ten client da mask; supervisor/admin thay full
+      // vi ho can de quan ly/triage.
+      const viewerRole = req.user!.role;
+      const isStaff = viewerRole === 'admin' || viewerRole === 'supervisor';
+      const items = rows.map((r) => {
+        const base = {
+          id: r.id,
+          clientId: r.clientId,
+          clientName: r.client?.fullName ?? null,
+          clientEmail: r.client?.email ?? null,
+          status: r.status,
+          message: r.message,
+          proposedAt: r.proposedAt,
+          respondedAt: r.respondedAt,
+          declineReason: r.declineReason,
+          sessionId: r.sessionId,
+          createdAt: r.createdAt,
+        };
+        if (isStaff) return base;
+        // Therapist xem inbox: chi thay ten mask + khong co email.
+        return {
+          ...base,
+          clientName: maskFullName(r.client?.fullName ?? null),
+          clientEmail: null,
+        };
+      });
       res.json({ requests: items });
     }),
   );

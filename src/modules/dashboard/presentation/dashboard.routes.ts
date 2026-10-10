@@ -11,6 +11,7 @@ import type { DataSource } from 'typeorm';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
+import { maskFullName } from '../../../core/format/identityMask.js';
 import {
   Alert,
   ClientProfile,
@@ -109,9 +110,15 @@ export function createDashboardRouter(dataSource: DataSource): Router {
           ? {
               id: counselor.userId,
               title: counselor.title,
-              fullName: counselor.user?.fullName ?? counselor.userId,
+              fullName: maskFullName(counselor.user?.fullName),
               specialty: counselor.specialty?.join(', ') ?? null,
+              // Counselor chi duoc client lien lac qua chat noi bo, nen
+              // khong tra avatar/email/phone/responseTime/location-day-du.
               avatar: null,
+              email: null,
+              phone: null,
+              responseTime: null,
+              location: null,
             }
           : null,
         phq9History: phq,

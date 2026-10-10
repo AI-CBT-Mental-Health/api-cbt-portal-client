@@ -6,6 +6,7 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { logger } from '../../../core/logger/logger.js';
+import { maskFullName } from '../../../core/format/identityMask.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { registerClinicalResource } from './clinicalResource.js';
 import {
@@ -752,7 +753,16 @@ export function createClientsRouter(dataSource: DataSource): Router {
         params,
       );
 
-      res.json({ clients });
+      // Therapist chi nen thay ten client da mask + khong co email de lien lac
+      // ngoai he thong. Staff (supervisor/admin) van thay full vi can de quan
+      // ly. `anonCode` van tra cho ca therapist de ho nhan dien case.
+      const isStaff = role === 'admin' || role === 'supervisor';
+      const masked = clients.map((c) =>
+        isStaff
+          ? c
+          : { ...c, fullName: maskFullName(c.fullName), email: null },
+      );
+      res.json({ clients: masked });
     }),
   );
 
