@@ -30,7 +30,7 @@ async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
   logger.info(
     { env: env.NODE_ENV, port: env.PORT, prefix: env.API_PREFIX, db: `${env.DB_HOST}/${env.DB_NAME}` },
-    'Khoi dong CBT Portal API',
+    'Khoi dong MIND API',
   );
 
   try {

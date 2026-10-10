@@ -30,6 +30,10 @@ export class Article extends AppBaseEntity {
   @Column({ type: 'nvarchar', length: 500, nullable: true })
   image!: string | null;
 
+  /** Cloudinary publicId cho image bài viết. */
+  @Column({ name: 'image_public_id', type: 'nvarchar', length: 200, nullable: true })
+  imagePublicId!: string | null;
+
   /** HTML da sanitize truoc khi luu. */
   @Column({ type: 'nvarchar', length: 20000, nullable: true })
   body!: string | null;

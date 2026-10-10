@@ -1,7 +1,7 @@
-# CBT Portal Backend — MS SQL Server + API
+# MIND Backend — MS SQL Server + API
 # Chay: docker compose -f docker/docker-compose.yml up -d
 
-name: cbt-portal
+name: mind
 
 services:
   mssql:

@@ -138,7 +138,7 @@ export function createApp(dataSource: DataSource): Express {
     '/api/docs',
     swaggerUi.serve,
     swaggerUi.setup(openApiSpec, {
-      customSiteTitle: 'CBT Portal API',
+      customSiteTitle: 'MIND API',
       swaggerOptions: { persistAuthorization: true, displayRequestDuration: true },
     }),
   );

@@ -22,6 +22,7 @@ import { createChatRouter } from '../modules/chat/presentation/chat.routes.js';
 import { createCryptoRouter } from '../modules/crypto/presentation/crypto.routes.js';
 import { createNotificationsRouter } from '../modules/notifications/presentation/notifications.routes.js';
 import { createAccountRouter } from '../modules/account/presentation/account.routes.js';
+import { createUploadsRouter } from '../modules/uploads/presentation/uploads.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 
 /** Gom toan bo router v1. */
@@ -76,6 +77,7 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/crypto', createCryptoRouter(dataSource));
   router.use('/notifications', createNotificationsRouter(dataSource));
   router.use('/account', createAccountRouter(dataSource));
+  router.use('/uploads', createUploadsRouter());
 
   return router;
 }

@@ -38,7 +38,7 @@ const ACTION_BUTTON = (url: string, label: string): string =>
 
 const FOOTER = `
 <p style="color:#9ca3af;font-size:12px;margin-top:32px;border-top:1px solid #e5e7eb;padding-top:16px">
-  Ban nhan email nay vi co tai khoan CBT Portal.<br/>
+  Ban nhan email nay vi co tai khoan MIND.<br/>
   Thay doi tuy chinh thong bao: <a href="{{actionUrl}}" style="color:#2563eb">Cai dat notification</a>
 </p>`;
 

@@ -25,6 +25,10 @@ export class User extends AppBaseEntity {
   @Column({ type: 'nvarchar', length: 500, nullable: true })
   avatar!: string | null;
 
+  /** Cloudinary publicId cho avatar (vd 'avatars/1739-abc-ts-ha'). NULL nếu dùng URL ngoài. */
+  @Column({ name: 'image_public_id', type: 'nvarchar', length: 200, nullable: true })
+  imagePublicId!: string | null;
+
   @Column({ type: 'nvarchar', length: 20 })
   role!: Role;
 

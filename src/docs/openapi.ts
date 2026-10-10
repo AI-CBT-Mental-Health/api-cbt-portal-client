@@ -1,5 +1,5 @@
 /**
- * OpenAPI 3.1 spec cho CBT Portal API.
+ * OpenAPI 3.1 spec cho MIND API.
  *
  * Spec viet tay thay vi sinh tu Zod de giu duoc phan mo ta tieng Viet
  * theo dung nguon: Provider Guide (VA MIRECC 2021) + Therapist Guide (2008).
@@ -74,7 +74,7 @@ const clinicalResource = (
 export const openApiSpec: OpenApiSpec = {
   openapi: '3.1.0',
   info: {
-    title: 'CBT Portal API',
+    title: 'MIND API',
     version: '1.0.0',
     description: [
       'Backend cho nen tang Brief CBT — Express 5 + TypeORM 1.x + MS SQL Server 2022.',

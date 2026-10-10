@@ -93,8 +93,8 @@ const envSchema = z
     SMTP_USER: z.string().min(1).default('placeholder@gmail.com'),
     SMTP_PASS: z.string().min(1).default('placeholder-app-password'),
     SMTP_FROM: z.string().min(1).default('placeholder@gmail.com'),
-    /** Ten hien thi trong email (vd "CBT Portal"). */
-    SMTP_FROM_NAME: z.string().min(1).default('CBT Portal'),
+    /** Ten hien thi trong email (vd "MIND"). */
+    SMTP_FROM_NAME: z.string().min(1).default('MIND'),
     /**
      * VAPID keys cho Web Push (Phase 9.2). Generate 1 lan:
      *   npx web-push generate-vapid-keys
@@ -103,6 +103,18 @@ const envSchema = z
     VAPID_PUBLIC_KEY: z.string().min(20).default('placeholder-vapid-public-key-replace-me'),
     VAPID_PRIVATE_KEY: z.string().min(20).default('placeholder-vapid-private-key-replace-me'),
     VAPID_SUBJECT: z.string().min(1).default('mailto:admin@cbt.vn'),
+
+    // ─── Cloudinary (media storage) ─────────────────────────────────
+    /**
+     * Cloudinary cloud name, API key + secret. Lấy từ dashboard Cloudinary.
+     * Production BẮT BUỘC dùng giá trị thật; dev có thể dùng placeholder để
+     * code chạy được (khi đó endpoint upload sẽ trả lỗi 503 nếu gọi thật).
+     */
+    CLOUDINARY_CLOUD_NAME: z.string().min(1).default('placeholder-cloud'),
+    CLOUDINARY_API_KEY: z.string().min(1).default('placeholder-key'),
+    CLOUDINARY_API_SECRET: z.string().min(1).default('placeholder-secret'),
+    /** Folder gốc trên Cloudinary. Mọi upload sẽ nằm trong folder này. */
+    CLOUDINARY_UPLOAD_FOLDER: z.string().default('mind-portal'),
   })
   .superRefine((env, ctx) => {
     // Cookie `SameSite=None` mà không `Secure` sẽ bị browser chặn ngay, và

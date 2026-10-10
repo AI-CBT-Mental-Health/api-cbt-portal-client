@@ -12,6 +12,7 @@
 import webpush, { type PushSubscription } from 'web-push';
 import { env } from '../../../config/env.js';
 import { logger } from '../../../core/logger/logger.js';
+import { buildDeliveryUrl } from '../../uploads/infrastructure/cloudinaryClient.js';
 import type { NotificationContext, NotificationEvent } from '../domain/eventMatrix.js';
 
 let initialized = false;
@@ -69,8 +70,10 @@ export async function sendWebPush(
   const payload = JSON.stringify({
     title: getPushTitle(event),
     body: getPushBody(event, ctx),
-    icon: '/favicon.svg',
-    badge: '/favicon.svg',
+    // Dùng Cloudinary URL nếu đã cấu hình; fallback về path tương đối
+    // (Vite serve public/ ở dev, build copy vào dist/).
+    icon: buildDeliveryUrl('branding/favicon', ['f_auto', 'w_192']) || '/favicon.svg',
+    badge: buildDeliveryUrl('branding/favicon', ['f_auto', 'w_96']) || '/favicon.svg',
     data: {
       eventType: event,
       actionUrl: ctx.actionUrl ?? null,

@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * InitialSchema — tao toan bo schema CBT Portal.
+ * InitialSchema — tao toan bo schema MIND.
  *
  * QUY TAC SQL SERVER (xem rule `mssql-typeorm`):
  * - KHONG dung `enum` type. Enum duoc mo phong bang cot varchar/nvarchar
