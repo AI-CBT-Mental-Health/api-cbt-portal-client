@@ -39,6 +39,7 @@ import {
   assertCanCancel,
   assertCanCreateRequest,
   assertCanRespond,
+  assertCanTerminate,
   generateConnectionRequestId,
   type ConnectionStatus,
 } from '../domain/connectionRequestService.js';
@@ -59,6 +60,10 @@ const createSchema = z.object({
 
 const declineSchema = z.object({
   declineReason: z.string().min(1, 'Vui long nhap ly do tu choi').max(500),
+});
+
+const terminateSchema = z.object({
+  reason: z.string().max(500).optional(),
 });
 
 const idParamSchema = z.object({
@@ -208,6 +213,8 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         declineReason: r.declineReason,
         sessionId: r.sessionId,
         createdAt: r.createdAt,
+        terminateReason: r.terminateReason,
+        terminatedBy: r.terminatedBy,
       }));
       res.json({ requests: items });
     }),
@@ -247,6 +254,8 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           declineReason: r.declineReason,
           sessionId: r.sessionId,
           createdAt: r.createdAt,
+          terminateReason: r.terminateReason,
+          terminatedBy: r.terminatedBy,
         };
         if (isStaff) return base;
         // Therapist xem inbox: chi thay ten mask + khong co email.
@@ -529,6 +538,8 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           sessionId: updated!.sessionId,
+          terminateReason: updated!.terminateReason,
+          terminatedBy: updated!.terminatedBy,
         },
         peerCancelled: peerPending.map((p) => p.id),
         proposedSession,
@@ -613,6 +624,8 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           declineReason: updated!.declineReason,
+          terminateReason: updated!.terminateReason,
+          terminatedBy: updated!.terminatedBy,
         },
       });
     }),
@@ -665,7 +678,110 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           counselorName: updated!.counselor?.fullName ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
+          terminateReason: updated!.terminateReason,
+          terminatedBy: updated!.terminatedBy,
         },
+      });
+    }),
+  );
+
+  /**
+   * POST /api/v1/connection-requests/:id/terminate
+   * Client hoac therapist (counselor) chu dong NGAT ket noi sau khi da accept.
+   *
+   * Use case: trong thoi gian dieu tri khong hieu qua / khong phu hop, client
+   * muon doi counselor (gui request moi toi TVV khac). Hoac nguoc lai, counselor
+   * can chuyen case.
+   *
+   * Quy tac (xem `assertCanTerminate`):
+   *  - Status phai = 'accepted' moi terminate duoc.
+   *  - Client chi terminate request cua chinh minh.
+   *  - Therapist chi terminate request den counselor do.
+   *  - Terminate set request.status = 'terminated' + clear
+   *    `client_profiles.assigned_counselor_id` (single source of truth).
+   *  - Terminate KHONG cancel request pending khac (client duoc phep gui request
+   *    moi ngay lap tuc).
+   *
+   * Body: { reason?: string } — optional, max 500 ky tu.
+   */
+  router.post(
+    '/:id/terminate',
+    requireAuth,
+    roleGuard('client', 'therapist'),
+    clinicalLimiter,
+    validate({ params: idParamSchema, body: terminateSchema }),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      const actorId = req.user!.id;
+      const actorRole = req.user!.role as 'client' | 'therapist';
+      const reason = (req.body as { reason?: string })?.reason ?? null;
+
+      const request = await requestRepo.findOne({
+        where: { id },
+        relations: { counselor: true },
+      });
+      if (!request) throw AppError.notFound('yeu cau ket noi');
+
+      const err = assertCanTerminate(request, actorId, actorRole);
+      if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
+
+      const now = new Date();
+      const terminatedBy: 'client' | 'therapist' = actorRole;
+
+      // 1. Request -> terminated (giu sessionId de audit, neu co).
+      await requestRepo.update(
+        { id },
+        {
+          status: 'terminated',
+          respondedAt: now,
+          terminateReason: reason,
+          terminatedBy,
+        },
+      );
+
+      // 2. Clear ClientProfile.assigned_counselor_id (single source of truth).
+      //    CHI clear neu assigned_counselor_id == counselorId (tranh race voi
+      //    supervisor reassign).
+      const updatedProfile = await clientProfileRepo
+        .createQueryBuilder()
+        .update(ClientProfile)
+        .set({ assignedCounselorId: null })
+        .where('user_id = :uid', { uid: request.clientId })
+        .andWhere('assigned_counselor_id = :cid', { cid: request.counselorId })
+        .execute();
+
+      // 3. Audit. Action='terminate' de phan biet voi cancel.
+      await audit.record({
+        actorId,
+        action: 'terminate',
+        entity: 'connection_request',
+        entityId: id,
+        metadata: {
+          clientId: request.clientId,
+          counselorId: request.counselorId,
+          by: terminatedBy,
+          reason: reason ?? null,
+          profileCleared: updatedProfile.affected ?? 0,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await requestRepo.findOne({
+        where: { id },
+        relations: { counselor: true },
+      });
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          counselorName: updated!.counselor?.fullName ?? null,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+          terminateReason: updated!.terminateReason,
+          terminatedBy: updated!.terminatedBy,
+        },
+        assignedCounselorCleared: (updatedProfile.affected ?? 0) > 0,
       });
     }),
   );

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { DataSource } from 'typeorm';
 import { asyncHandler } from '../../../core/http/validate.js';
+import { maskFullName } from '../../../core/format/identityMask.js';
 import { ContentService } from '../application/ContentService.js';
 
 /** Shape of a how-it-works step returned to the client. */
@@ -55,6 +56,34 @@ export function createContentRouter(dataSource: DataSource): Router {
     }),
   );
 
+  // Testimonials: route riêng để mask tên + avatar. Lý do: route này là public
+  // marketing, hiển thị cho cả anonymous. Tên thật + ảnh thật của "thân chủ" có
+  // thể bị scrape, nên che tại API. Phải đặt TRƯỚC `resource('/testimonials', ...)`
+  // để Express khớp path này trước handler generic.
+  // Staff/admin vẫn xem full qua content admin / DB tool nếu cần moderation.
+  router.get(
+    '/testimonials',
+    asyncHandler(async (_req, res) => {
+      type TestimonialDto = {
+        id: string;
+        name: string;
+        role: string | null;
+        content: string | null;
+        rating: number;
+        avatar: string | null;
+        imagePublicId: string | null;
+      };
+      const result = await service.list<'testimonials', TestimonialDto>('testimonials', 'testimonials');
+      const testimonials = (result.testimonials ?? []).map((t: TestimonialDto) => ({
+        ...t,
+        name: maskFullName(t.name) ?? '',
+        avatar: null,
+        imagePublicId: null,
+      }));
+      res.json({ ...result, testimonials });
+    }),
+  );
+
   resource('/articles', 'articles', 'articles');
   resource('/courses', 'courses', 'courses');
   resource('/crisis-resources', 'crisis_resources', 'hotlines');
@@ -62,7 +91,7 @@ export function createContentRouter(dataSource: DataSource): Router {
   resource('/faq', 'faq', 'faqs');
   resource('/partners', 'partners', 'partners');
   resource('/stats', 'platform_stats', 'stats');
-  resource('/testimonials', 'testimonials', 'testimonials');
+  // Lưu ý: '/testimonials' đã được khai báo riêng phía trên để mask tên/avatar.
   resource('/curriculum-templates', 'curriculum_templates', 'templates');
 
   return router;

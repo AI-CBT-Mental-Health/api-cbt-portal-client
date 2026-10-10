@@ -39,7 +39,20 @@ export class ConnectionRequest extends AppBaseEntity {
   counselor!: User;
 
   @Column({ type: 'nvarchar', length: 20, default: 'pending' })
-  status!: 'pending' | 'accepted' | 'declined' | 'cancelled';
+  status!: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'terminated';
+
+  /**
+   * Ly do terminate (set khi status='terminated'). Required khi terminate.
+   * Phan biet voi 'cancelled' (client rut truoc khi counselor phan hoi).
+   * - 'terminated' = sau khi accept, 1 trong 2 ben (client/therapist) chu
+   *   dong ngat ket noi, assigned_counselor_id bi clear.
+   */
+  @Column({ name: 'terminate_reason', type: 'nvarchar', length: 500, nullable: true })
+  terminateReason!: string | null;
+
+  /** Nguoi terminate: 'client' | 'therapist'. Null neu chua terminate. */
+  @Column({ name: 'terminated_by', type: 'nvarchar', length: 16, nullable: true })
+  terminatedBy!: 'client' | 'therapist' | null;
 
   /** Lời nhắn từ client — optional. */
   @Column({ type: 'nvarchar', length: 1000, nullable: true })

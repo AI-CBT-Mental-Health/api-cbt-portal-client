@@ -16,7 +16,12 @@ import type { Role } from '../../../config/constants.js';
 
 export const MAX_PENDING_PER_CLIENT = 3;
 
-export type ConnectionStatus = 'pending' | 'accepted' | 'declined' | 'cancelled';
+export type ConnectionStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'cancelled'
+  | 'terminated';
 
 export interface ConnectionRequestLike {
   id: string;
@@ -89,6 +94,35 @@ export function assertCanCancel(
   }
   if (request.status !== 'pending') {
     return `Yeu cau khong o trang thai pending (hien tai: ${request.status})`;
+  }
+  return null;
+}
+
+/**
+ * Kiem tra 1 actor (client hoac therapist) co quyen terminate request ACCEPTED hay khong.
+ *
+ * Quy tac (Phase 11):
+ *  - Request phai o trang thai 'accepted' moi terminate duoc.
+ *  - Client chi terminate duoc request cua chinh minh (clientId === actorId).
+ *  - Therapist (counselor) chi terminate duoc request den chinh minh (counselorId === actorId).
+ *  - Tra ve null neu OK, message loi neu khong.
+ */
+export function assertCanTerminate(
+  request: ConnectionRequestLike,
+  actorId: string,
+  actorRole: 'client' | 'therapist' | 'supervisor' | 'admin',
+): string | null {
+  if (request.status !== 'accepted') {
+    return `Yeu cau phai o trang thai accepted de terminate (hien tai: ${request.status})`;
+  }
+  if (actorRole === 'client' && request.clientId !== actorId) {
+    return 'Chi nguoi gui yeu cau moi duoc terminate';
+  }
+  if (
+    (actorRole === 'therapist' || actorRole === 'supervisor' || actorRole === 'admin') &&
+    request.counselorId !== actorId
+  ) {
+    return 'Chi counselor trong yeu cau moi duoc terminate';
   }
   return null;
 }

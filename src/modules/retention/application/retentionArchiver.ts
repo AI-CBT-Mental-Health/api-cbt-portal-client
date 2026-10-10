@@ -138,6 +138,8 @@ export class RetentionArchiver {
         'id', 'created_at', 'client_id', 'counselor_id', 'status',
         'message', 'proposed_at', 'responded_at', 'decline_reason', 'session_id',
         'race_group_id', 'race_expires_at', 'race_position',
+        // Phase 11: cot terminate.
+        'terminate_reason', 'terminated_by',
       ],
       cutoff,
     );
