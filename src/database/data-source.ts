@@ -15,6 +15,7 @@ import { CreateRetentionAndArchiveSchema1780000000000 as CreateRetentionAndArchi
 import { CreateChatSystemEventsTable1780000000000 as CreateChatSystemEventsTable } from './migrations/1780000000000-CreateChatSystemEventsTable.js';
 import { AddImagePublicId1781000000000 } from './migrations/1781000000000-AddImagePublicId.js';
 import { AddTerminateFieldsToConnectionRequests1790000000000 } from './migrations/1790000000000-AddTerminateFieldsToConnectionRequests.js';
+import { BackfillArticleImageByCategory1800000000000 } from './migrations/1800000000000-BackfillArticleImageByCategory.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -75,6 +76,7 @@ export const AppDataSource = new DataSource({
     CreateChatSystemEventsTable,
     AddImagePublicId1781000000000,
     AddTerminateFieldsToConnectionRequests1790000000000,
+    BackfillArticleImageByCategory1800000000000,
   ],
   migrationsTableName: 'migrations',
 });

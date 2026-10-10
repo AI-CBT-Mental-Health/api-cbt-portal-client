@@ -2,18 +2,14 @@
  * Ghi noi dung (content) — CRUD co ban cho cac bang marketing/noi dung.
  *
  * FE truoc day tu ghi qua localStorage overlay. De bo hoan toan mock, BE phai
- * co endpoint ghi cho cac bang: articles, faq, how_it_works, handouts,
- * question-bank (quiz_questions), curricula enrollments.
- *
- * Mot so bang chi doc voi user (`platform_stats`, `partners`, `testimonials`)
- * khong mo route ghi — chi danh sach trong `CONTENT_TABLES` duoc ghi.
+ * co endpoint ghi cho cac bang noi dung landing (articles, faq, how_it_works,
+ * handouts, partners, testimonials, courses, platform_stats, crisis_resources)
+ * + ngan hang cau hoi (quiz_questions).
  *
  * QUY TAC AN TOAN:
- *  - Moi truong input deu qua Zod `.strict()` → chan mass-assignment
- *    (client gui `createdAt`, `id` gia de ghi de).
+ *  - Moi truong input deu qua Zod `.strict()` → chan mass-assignment.
  *  - `id` do server sinh, khong tin client.
- *  - Soft delete qua `deleted_at` (co s san trong moi bang) thay vi DELETE that,
- *    de khong vo hien goi cac du lieu dang tham chieu.
+ *  - Soft delete qua `deleted_at` (co s san trong moi bang).
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -31,15 +27,6 @@ const CONTENT_EDITOR = roleGuard('admin', 'supervisor');
 
 /**
  * Shape 1 cau hoi ngan hang tra ve frontend.
- *
- * Entity `QuizQuestion` tach phan tach theo loai cau (`options`, `blanks`,
- * `pairs`...) vao `payload` (simple-json) de 1 bang phuc vu 14 loai cau. Giao
- * dien lai lam viec tren mot shape phang (`q.options`, `q.correctOptionId`),
- * nen day la cho flatten.
- *
- * `status`/`clonedFrom` nam trong `payload` (khong phai cot rieng) — khi tao
- * qua API, chung duoc ghi vao payload luon nen doc ra cung phai tuong ung.
- * `createdBy` lay tu `createdById` de khop ten truong FE dung khi phan quyen.
  */
 function toBankQuestion(q: QuizQuestion): Record<string, unknown> {
   const payload = (q.payload ?? {});
@@ -54,23 +41,16 @@ function toBankQuestion(q: QuizQuestion): Record<string, unknown> {
     createdBy: q.createdById ?? null,
     status: (payload.status) ?? 'published',
     clonedFrom: (payload.clonedFrom) ?? null,
-    // `payload` van duoc tra nguyen de FE giu nguyen phan chua biet (nhieu
-    // loai cau co du lieu dac thu nhu `items`, `cards`, `hotspots`).
     ...payload,
   };
 }
 
 /** Bang + schema viet, dinh nghia duy nhat cho route nao duoc ghi. */
 interface ContentTableSpec {
-  /** Ten bang trong SQL. */
   table: string;
-  /** Khoa trong response GET, dung lai envelope hien tai cua content router. */
   key: string;
-  /** Truong bat buoc / tuy chon khi tao. */
   create: z.ZodType<Record<string, unknown>>;
-  /** Truong cho phep sua. */
   update: z.ZodType<Record<string, unknown>>;
-  /** Role duoc ghi (mac dinh admin + supervisor). */
   writer?: ReturnType<typeof roleGuard>;
 }
 
@@ -87,7 +67,8 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
         readTime: z.number().int().min(1).max(120).default(5),
         published: z.boolean().default(true),
         image: z.string().max(500).nullable().optional(),
-        body: z.string().max(100_000).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+        body: z.string().max(20_000).nullable().optional(),
         slug: z.string().max(300).nullable().optional(),
       })
       .strict(),
@@ -100,7 +81,8 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
         readTime: z.number().int().min(1).max(120).optional(),
         published: z.boolean().optional(),
         image: z.string().max(500).nullable().optional(),
-        body: z.string().max(100_000).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+        body: z.string().max(20_000).nullable().optional(),
         slug: z.string().max(300).nullable().optional(),
       })
       .strict(),
@@ -170,11 +152,202 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
       })
       .strict(),
   },
+
+  partners: {
+    table: 'partners',
+    key: 'partners',
+    writer: roleGuard('admin'),
+    create: z
+      .object({
+        name: z.string().min(1).max(255),
+        logo: z.string().max(500).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+        url: z.string().max(500).nullable().optional(),
+        type: z
+          .enum(['government', 'international', 'academic', 'association'])
+          .default('association'),
+      })
+      .strict(),
+    update: z
+      .object({
+        name: z.string().min(1).max(255).optional(),
+        logo: z.string().max(500).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+        url: z.string().max(500).nullable().optional(),
+        type: z
+          .enum(['government', 'international', 'academic', 'association'])
+          .optional(),
+      })
+      .strict(),
+  },
+
+  testimonials: {
+    table: 'testimonials',
+    key: 'testimonials',
+    writer: roleGuard('admin'),
+    create: z
+      .object({
+        name: z.string().min(1).max(255),
+        role: z.string().max(255).nullable().optional(),
+        content: z.string().max(4000).nullable().optional(),
+        rating: z.number().int().min(1).max(5).default(5),
+        avatar: z.string().max(500).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+      })
+      .strict(),
+    update: z
+      .object({
+        name: z.string().min(1).max(255).optional(),
+        role: z.string().max(255).nullable().optional(),
+        content: z.string().max(4000).nullable().optional(),
+        rating: z.number().int().min(1).max(5).optional(),
+        avatar: z.string().max(500).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+      })
+      .strict(),
+  },
+
+  courses: {
+    table: 'courses',
+    key: 'courses',
+    create: z
+      .object({
+        title: z.string().min(1).max(500),
+        subtitle: z.string().max(500).nullable().optional(),
+        image: z.string().max(500).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+        price: z.number().int().min(0).default(0),
+        priceLabel: z.string().max(100).nullable().optional(),
+        originalPrice: z.string().max(100).nullable().optional(),
+        category: z.string().max(100).nullable().optional(),
+        level: z.string().max(100).nullable().optional(),
+        description: z.string().max(4000).nullable().optional(),
+        outcomes: z.array(z.string()).nullable().optional(),
+        duration: z.string().max(100).nullable().optional(),
+        sessions: z.number().int().nullable().optional(),
+        certificate: z.boolean().default(false),
+        featured: z.boolean().default(false),
+        counselorId: z.string().max(64).nullable().optional(),
+      })
+      .strict(),
+    update: z
+      .object({
+        title: z.string().min(1).max(500).optional(),
+        subtitle: z.string().max(500).nullable().optional(),
+        image: z.string().max(500).nullable().optional(),
+        imagePublicId: z.string().max(200).nullable().optional(),
+        price: z.number().int().min(0).optional(),
+        priceLabel: z.string().max(100).nullable().optional(),
+        originalPrice: z.string().max(100).nullable().optional(),
+        category: z.string().max(100).nullable().optional(),
+        level: z.string().max(100).nullable().optional(),
+        description: z.string().max(4000).nullable().optional(),
+        outcomes: z.array(z.string()).nullable().optional(),
+        duration: z.string().max(100).nullable().optional(),
+        sessions: z.number().int().nullable().optional(),
+        certificate: z.boolean().optional(),
+        featured: z.boolean().optional(),
+        counselorId: z.string().max(64).nullable().optional(),
+      })
+      .strict(),
+  },
+
+  counselors: {
+    table: 'counselor_profiles',
+    key: 'counselors',
+    writer: roleGuard('admin'),
+    create: z
+      .object({
+        userId: z.string().min(1).max(64),
+        title: z.string().max(255).nullable().optional(),
+        specialty: z.array(z.string()).nullable().optional(),
+        bio: z.string().max(4000).nullable().optional(),
+        pricePerSession: z.number().int().min(0).default(0),
+        experienceYears: z.number().int().min(0).default(0),
+        approach: z.string().max(255).nullable().optional(),
+        languages: z.array(z.string()).nullable().optional(),
+        certifications: z.array(z.string()).nullable().optional(),
+        crisisCompetent: z.boolean().default(false),
+        maxSeverity: z.string().max(32).nullable().optional(),
+      })
+      .strict(),
+    update: z
+      .object({
+        title: z.string().max(255).nullable().optional(),
+        specialty: z.array(z.string()).nullable().optional(),
+        bio: z.string().max(4000).nullable().optional(),
+        pricePerSession: z.number().int().min(0).optional(),
+        experienceYears: z.number().int().min(0).optional(),
+        approach: z.string().max(255).nullable().optional(),
+        languages: z.array(z.string()).nullable().optional(),
+        certifications: z.array(z.string()).nullable().optional(),
+        crisisCompetent: z.boolean().optional(),
+        maxSeverity: z.string().max(32).nullable().optional(),
+      })
+      .strict(),
+  },
+
+  'platform-stats': {
+    table: 'platform_stats',
+    key: 'stats',
+    writer: roleGuard('admin'),
+    create: z
+      .object({
+        key: z.string().min(1).max(64),
+        value: z.number().int().default(0),
+        suffix: z.string().max(20).nullable().optional(),
+        label: z.string().min(1).max(255),
+        source: z.string().max(255).nullable().optional(),
+        icon: z.string().max(100).nullable().optional(),
+      })
+      .strict(),
+    update: z
+      .object({
+        value: z.number().int().optional(),
+        suffix: z.string().max(20).nullable().optional(),
+        label: z.string().min(1).max(255).optional(),
+        source: z.string().max(255).nullable().optional(),
+        icon: z.string().max(100).nullable().optional(),
+      })
+      .strict(),
+  },
+
+  'crisis-resources': {
+    table: 'crisis_resources',
+    key: 'hotlines',
+    create: z
+      .object({
+        name: z.string().min(1).max(255),
+        phone: z.string().min(1).max(64),
+        availability: z.string().max(100).nullable().optional(),
+        languages: z.array(z.string()).nullable().optional(),
+        region: z.string().max(100).nullable().optional(),
+        type: z
+          .enum(['emergency', 'mental-health', 'crisis', 'support', 'youth', 'women', 'other'])
+          .default('mental-health'),
+        description: z.string().max(2000).nullable().optional(),
+        published: z.boolean().default(true),
+      })
+      .strict(),
+    update: z
+      .object({
+        name: z.string().min(1).max(255).optional(),
+        phone: z.string().min(1).max(64).optional(),
+        availability: z.string().max(100).nullable().optional(),
+        languages: z.array(z.string()).nullable().optional(),
+        region: z.string().max(100).nullable().optional(),
+        type: z
+          .enum(['emergency', 'mental-health', 'crisis', 'support', 'youth', 'women', 'other'])
+          .optional(),
+        description: z.string().max(2000).nullable().optional(),
+        published: z.boolean().optional(),
+      })
+      .strict(),
+  },
 };
 
 /**
- * Sinh id doc lap cho tung bang. Khong dung timestamp thuan vi 2 ban ghi trong
- * cung mili-giay se trung id.
+ * Sinh id doc lap cho tung bang.
  */
 function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -199,6 +372,19 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       asyncHandler(async (req, res) => {
         const body = req.body as Record<string, unknown>;
         const id = generateId(path.slice(0, 3));
+
+        // Slug uniqueness check (chi ap dung cho cac spec co `slug`).
+        const incomingSlug = body.slug;
+        if (typeof incomingSlug === 'string' && incomingSlug.length > 0) {
+          const dup = await repo
+            .createQueryBuilder('r')
+            .where('r.slug = :slug AND r.deleted_at IS NULL', { slug: incomingSlug })
+            .getOne();
+          if (dup) {
+            throw AppError.conflict(`Slug "${incomingSlug}" đã được dùng cho bài viết khác`);
+          }
+        }
+
         const saved = await repo.save(repo.create({ id, ...body }));
         await audit.record({
           actorId: req.user?.id ?? null,
@@ -224,6 +410,21 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
         const body = req.body as Record<string, unknown>;
         const existing = await repo.findOneBy({ id });
         if (!existing) throw AppError.notFound(spec.key);
+
+        // Slug uniqueness check khi sua.
+        const incomingSlug = body.slug;
+        if (typeof incomingSlug === 'string' && incomingSlug.length > 0) {
+          const dup = await repo
+            .createQueryBuilder('r')
+            .where('r.slug = :slug AND r.id != :id AND r.deleted_at IS NULL', {
+              slug: incomingSlug,
+              id,
+            })
+            .getOne();
+          if (dup) {
+            throw AppError.conflict(`Slug "${incomingSlug}" đã được dùng cho bài viết khác`);
+          }
+        }
 
         await repo.update({ id }, body);
         await audit.record({
@@ -267,11 +468,8 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
   /**
    * ─── Ngan hang cau hoi ────────────────────────────────────────────
    *
-   * Khong dua vao `CONTENT_TABLES` vi co quy tac so huu rieng: cau `global` chi
-   * admin duoc sua, cau `personal` chi chu so huu duoc sua/xoa. Nap them
-   * `status` va `clonedFrom` de khop voi FE.
+   * Khong dua vao `CONTENT_TABLES` vi co quy tac so huu rieng.
    */
-  // Dung entity that de co kieu cua `payload` (simple-json) chu khong phai `any`.
   const questionRepo = dataSource.getRepository(QuizQuestion);
   const questionPayload = z.object({
     type: z.enum(QUIZ_QUESTION_TYPES),
@@ -286,17 +484,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     clonedFrom: z.string().max(64).nullable().optional(),
   });
 
-  /**
-   * GET /question-bank — cau hoi ngan hang dung chung + kho rieng cua user.
-   *
-   * Chi ghep kho CHUNG (`scope='global'`) va kho RIENG cua chinh nguoi dang
-   * dang nhap. Cau `personal` cua bac si khac KHONG duoc lo — nhan ho khong
-   * duoc xem cau hoi lam sang cua nhau, va neu lo ra danh sach thi so luong
-   * se lech so voi muc `bankStats()` tren giao dien.
-   *
-   * `status='draft'` cua kho chung van duoc tra (chi admin duoc thay, UI loc
-   * theo role) — BE khong nen tu quyet dinh noi dung soan cho ai.
-   */
   router.get(
     '/question-bank',
     requireAuth,
@@ -306,10 +493,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       const rows = await questionRepo
         .createQueryBuilder('q')
         .where('q.quiz_id IS NULL')
-        // MSSQL driver khong chap nhan `@0`/`@1` (chi chap nhan `@name`),
-        // nen phai dung object parameter thay vi positional array.
-        // TypeORM QueryBuilder mac dinh dung property name (createdById) chu
-        // khong phai column name (created_by), nen truy van theo property.
         .andWhere('(q.scope = :global OR q.createdById = :actorId)', {
           global: 'global',
           actorId,
@@ -321,15 +504,11 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     }),
   );
 
-  /** Kiem tra quyen ghi cau hoi theo `scope`. */
   const assertCanWriteQuestion = (
     question: { scope?: string | null; createdBy?: string | null },
     actorId: string | undefined,
     actorRole: Role | undefined,
   ): void => {
-    // Narrow string → union literal de khop schema Zod va cac branch ben duoi.
-    // Du lieu trong DB la column TypeORM (`string`), nhung gia tri hop le chi
-    // gom 2 muc: 'global' / 'personal'.
     const scope: 'global' | 'personal' =
       question.scope === 'global' ? 'global' : 'personal';
     if (scope === 'global' && actorRole !== 'admin') {
@@ -340,15 +519,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     }
   };
 
-  /**
-   * POST /question-bank — them 1 cau hoi.
-   *
-   * Khac `CONTENT_TABLES` o cho moi tham van vien deu duoc tu them cau cho
-   * kho RIENG cua minh; chi `scope='global'` bi gioi han cho admin (va neu
-   * client tu khai bao `global` ma khong phai admin thi BE tu ha xuong
-   * `personal` chu khong bao loi — thao tac "them cau" khong nen that bai vi
-   * client gui sai muc dich).
-   */
   router.post(
     '/question-bank',
     requireAuth,
@@ -362,7 +532,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       assertCanWriteQuestion({ scope, createdBy }, req.user?.id, req.user?.role);
 
       const id = generateId('qqp');
-      // Cau ngan hang dung chung khong thuoc quiz nao → `quizId = NULL`.
       const saved = await questionRepo.save(
         questionRepo.create({
           id,
@@ -394,7 +563,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     }),
   );
 
-  /** PUT /question-bank/:id — sua 1 cau hoi. */
   router.put(
     '/question-bank/:id',
     requireAuth,
@@ -445,7 +613,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     }),
   );
 
-  /** DELETE /question-bank/:id — xoa mem (archive). */
   router.delete(
     '/question-bank/:id',
     requireAuth,
@@ -461,8 +628,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
         req.user?.role,
       );
 
-      // Cau da dung trong bai kiem tra KHONG duoc xoa that — chi danh dau archive
-      // trong payload de bai cu khong vo.
       await questionRepo.update(
         { id },
         { payload: { ...(existing.payload ?? {}), status: 'archived' } },
