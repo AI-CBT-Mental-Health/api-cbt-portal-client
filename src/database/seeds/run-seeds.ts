@@ -267,7 +267,8 @@ export async function runSeeds(): Promise<void> {
   for (const c of feCounselors) {
     // Counselor chua co user rieng trong JSON -> tao user cung mat khau demo.
     const email = `${c.id}@cbt.vn`;
-    if (!(await userRepo.exists({ where: { id: c.id } }))) {
+    const existingUser = await userRepo.findOneBy({ id: c.id });
+    if (!existingUser) {
       await userRepo.save(
         userRepo.create({
           id: c.id,
@@ -280,6 +281,11 @@ export async function runSeeds(): Promise<void> {
           joinedAt: new Date(),
         }),
       );
+    } else if (c.avatar && existingUser.avatar !== c.avatar) {
+      // User da ton tai nhung avatar cu (vd seed truoc khi migrate Cloudinary).
+      // Cap nhat de avatar moi (URL transformation) len DB.
+      existingUser.avatar = c.avatar;
+      await userRepo.save(existingUser);
     }
 
     const profile = counselorRepo.create({
@@ -327,7 +333,8 @@ export async function runSeeds(): Promise<void> {
   });
 
   for (const c of feClients) {
-    if (!(await userRepo.exists({ where: { id: c.id } }))) {
+    const existingClient = await userRepo.findOneBy({ id: c.id });
+    if (!existingClient) {
       await userRepo.save(
         userRepo.create({
           id: c.id,
@@ -340,6 +347,9 @@ export async function runSeeds(): Promise<void> {
           joinedAt: toDate(c.joinedAt),
         }),
       );
+    } else if (c.avatar && existingClient.avatar !== c.avatar) {
+      existingClient.avatar = c.avatar;
+      await userRepo.save(existingClient);
     }
 
     // Counselor co that khong co trong `counselors.json` (vd `t-007`) -> NULL.
