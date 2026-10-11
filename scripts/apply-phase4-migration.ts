@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   );
 
   console.log('Inserting migration record...');
-  const existing = await ds.query(
+  const existing = await ds.query<Array<{ name: string }>>(
     `SELECT TOP 1 name FROM migrations WHERE name = @0`,
     ['AddProposedStatusToTherapySessions1746800000000'],
   );
@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   }
 
   console.log('Verifying constraint...');
-  const rows = await ds.query(
+  const rows = await ds.query<Array<{ CHECK_CLAUSE: string }>>(
     `SELECT CHECK_CLAUSE FROM INFORMATION_SCHEMA.CHECK_CONSTRAINTS WHERE CONSTRAINT_NAME = 'CK_ts_status'`,
   );
   console.log('New CHECK clause:', rows[0]?.CHECK_CLAUSE);

@@ -54,7 +54,7 @@ interface RedisClientModule {
   } | null;
 }
 
-async function expect(cond: boolean, msg: string): Promise<void> {
+function expect(cond: boolean, msg: string): void {
   if (!cond) {
     console.error(`FAIL: ${msg}`);
     process.exit(1);
@@ -94,24 +94,24 @@ async function main(): Promise<void> {
   const h1 = cacheService.queryHash({ a: 1, b: 2 });
   const h2 = cacheService.queryHash({ a: 1, b: 2 });
   const h3 = cacheService.queryHash({ a: 2 });
-  await expect(h1 === h2, 'queryHash deterministic (same input → same hash)');
-  await expect(h1 !== h3, 'queryHash khac nhau cho input khac');
-  await expect(h1.length === 16, `queryHash 16 chars (got ${h1.length})`);
+  expect(h1 === h2, 'queryHash deterministic (same input → same hash)');
+  expect(h1 !== h3, 'queryHash khac nhau cho input khac');
+  expect(h1.length === 16, `queryHash 16 chars (got ${h1.length})`);
 
   const enabled = process.env.REDIS_ENABLED === 'true';
   if (!enabled) {
     // REDIS_ENABLED=false: verify no-op behavior
     const r1 = await cacheService.cacheGet<string>('any');
-    await expect(r1.hit === false && r1.value === null, 'cacheGet no-op when disabled');
-    await expect(
+    expect(r1.hit === false && r1.value === null, 'cacheGet no-op when disabled');
+    expect(
       (await cacheService.cacheInvalidate('*')) === 0,
       'cacheInvalidate tra 0 when disabled',
     );
-    const { data, hit } = await cacheService.cachedRead('k', async () => 'fresh');
-    await expect(hit === false && data === 'fresh', 'cachedRead goi loader khi disabled');
+    const { data, hit } = await cacheService.cachedRead('k', () => Promise.resolve('fresh'));
+    expect(hit === false && data === 'fresh', 'cachedRead goi loader khi disabled');
     const stats = cacheService.getCacheStats();
-    await expect(stats.enabled === false, 'getCacheStats enabled=false');
-    await expect(stats.instanceCount === 1, 'instanceCount = 1 (standalone MVP)');
+    expect(stats.enabled === false, 'getCacheStats enabled=false');
+    expect(stats.instanceCount === 1, 'instanceCount = 1 (standalone MVP)');
     console.log('\nAll smoke tests PASSED (REDIS disabled mode)');
     return;
   }
@@ -122,19 +122,19 @@ async function main(): Promise<void> {
   // round-trip
   await cacheService.cacheSet('smoke:hello', { msg: 'world' }, 60);
   const got = await cacheService.cacheGet<{ msg: string }>('smoke:hello');
-  await expect(got.hit === true && got.value?.msg === 'world', 'cacheGet hit round-trip');
+  expect(got.hit === true && got.value?.msg === 'world', 'cacheGet hit round-trip');
   // miss
   const miss = await cacheService.cacheGet('smoke:nonexistent');
-  await expect(miss.hit === false, 'cacheGet miss when key absent');
+  expect(miss.hit === false, 'cacheGet miss when key absent');
   // loader called only once
   let calls = 0;
-  const loader = async (): Promise<{ v: number }> => {
+  const loader = (): Promise<{ v: number }> => {
     calls += 1;
-    return { v: 1 };
+    return Promise.resolve({ v: 1 });
   };
   const r1 = await cacheService.cachedRead('smoke:loader', loader, 60);
   const r2 = await cacheService.cachedRead('smoke:loader', loader, 60);
-  await expect(
+  expect(
     calls === 1 && r1.hit === false && r2.hit === true,
     'cachedRead 1 call, 2nd hit',
   );
@@ -144,11 +144,11 @@ async function main(): Promise<void> {
   await cacheService.cacheSet('smoke:a', { v: 1 });
   await cacheService.cacheSet('smoke:b', { v: 2 });
   const n = await cacheService.cacheInvalidate('smoke:*');
-  await expect(n >= 2, `cacheInvalidate xoa nhieu key (got ${n})`);
+  expect(n >= 2, `cacheInvalidate xoa nhieu key (got ${n})`);
   // stats
   const s = cacheService.getCacheStats();
-  await expect(s.enabled === true && s.opCountMonth > 0, 'stats opCount > 0');
-  await expect(s.hitCountMonth > 0, 'stats hitCount > 0');
+  expect(s.enabled === true && s.opCountMonth > 0, 'stats opCount > 0');
+  expect(s.hitCountMonth > 0, 'stats hitCount > 0');
 
   await closeRedis();
   console.log('\nAll smoke tests PASSED (REDIS enabled mode)');

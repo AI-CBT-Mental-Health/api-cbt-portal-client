@@ -9,6 +9,7 @@
  * Se migrate sang node-cron neu can them cron jobs khac (retention, reminders, ...).
  */
 import { logger } from '../../../core/logger/logger.js';
+import type { DataSource } from 'typeorm';
 import { RaceService } from './raceService.js';
 
 /** Cron interval: 5 minutes. */
@@ -17,7 +18,7 @@ const CRON_INTERVAL_MS = 5 * 60 * 1000;
 let intervalHandle: NodeJS.Timeout | null = null;
 
 /** Bat dau cron. Idempotent (chi start 1 lan). */
-export function startRaceTimeoutCron(dataSource: import('typeorm').DataSource): void {
+export function startRaceTimeoutCron(dataSource: DataSource): void {
   if (intervalHandle !== null) {
     logger.warn('Race timeout cron da chay, khong start lai');
     return;

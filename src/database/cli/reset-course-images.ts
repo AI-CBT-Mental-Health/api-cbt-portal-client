@@ -12,7 +12,7 @@ import { logger } from '../../core/logger/logger.js';
 
 async function main(): Promise<void> {
   await AppDataSource.initialize();
-  const result = await AppDataSource.query(
+  const result = await AppDataSource.query<{ affected?: number }>(
     `UPDATE courses
         SET image = NULL,
             image_public_id = NULL

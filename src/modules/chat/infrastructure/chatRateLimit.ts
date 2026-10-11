@@ -35,7 +35,7 @@ export function chatRateLimitMiddleware(
   socket: Socket,
   next: (err?: Error) => void,
 ): void {
-  const userId = socket.data.userId as string | undefined;
+  const userId = (socket.data as { userId?: string }).userId;
   if (!userId) {
     next(new Error('No userId on socket'));
     return;

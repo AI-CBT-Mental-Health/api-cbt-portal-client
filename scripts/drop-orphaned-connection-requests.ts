@@ -7,10 +7,10 @@ async function main(): Promise<void> {
 
   // Orphan DF_cr_* constraints: rename them so the new migration's CREATE
   // TABLE can use the default names without conflict.
-  const crConstraints = await ds.query(
+  const crConstraints = await ds.query<Array<{ name: string }>>(
     `SELECT name FROM sys.default_constraints WHERE name LIKE 'DF_cr_%'`,
   );
-  for (const c of crConstraints as { name: string }[]) {
+  for (const c of crConstraints) {
     try {
       await ds.query(`EXEC sp_rename @objname = @0, @newname = @1`, [
         c.name,

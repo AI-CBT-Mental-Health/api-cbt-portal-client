@@ -134,7 +134,7 @@ export function createNotificationsRouter(dataSource: DataSource): Router {
       const userId = req.user!.id;
       const body = req.body as z.infer<typeof subscribeSchema>;
 
-      let pref = await prefRepo.findOne({ where: { userId } });
+      const pref = await prefRepo.findOne({ where: { userId } });
       if (!pref) {
         throw AppError.notFound('preference (run GET first)');
       }
@@ -169,6 +169,7 @@ export function createNotificationsRouter(dataSource: DataSource): Router {
   router.get(
     '/vapid-public-key',
     asyncHandler(async (_req, res) => {
+      await Promise.resolve();
       if (env.VAPID_PUBLIC_KEY.includes('placeholder')) {
         throw AppError.validation(
           [{ field: 'VAPID_PUBLIC_KEY', message: 'VAPID chua duoc configure' }],

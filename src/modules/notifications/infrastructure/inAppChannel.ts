@@ -37,6 +37,10 @@ export interface InAppPayload {
  * Emit in-app notification toi user room. Tra ve true neu socket co the gui.
  * Neu user offline (khong co socket connected) → van coi la "sent" vi
  * BE emit thanh cong, room listeners se nhan khi reconnect (FE side xu ly).
+ *
+ * Async signature giu de caller (`notificationService.send`) co the
+ * `await` giong cac channel khac (email, push). Noi dung khong can await
+ * nhung caller side van expected Promise<boolean>.
  */
 export async function sendInApp(event: NotificationEvent, ctx: NotificationContext): Promise<boolean> {
   if (!ioRef) {
@@ -53,7 +57,9 @@ export async function sendInApp(event: NotificationEvent, ctx: NotificationConte
   };
 
   try {
-    ioRef.to(room).emit('notification:in_app', payload);
+    await Promise.resolve(
+      ioRef.to(room).emit('notification:in_app', payload),
+    );
     logger.debug({ event, userId: ctx.userId, room }, 'In-app notification emitted');
     return true;
   } catch (err) {

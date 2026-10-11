@@ -185,6 +185,10 @@ export class RaceService {
         where: { raceGroupId: winner.raceGroupId, status: 'cancelled' },
       });
 
+      // Capture `raceGroupId` non-null vao bien cuc bo de carry type narrowing
+      // vao callback cua `losers.map` (TS khong tu narrow trong closure).
+      const raceGroupId = winner.raceGroupId;
+
       // Alerts: 2 race_lost cho losers + 1 connection_accepted cho client
       await Promise.all([
         ...losers.map((loser) =>
@@ -193,7 +197,7 @@ export class RaceService {
             counselorId: loser.counselorId,
             type: 'race_lost',
             severity: 'low',
-            title: `Race #${winner.raceGroupId!.slice(0, 8)}: counselor khác đã nhận`,
+            title: `Race #${raceGroupId.slice(0, 8)}: counselor khác đã nhận`,
             description: 'Bạn không cần xử lý yêu cầu này.',
             assignedToId: loser.counselorId,
           }),
@@ -204,7 +208,7 @@ export class RaceService {
           type: 'connection_accepted',
           severity: 'medium',
           title: `Đã được kết nối với counselor`,
-          description: `Race #${winner.raceGroupId!.slice(0, 8)} đã có người nhận.`,
+          description: `Race #${raceGroupId.slice(0, 8)} đã có người nhận.`,
           assignedToId: winner.clientId,
         }),
       ]);

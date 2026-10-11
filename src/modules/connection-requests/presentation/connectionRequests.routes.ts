@@ -22,12 +22,12 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource, Repository } from 'typeorm';
+import type { DataSource } from 'typeorm';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
-import { maskClientForTherapist, maskFullName } from '../../../core/format/identityMask.js';
+import { maskFullName } from '../../../core/format/identityMask.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import {
   Alert,
@@ -422,86 +422,107 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       //  2. Nếu LLM thành công → tạo session, alert counselor.
       //  3. Nếu LLM fail (timeout, budget) → fallback heuristic.
       //  4. Nếu counselor full lịch → null, accept vẫn thành công.
-      let proposedSession: {
-        sessionId: string;
-        startsAt: string;
-        durationMin: number;
-        matchedProposedAt: boolean;
-      } | null = null;
-      let schedulingVia: 'llm' | 'heuristic' | 'llm_fallback_heuristic' | 'none' = 'none';
-      let llmRounds = 0;
-      let llmToolsCalled: string[] = [];
-      let llmCostVnd = 0;
-      let schedulingError: string | null = null;
-      let rationale: string | null = null;
-      try {
-        const scheduled = await scheduleWithLlm(dataSource, {
-          counselorId: request.counselorId,
-          counselorName,
-          clientId: request.clientId,
-          clientName: req.user!.fullName, // tên người gọi accept (counselor), dùng làm fallback
-          proposedAt: request.proposedAt ?? null,
-          horizonDays: 14,
-          notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
-        });
-        schedulingVia = scheduled.via;
-        llmRounds = scheduled.llmRounds;
-        llmToolsCalled = scheduled.llmToolsCalled;
-        llmCostVnd = scheduled.llmCostVnd;
-        schedulingError = scheduled.llmError;
-        rationale = scheduled.rationale;
-        if (scheduled.session) {
-          await requestRepo.update(
-            { id },
-            { sessionId: scheduled.session.sessionId },
-          );
-          proposedSession = {
-            sessionId: scheduled.session.sessionId,
-            startsAt: scheduled.session.startsAt,
-            durationMin: scheduled.session.durationMin,
-            matchedProposedAt:
-              request.proposedAt != null &&
-              Math.abs(
-                new Date(scheduled.session.startsAt).getTime() -
-                  new Date(request.proposedAt).getTime(),
-              ) < 60 * 60_000,
+      const scheduling = await (async (): Promise<{
+        via: 'llm' | 'heuristic' | 'llm_fallback_heuristic' | 'none';
+        llmRounds: number;
+        llmToolsCalled: string[];
+        llmCostVnd: number;
+        error: string | null;
+        rationale: string | null;
+        session: {
+          sessionId: string;
+          startsAt: string;
+          durationMin: number;
+          matchedProposedAt: boolean;
+        } | null;
+      }> => {
+        try {
+          const scheduled = await scheduleWithLlm(dataSource, {
+            counselorId: request.counselorId,
+            counselorName,
+            clientId: request.clientId,
+            clientName: req.user!.fullName, // tên người gọi accept (counselor), dùng làm fallback
+            proposedAt: request.proposedAt ?? null,
+            horizonDays: 14,
+            notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
+          });
+          let session: typeof proposedSession = null;
+          if (scheduled.session) {
+            await requestRepo.update(
+              { id },
+              { sessionId: scheduled.session.sessionId },
+            );
+            session = {
+              sessionId: scheduled.session.sessionId,
+              startsAt: scheduled.session.startsAt,
+              durationMin: scheduled.session.durationMin,
+              matchedProposedAt:
+                request.proposedAt != null &&
+                Math.abs(
+                  new Date(scheduled.session.startsAt).getTime() -
+                    new Date(request.proposedAt).getTime(),
+                ) < 60 * 60_000,
+            };
+            // Alert cho counselor xác nhận slot.
+            await alertRepo.save(
+              alertRepo.create({
+                id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                clientId: request.clientId,
+                counselorId: request.counselorId,
+                severity: 'medium',
+                type: 'ai_proposed_session',
+                title: 'AI đã đề xuất lịch hẹn — vui lòng xác nhận',
+                description: `Buoi hen lan dau da duoc tao (status=proposed) luc ${new Date(
+                  scheduled.session.startsAt,
+                ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.${scheduled.rationale ? `\nLy do: ${scheduled.rationale}` : ''}`,
+                triggeredAt: now,
+                status: 'pending',
+                assignedToId: request.counselorId,
+              }),
+            );
+          }
+          return {
+            via: scheduled.via,
+            llmRounds: scheduled.llmRounds,
+            llmToolsCalled: scheduled.llmToolsCalled,
+            llmCostVnd: scheduled.llmCostVnd,
+            error: scheduled.llmError,
+            rationale: scheduled.rationale,
+            session,
           };
-          // Alert cho counselor xác nhận slot.
-          await alertRepo.save(
-            alertRepo.create({
-              id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              clientId: request.clientId,
-              counselorId: request.counselorId,
-              severity: 'medium',
-              type: 'ai_proposed_session',
-              title: 'AI đã đề xuất lịch hẹn — vui lòng xác nhận',
-              description: `Buoi hen lan dau da duoc tao (status=proposed) luc ${new Date(
-                scheduled.session.startsAt,
-              ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.${rationale ? `\nLy do: ${rationale}` : ''}`,
-              triggeredAt: now,
-              status: 'pending',
-              assignedToId: request.counselorId,
-            }),
-          );
+        } catch (slotErr) {
+          // Cả LLM và heuristic đều fail (rất hiếm) — ghi log audit de trace.
+          const errMsg = slotErr instanceof Error ? slotErr.message : String(slotErr);
+          await audit.record({
+            actorId,
+            action: 'update',
+            entity: 'connection_request',
+            entityId: id,
+            metadata: {
+              via: 'scheduling_failed',
+              error: errMsg,
+            },
+            ipAddress: req.ip,
+            userAgent: req.headers['user-agent'],
+          });
+          return {
+            via: 'none' as const,
+            llmRounds: 0,
+            llmToolsCalled: [],
+            llmCostVnd: 0,
+            error: errMsg,
+            rationale: null,
+            session: null,
+          };
         }
-      } catch (slotErr) {
-        // Cả LLM và heuristic đều fail (rất hiếm) — ghi log audit de trace.
-        schedulingVia = 'none';
-        schedulingError = slotErr instanceof Error ? slotErr.message : String(slotErr);
-        await audit.record({
-          actorId,
-          action: 'update',
-          entity: 'connection_request',
-          entityId: id,
-          metadata: {
-            via: 'scheduling_failed',
-            error: schedulingError,
-          },
-          ipAddress: req.ip,
-          userAgent: req.headers['user-agent'],
-        });
-        proposedSession = null;
-      }
+      })();
+      const schedulingVia = scheduling.via;
+      const llmRounds = scheduling.llmRounds;
+      const llmToolsCalled = scheduling.llmToolsCalled;
+      const llmCostVnd = scheduling.llmCostVnd;
+      const schedulingError = scheduling.error;
+      const rationale = scheduling.rationale;
+      const proposedSession = scheduling.session;
 
       // 8. Audit accept tren request chinh — ghi SAU slot picker de biet `via`
       //    chinh xac. Phase 5B: ghi them llmRounds/llmToolsCalled/llmCostVnd.

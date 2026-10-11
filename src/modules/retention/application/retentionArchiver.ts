@@ -194,7 +194,7 @@ export class RetentionArchiver {
   ): Promise<number> {
     return this.dataSource.transaction(async (em) => {
       // 1. Dem row se archive
-      const countResult = await em.query(
+      const countResult: Array<{ cnt: number | string }> = await em.query(
         `SELECT COUNT(*) AS cnt FROM ${tableName} WHERE deleted_at IS NULL AND created_at < @0`,
         [cutoff],
       );
@@ -203,8 +203,6 @@ export class RetentionArchiver {
 
       // 2. Insert vao archive voi column map
       const colList = columns.map((c) => `[${c}]`).join(', ');
-      const originalIdCol = `[original_id] = [id]`;
-      const originalCreatedCol = `[original_created_at] = [created_at]`;
 
       // Chi archive rows CHUA co trong archive (tranh duplicate khi cron restart)
       const insertSql = `
@@ -240,21 +238,21 @@ export class RetentionArchiver {
 
   private async purgeNotificationLogs(cutoff: Date): Promise<number> {
     return this.dataSource.transaction(async (em) => {
-      const result = await em.query(
+      const result: { affected?: number } = await em.query(
         'DELETE FROM notification_logs WHERE created_at < @0',
         [cutoff],
       );
-      return Number((result as { affected?: number }).affected ?? 0);
+      return Number(result.affected ?? 0);
     });
   }
 
   private async purgeRefreshTokens(cutoff: Date): Promise<number> {
     return this.dataSource.transaction(async (em) => {
-      const result = await em.query(
+      const result: { affected?: number } = await em.query(
         'DELETE FROM refresh_tokens WHERE created_at < @0',
         [cutoff],
       );
-      return Number((result as { affected?: number }).affected ?? 0);
+      return Number(result.affected ?? 0);
     });
   }
 }

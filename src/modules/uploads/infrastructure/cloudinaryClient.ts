@@ -151,10 +151,10 @@ export async function deleteAsset(publicId: string, resourceType = 'image'): Pro
     return false;
   }
   try {
-    const result = await cloudinary.uploader.destroy(publicId, {
+    const result = (await cloudinary.uploader.destroy(publicId, {
       resource_type: resourceType,
       invalidate: true,
-    });
+    })) as { result?: string };
     logger.info({ publicId, result: result.result }, 'Cloudinary delete');
     return result.result === 'ok' || result.result === 'not found';
   } catch (error) {

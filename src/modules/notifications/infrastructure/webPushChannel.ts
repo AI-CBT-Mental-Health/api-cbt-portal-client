@@ -57,7 +57,7 @@ export async function sendWebPush(
   let subscription: PushSubscription;
   try {
     subscription = JSON.parse(subscriptionJson) as PushSubscription;
-  } catch (err) {
+  } catch (_err) {
     return {
       ok: false,
       statusCode: null,

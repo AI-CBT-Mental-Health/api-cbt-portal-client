@@ -16,23 +16,25 @@ import { env as envModule } from '../../../src/config/env.js';
 const REAL_FETCH = global.fetch;
 
 function mockFetchOnce(status: number, body: unknown) {
-  global.fetch = vi.fn(async () => ({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(() =>
+    Promise.resolve({
+      ok: status >= 200 && status < 300,
+      status,
+      json: () => Promise.resolve(body),
+    }),
+  ) as unknown as typeof fetch;
 }
 
 function mockFetchSeq(responses: Array<{ status: number; body: unknown }>) {
   let i = 0;
-  global.fetch = vi.fn(async () => {
+  global.fetch = vi.fn(() => {
     const r = responses[i] ?? responses[responses.length - 1]!;
     i += 1;
-    return {
+    return Promise.resolve({
       ok: r.status >= 200 && r.status < 300,
       status: r.status,
-      json: async () => r.body,
-    };
+      json: () => Promise.resolve(r.body),
+    });
   }) as unknown as typeof fetch;
 }
 

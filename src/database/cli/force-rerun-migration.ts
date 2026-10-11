@@ -13,11 +13,14 @@ const MIGRATION_NAME = process.argv[2] ?? 'BackfillCourseImageByCategory18200000
 
 async function main(): Promise<void> {
   await AppDataSource.initialize();
-  const result = await AppDataSource.query(
+  const result = await AppDataSource.query<{ affected?: number }>(
     `DELETE FROM migrations WHERE name = @0`,
     [MIGRATION_NAME],
   );
-  logger.info({ name: MIGRATION_NAME, affected: result?.affected ?? result }, 'Forced migration re-run');
+  logger.info(
+    { name: MIGRATION_NAME, affected: result?.affected ?? result },
+    'Forced migration re-run',
+  );
   await AppDataSource.destroy();
 }
 

@@ -7,7 +7,7 @@
  *
  * DB cu co `CK_ts_status CHECK (status IN (...,'no-show'))` nen can drop + recreate.
  */
-import { MigrationInterface, QueryRunner } from 'typeorm';
+import { type MigrationInterface, type QueryRunner } from 'typeorm';
 
 export class AddProposedStatusToTherapySessions1746800000000
   implements MigrationInterface
@@ -26,12 +26,13 @@ export class AddProposedStatusToTherapySessions1746800000000
 
   public async down(queryRunner: QueryRunner): Promise<void> {
     // Neu co row 'proposed' thi khong rollback duoc — fail explicit.
-    const hasProposed = await queryRunner.query(
+    const hasProposed = (await queryRunner.query(
       `SELECT COUNT(*) AS cnt FROM therapy_sessions WHERE status = 'proposed'`,
-    );
-    if (hasProposed[0]?.cnt > 0) {
+    )) as Array<{ cnt: number }>;
+    const proposedCount = hasProposed[0]?.cnt ?? 0;
+    if (proposedCount > 0) {
       throw new Error(
-        `Cannot rollback: ${hasProposed[0].cnt} session(s) still in 'proposed' status. ` +
+        `Cannot rollback: ${proposedCount} session(s) still in 'proposed' status. ` +
           `Update or delete them first.`,
       );
     }

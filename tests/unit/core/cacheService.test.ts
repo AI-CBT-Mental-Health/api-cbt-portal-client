@@ -12,7 +12,7 @@
  *
  * Chay: npx vitest run tests/unit/core/cacheService.test.ts
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cachedRead,
   getCacheStats,
@@ -45,7 +45,7 @@ describe('cacheService — REDIS_ENABLED=false (default)', () => {
   });
 
   it('cachedRead luon goi loader va tra hit=false', async () => {
-    const loader = vi.fn(async () => ({ data: 'fresh' }));
+    const loader = vi.fn(() => Promise.resolve({ data: 'fresh' }));
     const r = await cachedRead('k', loader, 60);
     expect(r.hit).toBe(false);
     expect(r.data).toEqual({ data: 'fresh' });

@@ -8,7 +8,7 @@ import { AppDataSource } from '../src/database/data-source.js';
 async function main(): Promise<void> {
   const ds = await AppDataSource.initialize();
 
-  const crCount = await ds.query(
+  const crCount = await ds.query<Array<{ c: number }>>(
     `SELECT COUNT(*) AS c FROM connection_requests WHERE client_id = 'demo-client'`,
   );
   console.log('connection_requests for demo-client before:', crCount[0]?.c);
@@ -17,7 +17,7 @@ async function main(): Promise<void> {
   await ds.query(`DELETE FROM alerts WHERE counselor_id = 'demo-therapist'`);
   await ds.query(`UPDATE client_profiles SET assigned_counselor_id = NULL WHERE user_id = 'demo-client'`);
 
-  const crCount2 = await ds.query(
+  const crCount2 = await ds.query<Array<{ c: number }>>(
     `SELECT COUNT(*) AS c FROM connection_requests WHERE client_id = 'demo-client'`,
   );
   console.log('connection_requests for demo-client after:', crCount2[0]?.c);

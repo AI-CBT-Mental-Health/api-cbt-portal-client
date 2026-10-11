@@ -6,14 +6,14 @@ async function main(): Promise<void> {
   const ds = await AppDataSource.initialize();
 
   // Raw update
-  const result = await ds.query(
+  const result: unknown = await ds.query(
     `UPDATE client_profiles SET assigned_counselor_id = @0 WHERE user_id = @1`,
     ['demo-therapist', 'demo-client'],
   );
   console.log('Update result:', result);
 
   // Read back
-  const data = await ds.query(
+  const data = await ds.query<Array<{ user_id: string; assigned_counselor_id: string | null }>>(
     `SELECT user_id, assigned_counselor_id FROM client_profiles WHERE user_id = @0`,
     ['demo-client'],
   );

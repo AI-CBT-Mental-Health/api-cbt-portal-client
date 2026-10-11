@@ -131,7 +131,7 @@ export class DeletionService {
     });
 
     logger.info({ userId: req.userId, requestId: req.id }, 'Deletion confirmed');
-    return { userId: req.userId, scheduledDeletionAt: req.scheduledDeletionAt! };
+    return { userId: req.userId, scheduledDeletionAt: req.scheduledDeletionAt };
   }
 
   /**

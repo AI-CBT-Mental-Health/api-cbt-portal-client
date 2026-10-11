@@ -20,8 +20,8 @@ import type { Server as HttpServer } from 'node:http';
 import type { Socket } from 'socket.io';
 import { Server as IOServer } from 'socket.io';
 import type { DataSource } from 'typeorm';
-import { verifyAccessToken } from '../../auth/domain/token.js';
-import { ChatService } from '../domain/chatService.js';
+import { verifyAccessToken, type AccessTokenPayload } from '../../auth/domain/token.js';
+import type { ChatService } from '../domain/chatService.js';
 import { chatRateLimitMiddleware } from './chatRateLimit.js';
 import { logger } from '../../../core/logger/logger.js';
 import { env as appEnv } from '../../../config/env.js';
@@ -54,12 +54,12 @@ export function createChatSocket({ httpServer, dataSource, chatService, corsOrig
   });
 
   // ─── JWT Auth Middleware ─────────────────────────────────────────────────────
-  io.use(async (socket: Socket, next: (err?: Error) => void) => {
+  io.use((socket: Socket, next: (err?: Error) => void) => {
     try {
       // Token co the o:
       // 1. socket.handshake.auth.token (FE tu extract tu cookie - khong nen)
       // 2. socket.handshake.headers.cookie (httpOnly cookie - browser tu gui qua WS upgrade)
-      let token: string | undefined = socket.handshake.auth?.token as string | undefined;
+      let token: string | undefined = (socket.handshake.auth as { token?: string } | undefined)?.token;
 
       if (!token) {
         // Try extract tu cookie header
@@ -81,9 +81,14 @@ export function createChatSocket({ httpServer, dataSource, chatService, corsOrig
         return next(new Error('Invalid token'));
       }
 
-      socket.data.userId = payload.sub;
-      socket.data.role = payload.role;
-      socket.data.fullName = payload.fullName;
+      const socketData = socket.data as {
+        userId?: string;
+        role?: AccessTokenPayload['role'];
+        fullName?: string;
+      };
+      socketData.userId = payload.sub;
+      socketData.role = payload.role;
+      socketData.fullName = payload.fullName;
       next();
     } catch (err) {
       logger.error({ err, socketId: socket.id }, 'WS auth error');
@@ -96,8 +101,15 @@ export function createChatSocket({ httpServer, dataSource, chatService, corsOrig
 
   // ─── Connection Handler ────────────────────────────────────────────────────
   io.on('connection', (socket: Socket) => {
-    const userId = socket.data.userId as string;
-    const role = socket.data.role as string;
+    const socketData = socket.data as { userId?: string; role?: string; fullName?: string };
+    const userId = socketData.userId;
+    const role = socketData.role;
+
+    if (!userId || !role) {
+      logger.error({ socketId: socket.id }, 'WS connect: missing userId/role on socket');
+      socket.disconnect(true);
+      return;
+    }
 
     logger.info({ socketId: socket.id, userId, role }, 'WS client connected');
 
@@ -233,16 +245,16 @@ export function createChatSocket({ httpServer, dataSource, chatService, corsOrig
 
     // ── Typing indicator ────────────────────────────────────────────────────
     socket.on('typing:start', ({ threadId }: { threadId: string }) => {
-      socket.to(`thread:${threadId}`).emit('typing:start', { threadId, userId });
+      void socket.to(`thread:${threadId}`).emit('typing:start', { threadId, userId });
     });
 
     socket.on('typing:stop', ({ threadId }: { threadId: string }) => {
-      socket.to(`thread:${threadId}`).emit('typing:stop', { threadId, userId });
+      void socket.to(`thread:${threadId}`).emit('typing:stop', { threadId, userId });
     });
 
     // ── Leave thread ────────────────────────────────────────────────────────
     socket.on('thread:leave', ({ threadId }: { threadId: string }) => {
-      socket.leave(`thread:${threadId}`);
+      void socket.leave(`thread:${threadId}`);
       logger.debug({ socketId: socket.id, threadId }, 'WS left thread');
     });
 

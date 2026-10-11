@@ -5,18 +5,19 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import { AppDataSource } from '../src/database/data-source.js';
+import { Alert } from '../src/database/entities/Alert.js';
 
-async function main() {
+async function main(): Promise<void> {
   const type = process.argv[2];
   const ds = AppDataSource;
   await ds.initialize();
   const qb = ds
-    .getRepository('Alert')
+    .getRepository(Alert)
     .createQueryBuilder('a')
     .orderBy('a.triggered_at', 'DESC')
     .limit(5);
   if (type) qb.where('a.type = :t', { t: type });
-  const rows = await qb.getMany();
+  const rows: Alert[] = await qb.getMany();
   console.log(
     JSON.stringify(
       rows.map((a) => ({
@@ -36,7 +37,7 @@ async function main() {
   await ds.destroy();
 }
 
-main().catch((e) => {
+main().catch((e: unknown) => {
   console.error(e);
   process.exit(1);
 });

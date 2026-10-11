@@ -25,7 +25,6 @@ import {
   getClientTimeConstraintsTool,
   createProposedSessionTool,
   type AvailableSlot,
-  type BusySlot,
   type DateRange,
   type ProposedSessionResult,
 } from './tools/scheduleTools.js';
@@ -164,7 +163,7 @@ export async function pickBestSlot(
     const conflict = clientExisting.some((c) => overlaps(slotStart, slotEnd, c.startAt, c.endAt));
     if (conflict) continue;
     // Đảm bảo slot còn trống với busy (đã filter ở tool, nhưng check lại).
-    const busy = counselorAvail.busy as BusySlot[];
+    const busy = counselorAvail.busy;
     const busyConflict = busy.some((b) =>
       overlaps(slotStart, slotEnd, new Date(b.startAt), new Date(b.endAt)),
     );

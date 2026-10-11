@@ -403,14 +403,14 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
         const repo = dataSource.getRepository(table);
 
         // Verify tat ca id ton tai (chua soft-delete) — tranh stale id.
-        const existing = await repo
+        const existing = (await repo
           .createQueryBuilder('r')
           .where('r.id IN (:...ids)', { ids })
           .andWhere('r.deleted_at IS NULL')
-          .getMany();
+          .getMany()) as Array<{ id: string }>;
         if (existing.length !== ids.length) {
           throw AppError.validation(
-            { providedIds: ids, foundIds: existing.map((r: any) => r.id as string) },
+            { providedIds: ids, foundIds: existing.map((r) => r.id) },
             'Mot so muc khong ton tai hoac da bi xoa',
           );
         }

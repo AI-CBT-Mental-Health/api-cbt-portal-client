@@ -10,7 +10,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { DataSource, Repository } from 'typeorm';
-import { IsNull, Not } from 'typeorm';
+import { IsNull } from 'typeorm';
 import { ChatThread } from '../../../database/entities/ChatThread.js';
 import { ChatMessage } from '../../../database/entities/ChatMessage.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
@@ -265,9 +265,6 @@ export class ChatService {
     await this.assertCanMessage(threadId, userId);
 
     const take = Math.min(limit, 100);
-    const where = cursor
-      ? { threadId, createdAt: Not(IsNull()) } // cursor-based below
-      : { threadId };
 
     const qb = this.messageRepo
       .createQueryBuilder('m')

@@ -103,6 +103,7 @@ export function createAiRouter(): Router {
     requireAuth,
     STAFF_ONLY,
     asyncHandler(async (_req, res) => {
+      await Promise.resolve();
       res.json({
         costMonthVnd: getCurrentMonthCostVnd(),
         callCount: getCallCount(),

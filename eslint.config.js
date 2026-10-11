@@ -60,6 +60,9 @@ export default tseslint.config(
         {
           argsIgnorePattern: '^_',
           varsIgnorePattern: '^_',
+          // Catch parameter (vd `catch (_err)`) cung nen duoc phep bo qua
+          // khi khong log/inspect — giong TypeScript hardcode rule.
+          caughtErrorsIgnorePattern: '^_',
           // Tham so sau cung cua callback thuong duoc bo qua co chu dich
           // (`.catch(() => {})`) — khong nen doi thanh loi.
           args: 'after-used',

@@ -23,10 +23,8 @@
 import type { DataSource } from 'typeorm';
 import {
   chatCompletion,
-  extractContent,
   extractToolCalls,
   type ChatMessage,
-  type ToolCall,
 } from '../../ai/domain/llmClient.js';
 import { logger } from '../../../core/logger/logger.js';
 import { estimateCostVnd } from '../../ai/domain/llmClient.js';
@@ -40,7 +38,6 @@ import {
 
 const MAX_ROUNDS = 5;
 const DEFAULT_HORIZON_DAYS = 14;
-const DEFAULT_DURATION_MIN = 50;
 
 /**
  * Lỗi khi orchestrator không converge sau MAX_ROUNDS rounds.
@@ -103,7 +100,7 @@ function tryParseFinalContent(content: string): SchedulingPromptResult | null {
   const fenced = content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
   const raw = fenced?.[1] ?? content;
   try {
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     return parsed as SchedulingPromptResult;
   } catch {
     return null;
@@ -118,7 +115,6 @@ export async function runSchedulingOrchestrator(
   input: OrchestratorInput,
 ): Promise<OrchestratorResult> {
   const horizonDays = input.horizonDays ?? DEFAULT_HORIZON_DAYS;
-  const durationMin = input.durationMin ?? DEFAULT_DURATION_MIN;
   const now = new Date();
   const startDate = new Date(now);
   startDate.setUTCHours(0, 0, 0, 0);
