@@ -17,6 +17,7 @@ import { AddImagePublicId1781000000000 } from './migrations/1781000000000-AddIma
 import { AddTerminateFieldsToConnectionRequests1790000000000 } from './migrations/1790000000000-AddTerminateFieldsToConnectionRequests.js';
 import { BackfillArticleImageByCategory1800000000000 } from './migrations/1800000000000-BackfillArticleImageByCategory.js';
 import { AddTypeToPartners1810000000000 } from './migrations/1810000000000-AddTypeToPartners.js';
+import { BackfillCourseImageByCategory1820000000000 } from './migrations/1820000000000-BackfillCourseImageByCategory.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -79,6 +80,7 @@ export const AppDataSource = new DataSource({
     AddTerminateFieldsToConnectionRequests1790000000000,
     BackfillArticleImageByCategory1800000000000,
     AddTypeToPartners1810000000000,
+    BackfillCourseImageByCategory1820000000000,
   ],
   migrationsTableName: 'migrations',
 });
