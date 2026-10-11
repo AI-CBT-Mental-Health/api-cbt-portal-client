@@ -861,18 +861,51 @@ export async function runSeeds(): Promise<void> {
   counts.howItWorks = feSteps.length;
 
   const partnerRepo = AppDataSource.getRepository(Partner);
-  const fePartners = readFe<{ partners: Array<Record<string, unknown> & { id: string }> }>(
-    'partners',
-  ).partners;
+  const fePartners = readFe<{
+    partners: Array<
+      Record<string, unknown> & {
+        id: string;
+        name: string;
+        url?: string | null;
+        type?: string;
+      }
+    >;
+  }>('partners').partners;
+  // Sửa 2026-10-11: trước đây seed lưu `fullName` (label tiếng Việt) vào cột
+  // `logo` và `type` (enum) vào cột `url` — cả 2 đều là text không phải URL
+  // khiến FE render đúng pattern nhưng SmartImage.toCdnUrl() build URL
+  // Cloudinary với `fullName` làm publicId → 404 trên landing + admin.
+  // Fix: để `logo=null` (admin tự upload ảnh), lưu `url=website` thật, lưu
+  // `type=enum` để TrustBadges ở FE render được category label.
+  const ALLOWED_TYPES = new Set([
+    'government',
+    'international',
+    'academic',
+    'association',
+  ]);
   for (const p of fePartners) {
+    let website: string | null = null;
+    if (typeof p.url === 'string' && p.url.trim()) {
+      try {
+        const u = new URL(p.url);
+        if (u.protocol === 'http:' || u.protocol === 'https:') {
+          website = u.toString();
+        }
+      } catch {
+        website = null;
+      }
+    }
+    const partnerType =
+      typeof p.type === 'string' && ALLOWED_TYPES.has(p.type) ? p.type : 'association';
     await partnerRepo.save(
       partnerRepo.create({
         id: p.id,
         name: String(p.name),
-        // JSON co `fullName` + `type` — giu vao `url` de khong mat thong tin.
-        logo: (p.fullName as string) ?? null,
-        url: (p.type as string) ?? null,
-      }));
+        logo: null,
+        url: website,
+        type: partnerType,
+      }),
+    );
   }
   counts.partners = fePartners.length;
 

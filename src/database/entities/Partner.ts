@@ -15,4 +15,18 @@ export class Partner extends AppBaseEntity {
 
   @Column({ type: 'nvarchar', length: 500, nullable: true })
   url!: string | null;
+
+  /**
+   * Loại đối tác: government / international / academic / association.
+   * Thêm 2026-10-11 để TrustBadges ở FE render type label
+   * (vd `Bộ Y tế` → `Chính phủ`). CHECK constraint mô phỏng enum vì SQL
+   * Server không có native `enum`.
+   */
+  @Column({
+    type: 'nvarchar',
+    length: 50,
+    nullable: true,
+    default: 'association',
+  })
+  type!: 'government' | 'international' | 'academic' | 'association' | null;
 }
