@@ -54,10 +54,10 @@ export function createV1Router(dataSource: DataSource): Router {
 
   // 11 resource GET public — khop 1-1 voi ten file trong public/data cua frontend
   router.use('/', createContentRouter(dataSource));
-  // Route GHI noi dung. Dung chung prefix `/` nen phai khai bao SAU content
-  // router: Express khop route theo thu tu, va content router chi co GET nen
-  // khong nao chong.
-  router.use('/', createContentAdminRouter(dataSource));
+  // Route GHI noi dung. Mount rieng o /content-admin de tranh conflict voi
+  // GET router o tren (Express 5 merge stack ky hon Express 4 khi 2 router
+  // cung prefix '/' lien tiep). Caller FE them `/content-admin` prefix.
+  router.use('/content-admin', createContentAdminRouter(dataSource));
   router.use('/counselors', createCounselorsRouter(dataSource));
   router.use('/clients', createClientsRouter(dataSource));
   router.use('/curricula', createTreatmentRouter(dataSource));

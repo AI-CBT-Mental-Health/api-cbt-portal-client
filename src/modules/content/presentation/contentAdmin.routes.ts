@@ -358,6 +358,90 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
   const router = Router();
   const audit = new AuditService(dataSource);
 
+  /**
+   * ─── Reorder bang noi dung co truong `position` ────────────────
+   *
+   * Hien tai chi co 2 bang dung UI kéo-tha de sap xep lai: `faq` va
+   * `how_it_works`.
+   *
+   * QUAN TRONG: Block nay DUOC DAT TRUOC vong lap CONTENT_TABLES de cac
+   * route `PUT /:path/_reorder` duoc dang ky TRUOC `PUT /:path/:id`.
+   * Express 5 (path-to-regexp v8) match route theo thu tu dang ky, KHONG
+   * co co che "route cu the thang route co param". Neu `_reorder` dang ky
+   * sau `:id`, request `PUT /faq/_reorder` se match nham vao
+   * `PUT /faq/:id` voi `:id = "_reorder"`, sau do Zod schema `.strict()`
+   * cua `faq.update` reject key `ids` → 422 Unprocessable Entity.
+   *
+   * Noi cac endpoint nay ngoai CONTENT_TABLES vi:
+   *   - Chi 1 so bang co column `position`
+   *   - Hanh vi reorder giong nhau giua cac bang
+   *   - Them bang moi chi can push vao REORDER_TABLES, khong sua route
+   */
+  const REORDER_TABLES: ReadonlyArray<{ path: string; table: string; key: string }> = [
+    { path: 'faq', table: 'faq', key: 'faqs' },
+    { path: 'how-it-works', table: 'how_it_works', key: 'steps' },
+  ];
+
+  // `.passthrough()` de tranh reject neu client gui them field phu (vd tu
+  // update cu). Chi can `ids` la du lieu de thuc hien reorder.
+  // `.min(1)` chan ids = [] (no-op, gay SQL `IN ()` invalid) va ids missing.
+  const reorderSchema = z
+    .object({
+      ids: z.array(z.string().min(1)).min(1, 'Danh sach id khong duoc rong'),
+    })
+    .passthrough();
+
+  for (const { path, table, key } of REORDER_TABLES) {
+    router.put(
+      `/${path}/_reorder`,
+      requireAuth,
+      CONTENT_EDITOR,
+      clinicalLimiter,
+      validate({ body: reorderSchema }),
+      asyncHandler(async (req, res) => {
+        const ids = (req.body as { ids: string[] }).ids;
+        const repo = dataSource.getRepository(table);
+
+        // Verify tat ca id ton tai (chua soft-delete) — tranh stale id.
+        const existing = await repo
+          .createQueryBuilder('r')
+          .where('r.id IN (:...ids)', { ids })
+          .andWhere('r.deleted_at IS NULL')
+          .getMany();
+        if (existing.length !== ids.length) {
+          throw AppError.validation(
+            { providedIds: ids, foundIds: existing.map((r: any) => r.id as string) },
+            'Mot so muc khong ton tai hoac da bi xoa',
+          );
+        }
+
+        // Gan position 0..N-1, transaction de all-or-nothing.
+        await dataSource.transaction(async (tx) => {
+          const r = tx.getRepository(table);
+          for (let i = 0; i < ids.length; i++) {
+            await r.update({ id: ids[i] }, { position: i });
+          }
+        });
+
+        await audit.record({
+          actorId: req.user?.id ?? null,
+          action: 'reorder',
+          entity: table,
+          // `entity_id` column la nvarchar(64) — ids.join(',') co the vuot
+          // qua (vd 10 items × ~8 chars = 79 chars). Truncate de khong bi
+          // TDS protocol mismatch (`0xE7` error). Day du thong tin van
+          // duoc luu trong `metadata` (nvarchar(max)).
+          entityId: ids.length <= 4 ? ids.join(',') : `${ids.length} items`,
+          metadata: { ids },
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+
+        res.json({ [key]: { success: true, count: ids.length } });
+      }),
+    );
+  }
+
   for (const [path, spec] of Object.entries(CONTENT_TABLES)) {
     const writer = spec.writer ?? CONTENT_EDITOR;
     const repo = dataSource.getRepository(spec.table);
@@ -461,72 +545,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
           userAgent: req.headers['user-agent'],
         });
         res.status(204).send();
-      }),
-    );
-  }
-
-  /**
-   * ─── Reorder bang noi dung co truong `position` ────────────────
-   *
-   * Hien tai chi co 2 bang dung UI kéo-tha de sap xep lai: `faq` va
-   * `how_it_works`. Endpoint dat NGOAI vong lap CONTENT_TABLES vi:
-   *   - Chi 1 so bang co column `position` (validate tu schema phai co)
-   *   - Hanh vi reorder giong nhau nhat quan giua cac bang
-   *   - Muon them bang moi chi can push vao REORDER_TABLES, khong sua route
-   */
-  const REORDER_TABLES: ReadonlyArray<{ path: string; table: string; key: string }> = [
-    { path: 'faq', table: 'faq', key: 'faqs' },
-    { path: 'how-it-works', table: 'how_it_works', key: 'steps' },
-  ];
-
-  const reorderSchema = z
-    .object({
-      ids: z.array(z.string().min(1).max(64)).min(1).max(500),
-    })
-    .strict();
-
-  for (const { path, table, key } of REORDER_TABLES) {
-    router.put(
-      `/${path}/reorder`,
-      requireAuth,
-      CONTENT_EDITOR,
-      clinicalLimiter,
-      validate({ body: reorderSchema }),
-      asyncHandler(async (req, res) => {
-        const ids = (req.body as { ids: string[] }).ids;
-        const repo = dataSource.getRepository(table);
-
-        // Verify tat ca id ton tai (chua soft-delete) — tranh stale id.
-        const existing = await repo
-          .createQueryBuilder('r')
-          .where('r.id IN (:...ids)', { ids })
-          .andWhere('r.deleted_at IS NULL')
-          .getMany();
-        if (existing.length !== ids.length) {
-          throw AppError.validation(
-            { providedIds: ids, foundIds: existing.map((r) => r.id) },
-            'Mot so muc khong ton tai hoac da bi xoa',
-          );
-        }
-
-        // Gan position 0..N-1, transaction de all-or-nothing.
-        await dataSource.transaction(async (tx) => {
-          const r = tx.getRepository(table);
-          for (let i = 0; i < ids.length; i++) {
-            await r.update({ id: ids[i] }, { position: i });
-          }
-        });
-
-        await audit.record({
-          actorId: req.user?.id ?? null,
-          action: 'reorder',
-          entity: table,
-          entityId: ids.join(','),
-          ipAddress: req.ip,
-          userAgent: req.headers['user-agent'],
-        });
-
-        res.json({ [key]: { success: true, count: ids.length } });
       }),
     );
   }
