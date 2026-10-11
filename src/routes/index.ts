@@ -24,6 +24,7 @@ import { createNotificationsRouter } from '../modules/notifications/presentation
 import { createAccountRouter } from '../modules/account/presentation/account.routes.js';
 import { createUploadsRouter } from '../modules/uploads/presentation/uploads.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
+import { getRedis } from '../core/cache/index.js';
 
 /** Gom toan bo router v1. */
 export function createV1Router(dataSource: DataSource): Router {
@@ -41,12 +42,33 @@ export function createV1Router(dataSource: DataSource): Router {
 
   router.get('/health/ready', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      if (!dataSource.isInitialized) {
-        res.status(503).json({ status: 'not-ready', database: 'disconnected' });
-        return;
+      const checks: Record<string, string> = {};
+      if (dataSource.isInitialized) {
+        await dataSource.query('SELECT 1');
+        checks.database = 'connected';
+      } else {
+        checks.database = 'disconnected';
       }
-      await dataSource.query('SELECT 1');
-      res.json({ status: 'ok', database: 'connected' });
+      // Redis: best-effort, khong block 503. Khi REDIS_ENABLED=false tra
+      // 'disabled' (coi nhu connected). Khi Redis down chi log warning qua
+      // cacheGet/Set fail; route van 200 de K8s/load balancer khong restart
+      // pod vi cache (Best-effort, DB la source of truth).
+      const r = getRedis();
+      if (!r) {
+        checks.redis = 'disabled';
+      } else {
+        try {
+          await r.ping();
+          checks.redis = 'connected';
+        } catch {
+          checks.redis = 'disconnected';
+        }
+      }
+      const isReady = checks.database === 'connected';
+      res.status(isReady ? 200 : 503).json({
+        status: isReady ? 'ok' : 'degraded',
+        ...checks,
+      });
     } catch (error) {
       next(error);
     }

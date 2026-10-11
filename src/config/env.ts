@@ -115,6 +115,31 @@ const envSchema = z
     CLOUDINARY_API_SECRET: z.string().min(1).default('placeholder-secret'),
     /** Folder gốc trên Cloudinary. Mọi upload sẽ nằm trong folder này. */
     CLOUDINARY_UPLOAD_FOLDER: z.string().default('mind-portal'),
+
+    // ─── Redis (cache layer) ──────────────────────────────────────────
+    /**
+     * Redis connection URL. Trong Docker: `redis://redis:6379`.
+     * Ngoài Docker (WSL/host): `redis://localhost:6380` (port 6380 để tránh
+     * xung đột với service có sẵn trên 6379).
+     */
+    REDIS_URL: z.string().url().default('redis://localhost:6380'),
+    /** Flag tắt cache khi debug — `false` = tất cả cacheGet/Set thành no-op. */
+    REDIS_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /** TTL mặc định (giây) cho cache key. */
+    REDIS_DEFAULT_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+    /**
+     * Ngân sách VND/tháng — khi vượt sẽ log warning.
+     * 0 = unlimited (cho dev/test). Production đặt 500_000 (500K VND).
+     */
+    REDIS_MONTHLY_BUDGET_VND: z.coerce.number().int().nonnegative().default(500_000),
+    /**
+     * Số Redis instances đang chạy (cho cost-per-instance metric).
+     * Standalone MVP = 1. Khi lên Sentinel/Cluster cập nhật lên 3/6.
+     */
+    REDIS_INSTANCE_COUNT: z.coerce.number().int().positive().default(1),
   })
   .superRefine((env, ctx) => {
     // Cookie `SameSite=None` mà không `Secure` sẽ bị browser chặn ngay, và
@@ -178,6 +203,22 @@ const envSchema = z
           });
         }
       }
+    }
+
+    // Redis production: warn neu REDIS_URL tro ve localhost (co the la
+    // nguyen nhan: chua doi compose env, hoac Redis dang chay o host ngoai
+    // docker network). Van cho phep vi co the dung sidecar pattern.
+    if (
+      env.NODE_ENV === 'production' &&
+      env.REDIS_ENABLED &&
+      (env.REDIS_URL.includes('localhost') || env.REDIS_URL.includes('127.0.0.1'))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REDIS_URL'],
+        message:
+          'REDIS_URL trỏ về localhost ở production — chắc chắn Redis container chạy trong cùng docker network (redis://redis:6379) hoặc sidecar đã được mount',
+      });
     }
   });
 

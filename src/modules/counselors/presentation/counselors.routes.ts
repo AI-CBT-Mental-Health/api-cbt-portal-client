@@ -14,6 +14,12 @@ import {
 } from '../../matching/domain/matcher.js';
 import { recommendCurricula, type Curriculum } from '../../treatment/domain/curriculum.js';
 import { maskCounselorForAudience } from '../../../core/format/identityMask.js';
+import {
+  cachedRead,
+  cacheSet,
+  cacheInvalidate,
+  queryHash,
+} from '../../../core/cache/index.js';
 
 const matchQuerySchema = z.object({
   phq9Score: z.coerce.number().int().min(0).max(27).optional(),
@@ -135,12 +141,25 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
   router.get(
     '/',
     asyncHandler(async (req, res) => {
-      const counselors = await profileRepo.find({ relations: { user: true } });
-      const viewerRole = (req.user?.role as Role | undefined) ?? null;
+      const viewerRole = req.user?.role ?? null;
       const viewerId = req.user?.id ?? null;
-      res.json({
-        counselors: counselors.map((c) => toPublicCounselor(c, viewerRole, viewerId)),
-      });
+      // Cache key gom role + id vi response duoc mask theo viewer.
+      // Anonymous: key 'public'. Client: key 'client:<id>'. Staff: key 'staff:<id>'.
+      const viewerBucket = viewerId
+        ? `${viewerRole ?? 'user'}:${viewerId}`
+        : 'public';
+      const cacheKey = `counselors:list:${queryHash({ v: viewerBucket })}`;
+      const { data } = await cachedRead(
+        cacheKey,
+        async () => {
+          const counselors = await profileRepo.find({ relations: { user: true } });
+          return {
+            counselors: counselors.map((c) => toPublicCounselor(c, viewerRole, viewerId)),
+          };
+        },
+        600, // 10 phut
+      );
+      res.json(data);
     }),
   );
 
@@ -160,73 +179,84 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
         .validatedQuery;
       const clientId = req.user!.id;
 
-      const profiles = await profileRepo.find({ relations: { user: true } });
-      // Ghep shape public voi truong tinh diem so: `rankCounselors` can
-      // `specialty`/`populationSuitability`/..., UI can `fullName`/`avatar`.
-      // `as MatchableCounselor` vi `toPublicCounselor` tra `Record<string, unknown>`
-      // de an cac truong nullable, va `rankCounselors` chi can mot subset — ta
-      // chi can dam bao cac field bat buoc (`id`, `specialty`) co mat.
-      //
-      // Mask identity theo viewer: therapist cung xem duoc mask cua therapist
-      // khac, chi therapist tu xem chinh minh moi thay full.
-      const viewerRole = (req.user!.role as Role | undefined) ?? null;
-      const viewerId = req.user!.id ?? null;
-      const counselors: MatchableCounselor[] = profiles.map(
-        (p) =>
-          ({
-            ...toPublicCounselor(p, viewerRole, viewerId),
-            specialty: p.specialty ?? [],
-            populationSuitability: p.populationSuitability ?? [],
-            crisisCompetent: p.crisisCompetent,
-            maxSeverity: p.maxSeverity ?? undefined,
-            nextAvailable: p.nextAvailableAt ? p.nextAvailableAt.toISOString() : null,
-            rating: Number(p.rating),
-            pricePerSession: p.pricePerSession,
-            courseCount: p.courseCount,
-            treatmentModalities: p.treatmentModalities ?? [],
-            sessionFormats: p.sessionFormats ?? [],
-            experience: p.experienceYears,
-          }) as MatchableCounselor,
+      // Cache key gom query + clientId vi declined filter phu thuoc user.
+      // TTL thap (2p) vi ranking phu thuoc PHQ-9 (thay doi theo thoi gian)
+      // va connection_request status co the cap nhap sau khi cache hit.
+      const cacheKey = `counselors:match:${clientId}:${queryHash(q)}`;
+      const { data } = await cachedRead(
+        cacheKey,
+        async () => {
+          const profiles = await profileRepo.find({ relations: { user: true } });
+          // Ghep shape public voi truong tinh diem so: `rankCounselors` can
+          // `specialty`/`populationSuitability`/..., UI can `fullName`/`avatar`.
+          // `as MatchableCounselor` vi `toPublicCounselor` tra `Record<string, unknown>`
+          // de an cac truong nullable, va `rankCounselors` chi can mot subset — ta
+          // chi can dam bao cac field bat buoc (`id`, `specialty`) co mat.
+          //
+          // Mask identity theo viewer: therapist cung xem duoc mask cua therapist
+          // khac, chi therapist tu xem chinh minh moi thay full.
+          const viewerRole = (req.user!.role as Role | undefined) ?? null;
+          const viewerId = req.user!.id ?? null;
+          const counselors: MatchableCounselor[] = profiles.map(
+            (p) =>
+              ({
+                ...toPublicCounselor(p, viewerRole, viewerId),
+                specialty: p.specialty ?? [],
+                populationSuitability: p.populationSuitability ?? [],
+                crisisCompetent: p.crisisCompetent,
+                maxSeverity: p.maxSeverity ?? undefined,
+                nextAvailable: p.nextAvailableAt ? p.nextAvailableAt.toISOString() : null,
+                rating: Number(p.rating),
+                pricePerSession: p.pricePerSession,
+                courseCount: p.courseCount,
+                treatmentModalities: p.treatmentModalities ?? [],
+                sessionFormats: p.sessionFormats ?? [],
+                experience: p.experienceYears,
+              }) as MatchableCounselor,
+          );
+
+          const specialtyNeeded =
+            q.specialtyNeeded.length > 0
+              ? q.specialtyNeeded
+              : suggestSpecialty(q.phq9Score ?? 0, q.intakeText);
+          const populations =
+            q.populations.length > 0 ? q.populations : suggestPopulations(q.intakeText, q.ageGroup);
+
+          const ranked = rankCounselors(counselors, {
+            specialtyNeeded,
+            phq9Score: q.phq9Score,
+            crisis: q.crisis,
+            populations,
+            preferredFormat: q.preferredFormat,
+          });
+
+          // §6.2 Exclude declined counselors for this client.
+          // Query 1 lan cac counselorId ma clientId da decline; loai khoi list.
+          // Note: counselor da duoc ASSIGN qua claim/reassign van hien (co the la
+          // nguoi tot nhat cho case nay) — chi `declined` bi loai.
+          const declinedRows = await dataSource
+            .getRepository(ConnectionRequest)
+            .createQueryBuilder('cr')
+            .select('DISTINCT cr.counselor_id', 'counselorId')
+            .where('cr.client_id = :cid', { cid: clientId })
+            .andWhere("cr.status = 'declined'")
+            .getRawMany<{ counselorId: string }>();
+          const declinedIds = new Set(declinedRows.map((r) => r.counselorId));
+          const filtered =
+            declinedIds.size > 0
+              ? ranked.filter((c) => !declinedIds.has(c.id))
+              : ranked;
+
+          return {
+            counselors: filtered,
+            specialtyNeeded,
+            populations,
+            excludedDeclinedCount: declinedIds.size,
+          };
+        },
+        120, // 2 phut
       );
-
-      const specialtyNeeded =
-        q.specialtyNeeded.length > 0
-          ? q.specialtyNeeded
-          : suggestSpecialty(q.phq9Score ?? 0, q.intakeText);
-      const populations =
-        q.populations.length > 0 ? q.populations : suggestPopulations(q.intakeText, q.ageGroup);
-
-      const ranked = rankCounselors(counselors, {
-        specialtyNeeded,
-        phq9Score: q.phq9Score,
-        crisis: q.crisis,
-        populations,
-        preferredFormat: q.preferredFormat,
-      });
-
-      // §6.2 Exclude declined counselors for this client.
-      // Query 1 lan cac counselorId ma clientId da decline; loai khoi list.
-      // Note: counselor da duoc ASSIGN qua claim/reassign van hien (co the la
-      // nguoi tot nhat cho case nay) — chi `declined` bi loai.
-      const declinedRows = await dataSource
-        .getRepository(ConnectionRequest)
-        .createQueryBuilder('cr')
-        .select('DISTINCT cr.counselor_id', 'counselorId')
-        .where('cr.client_id = :cid', { cid: clientId })
-        .andWhere("cr.status = 'declined'")
-        .getRawMany<{ counselorId: string }>();
-      const declinedIds = new Set(declinedRows.map((r) => r.counselorId));
-      const filtered =
-        declinedIds.size > 0
-          ? ranked.filter((c) => !declinedIds.has(c.id))
-          : ranked;
-
-      res.json({
-        counselors: filtered,
-        specialtyNeeded,
-        populations,
-        excludedDeclinedCount: declinedIds.size,
-      });
+      res.json(data);
     }),
   );
 
@@ -237,23 +267,33 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof matchQuerySchema> })
         .validatedQuery;
-      const curriculumRepo = dataSource.getRepository('treatment_curricula');
-      const rows = (await curriculumRepo.find({ relations: { sessions: true } })) as unknown as
-        Curriculum[];
+      // Curriculum recommendation phu thuoc query params -> hash query thanh key.
+      // TTL thap (5p) vi ranking phu thuoc PHQ-9 score (thay doi theo thoi gian).
+      const cacheKey = `counselors:recommend-curricula:${queryHash(q)}`;
+      const { data } = await cachedRead(
+        cacheKey,
+        async () => {
+          const curriculumRepo = dataSource.getRepository('treatment_curricula');
+          const rows = (await curriculumRepo.find({ relations: { sessions: true } })) as unknown as
+            Curriculum[];
 
-      const recommendations = recommendCurricula(
-        rows,
-        {
-          phq9Score: q.phq9Score,
-          populations: q.populations,
-          specialtyNeeded: q.specialtyNeeded,
-          preferredFormat: q.preferredFormat,
-          hasCrisis: q.crisis,
+          const recommendations = recommendCurricula(
+            rows,
+            {
+              phq9Score: q.phq9Score,
+              populations: q.populations,
+              specialtyNeeded: q.specialtyNeeded,
+              preferredFormat: q.preferredFormat,
+              hasCrisis: q.crisis,
+            },
+            q.limit,
+          );
+
+          return { recommendations };
         },
-        q.limit,
+        300, // 5 phut
       );
-
-      res.json({ recommendations });
+      res.json(data);
     }),
   );
 
@@ -262,18 +302,27 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
     '/:id',
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
-      const counselor = await profileRepo.findOne({
-        where: { userId: id },
-        relations: { user: true },
-      });
-      // Cho phep tra theo ca id user (`t-001`) va id ho so (`cp-t-001`) de
-      // duong dan cu cua frontend khong vo khi no truyen nham.
-      const fallback =
-        counselor ?? (await profileRepo.findOne({ where: { id }, relations: { user: true } }));
-      if (!fallback) throw AppError.notFound('counselor');
-      const viewerRole = (req.user?.role as Role | undefined) ?? null;
+      const viewerRole = req.user?.role ?? null;
       const viewerId = req.user?.id ?? null;
-      res.json(toPublicCounselor(fallback, viewerRole, viewerId));
+      // Cache key gom id + viewer vi response duoc mask theo viewer.
+      const viewerBucket = viewerId ?? 'public';
+      const cacheKey = `counselor:${id}:${queryHash({ v: viewerBucket })}`;
+      const { data } = await cachedRead(
+        cacheKey,
+        async () => {
+          const counselor = await profileRepo.findOne({
+            where: { userId: id },
+            relations: { user: true },
+          });
+          const fallback =
+            counselor ??
+            (await profileRepo.findOne({ where: { id }, relations: { user: true } }));
+          if (!fallback) throw AppError.notFound('counselor');
+          return toPublicCounselor(fallback, viewerRole, viewerId);
+        },
+        300, // 5 phut
+      );
+      res.json(data);
     }),
   );
 
@@ -321,13 +370,32 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
         }
       });
 
+      // Write-through: invalidate toan bo cache lien quan den counselor.
+      // Match key theo ca counselor:<id>:* (detail) va counselors:list:* / match:* (list).
+      // Parallel de khong block response neu Redis slow.
+      await Promise.all([
+        cacheInvalidate(`counselor:${target.userId}:*`),
+        cacheInvalidate(`counselor:${target.id}:*`),
+        cacheInvalidate('counselors:list:*'),
+        cacheInvalidate('counselors:match:*'),
+        cacheInvalidate('counselors:recommend-curricula:*'),
+      ]);
+
       const updated = await profileRepo.findOne({
         where: { id: target.id },
         relations: { user: true },
       });
+      // Warm cache cho detail cua counselor vua sua (viewer = chinh no,
+      // nen tra raw). Tranh GET detail lan sau phai miss.
+      if (updated) {
+        const fresh = toPublicCounselor(updated, user.role, user.id);
+        // Warm key gom viewer bucket (chinh user dang sua).
+        const warmKey = `counselor:${target.userId}:${queryHash({ v: `${user.role}:${user.id}` })}`;
+        await cacheSet(warmKey, fresh, 300);
+      }
       // Response tu dong duoc mask theo viewer; neu therapist tu sua ho so
       // minh (viewerId === targetId) helper tra raw nen form khong bi mat data.
-      res.json({ counselor: toPublicCounselor(updated!, user.role as Role, user.id) });
+      res.json({ counselor: toPublicCounselor(updated!, user.role, user.id) });
     }),
   );
 
@@ -343,6 +411,14 @@ export function createCounselorsRouter(dataSource: DataSource): Router {
 
       const result = await profileRepo.softDelete({ id: target.id });
       if (!result.affected) throw AppError.notFound('counselor');
+      // Write-through: invalidate toan bo cache (list + detail + match).
+      await Promise.all([
+        cacheInvalidate(`counselor:${target.userId}:*`),
+        cacheInvalidate(`counselor:${target.id}:*`),
+        cacheInvalidate('counselors:list:*'),
+        cacheInvalidate('counselors:match:*'),
+        cacheInvalidate('counselors:recommend-curricula:*'),
+      ]);
       res.status(204).send();
     }),
   );

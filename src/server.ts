@@ -18,13 +18,15 @@ import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
 import { createChatSocket } from './modules/chat/infrastructure/chatSocket.js';
 import { startRaceTimeoutCron, stopRaceTimeoutCron } from './modules/connection-requests/application/raceTimeoutCron.js';
-import { createNotificationsRouter } from './modules/notifications/presentation/notifications.routes.js';
+// `createNotificationsRouter` chi import o app.ts (mount vao v1 router);
+// server.ts khong can dung truc tiep. Comment de tranh unused-var warning.
 import { bindInAppChannel } from './modules/notifications/infrastructure/inAppChannel.js';
 import { initEmailChannel } from './modules/notifications/infrastructure/emailChannel.js';
 import { initWebPushChannel } from './modules/notifications/infrastructure/webPushChannel.js';
 import { startReminderCron, stopReminderCron } from './modules/notifications/application/reminderCron.js';
 import { startRetentionCron, stopRetentionCron } from './modules/retention/application/retentionCron.js';
 import { startDeletionCron, stopDeletionCron } from './modules/account/application/deletionCron.js';
+import { closeRedis, startPeriodicLog, stopPeriodicLog } from './core/cache/index.js';
 
 async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
@@ -82,6 +84,11 @@ async function bootstrap(): Promise<void> {
   startRetentionCron(AppDataSource);
   startDeletionCron(AppDataSource);
 
+  // ─── Redis periodic stats log (1h/lan) ─────────────────────────────
+  // Log 1 dong JSON gom hitRate, vndSpentMonth, opCountMonth de monitoring
+  // tool (Datadog/Loki) scrape tu log stream. Clear khi shutdown.
+  startPeriodicLog();
+
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Dang tat server...');
 
@@ -90,15 +97,20 @@ async function bootstrap(): Promise<void> {
     stopRetentionCron();
     stopReminderCron();
     stopRaceTimeoutCron();
+    stopPeriodicLog();
 
-    // Dong socket.io
+    // Dong socket.io (co the dang publish)
     void chatIo.close();
 
-    // Dong HTTP server
-    void httpServer.close(() => {
-      void AppDataSource.destroy().finally(() => {
-        logger.info('Da dong ket noi database');
-        process.exit(0);
+    // Dong Redis SAU socket.io (tranh race), TRUOC HTTP server (request
+    // dang xu ly co the goi cacheGet cuoi cung).
+    void closeRedis().finally(() => {
+      // Dong HTTP server
+      void httpServer.close(() => {
+        void AppDataSource.destroy().finally(() => {
+          logger.info('Da dong ket noi database');
+          process.exit(0);
+        });
       });
     });
 

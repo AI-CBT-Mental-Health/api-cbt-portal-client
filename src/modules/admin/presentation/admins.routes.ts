@@ -9,6 +9,7 @@ import { Router } from 'express';
 import type { DataSource } from 'typeorm';
 import { asyncHandler } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+import { getCacheStats } from '../../../core/cache/index.js';
 
 /** Chi quan tri vien va giam sat duoc xem danh sach ho so quan tri. */
 const ADMIN_ROLES = roleGuard('admin', 'supervisor');
@@ -26,6 +27,25 @@ export function createAdminsRouter(dataSource: DataSource): Router {
       const admins = await repo.find();
       res.json({ admins });
     }),
+  );
+
+  /**
+   * GET /api/v1/admins/redis-stats — snapshot cache stats (cost, hit rate, top keys).
+   *
+   * Multi-instance ready: `instanceCount` env cho biet co bao nhieu Redis node.
+   * Cost (`vndSpentMonth`) la tong tren instance hien tai; cross-instance aggregate
+   * can Redis INCRBY (chua implement, out-of-scope MVP).
+   */
+  router.get(
+    '/redis-stats',
+    requireAuth,
+    roleGuard('admin'),
+    asyncHandler(
+      // eslint-disable-next-line @typescript-eslint/require-await
+      async (_req, res) => {
+        res.json(getCacheStats());
+      },
+    ),
   );
 
   return router;

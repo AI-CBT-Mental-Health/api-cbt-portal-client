@@ -27,6 +27,11 @@ import {
   recommendSessionCount,
   type Curriculum as CurriculumShape,
 } from '../domain/curriculum.js';
+import {
+  cachedRead,
+  cacheInvalidate,
+  queryHash,
+} from '../../../core/cache/index.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -148,6 +153,27 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     })),
   });
 
+  /**
+   * Invalidate toan bo cache lien quan den curricula (sau khi write xong).
+   * Parallel de khong block response neu Redis slow. Pattern:
+   * - `curriculum:<id>:*` → detail.
+   * - `curricula:list:*` → GET / (theo userId, nen xoa het de moi user thay fresh).
+   * - `curricula:recommended:*` → ranking (thay doi sau CRUD).
+   * - `curricula:templates` → templates list (clone moi sinh curriculum moi).
+   * Loi Redis khong can throw — write da commit DB, cache stale se tu expire.
+   */
+  const invalidateAllCurricula = (curriculumId?: string): Promise<unknown> => {
+    const patterns = [
+      'curricula:list:*',
+      'curricula:recommended:*',
+      'curricula:templates',
+    ];
+    if (curriculumId) {
+      patterns.push(`curriculum:${curriculumId}`);
+    }
+    return Promise.all(patterns.map((p) => cacheInvalidate(p)));
+  };
+
   /** GET /api/v1/curricula — danh sach curriculum kem sessions. */
   router.get(
     '/',
@@ -156,16 +182,27 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     validate({ query: listSchema }),
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof listSchema> }).validatedQuery;
-      const curricula = await curriculumRepo.find({
-        where: {
-          ...(q.mine ? { authorCounselorId: req.user!.id } : {}),
-          ...(q.counselorId ? { authorCounselorId: q.counselorId } : {}),
+      // Cache key gom userId (mine filter) + query (counselorId, limit).
+      // TTL 10 phut: list curricula thay doi cham, nhung author co the vua
+      // tao curriculum moi nen write-handler phai invalidate pattern.
+      const cacheKey = `curricula:list:${req.user!.id}:${queryHash(q)}`;
+      const { data } = await cachedRead(
+        cacheKey,
+        async () => {
+          const curricula = await curriculumRepo.find({
+            where: {
+              ...(q.mine ? { authorCounselorId: req.user!.id } : {}),
+              ...(q.counselorId ? { authorCounselorId: q.counselorId } : {}),
+            },
+            relations: { sessions: true },
+            order: { createdAt: 'ASC' },
+            take: q.limit,
+          } as never);
+          return { curricula };
         },
-        relations: { sessions: true },
-        order: { createdAt: 'ASC' },
-        take: q.limit,
-      } as never);
-      res.json({ curricula });
+        600, // 10 phut
+      );
+      res.json(data);
     }),
   );
 
@@ -173,8 +210,17 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
   router.get(
     '/templates',
     asyncHandler(async (_req, res) => {
-      const templates = await templateRepo.find();
-      res.json({ templates });
+      // Curriculum templates gan nhu static (chi admin sua qua content-admin).
+      // TTL 30 phut la du; neu admin sua, content-admin route se invalidate.
+      const { data } = await cachedRead(
+        'curricula:templates',
+        async () => {
+          const templates = await templateRepo.find();
+          return { templates };
+        },
+        1800, // 30 phut
+      );
+      res.json(data);
     }),
   );
 
@@ -191,28 +237,36 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof recommendSchema> })
         .validatedQuery;
+      // Ranking phu thuoc PHQ-9 score (thay doi theo thoi gian) → TTL thap (2p).
+      const cacheKey = `curricula:recommended:${queryHash(q)}`;
+      const { data } = await cachedRead(
+        cacheKey,
+        async () => {
+          const curricula = await curriculumRepo.find({ relations: { sessions: true } });
+          const recommendations = recommendCurricula(
+            curricula.map((c) => toShape(c)),
+            {
+              phq9Score: q.phq9Score,
+              populations: q.populations,
+              specialtyNeeded: q.specialtyNeeded,
+              preferredFormat: q.preferredFormat,
+              hasCrisis: q.hasCrisis,
+            },
+            q.limit,
+          );
 
-      const curricula = await curriculumRepo.find({ relations: { sessions: true } });
-      const recommendations = recommendCurricula(
-        curricula.map((c) => toShape(c)),
-        {
-          phq9Score: q.phq9Score,
-          populations: q.populations,
-          specialtyNeeded: q.specialtyNeeded,
-          preferredFormat: q.preferredFormat,
-          hasCrisis: q.hasCrisis,
+          return {
+            recommendations: recommendations.map((r) => ({
+              curriculum: curricula.find((c) => c.id === r.curriculum.id) ?? r.curriculum,
+              score: r.score,
+              validation: r.validation,
+            })),
+            sessionCount: q.phq9Score != null ? recommendSessionCount(q.phq9Score) : null,
+          };
         },
-        q.limit,
+        120, // 2 phut
       );
-
-      res.json({
-        recommendations: recommendations.map((r) => ({
-          curriculum: curricula.find((c) => c.id === r.curriculum.id) ?? r.curriculum,
-          score: r.score,
-          validation: r.validation,
-        })),
-        sessionCount: q.phq9Score != null ? recommendSessionCount(q.phq9Score) : null,
-      });
+      res.json(data);
     }),
   );
 
@@ -223,28 +277,37 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     ALL_ROLES,
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
-      const curriculum = await curriculumRepo.findOne({
-        where: { id },
-        relations: { sessions: true },
-      });
-      if (!curriculum) throw AppError.notFound('curriculum');
+      // Detail curriculum: TTL 10 phut. Invalidate khi PATCH/DELETE.
+      const cacheKey = `curriculum:${id}`;
+      const { data } = await cachedRead(
+        cacheKey,
+        async () => {
+          const curriculum = await curriculumRepo.findOne({
+            where: { id },
+            relations: { sessions: true },
+          });
+          if (!curriculum) throw AppError.notFound('curriculum');
 
-      const enrollments = await enrollmentRepo.find({
-        where: { curriculumId: id },
-        relations: { client: true },
-      });
+          const enrollments = await enrollmentRepo.find({
+            where: { curriculumId: id },
+            relations: { client: true },
+          });
 
-      res.json({
-        curriculum,
-        enrollments: enrollments.map((e) => ({
-          id: e.id,
-          clientId: e.clientId,
-          clientName: e.client?.fullName ?? null,
-          status: e.status,
-          progress: e.progress,
-          startedAt: e.startedAt,
-        })),
-      });
+          return {
+            curriculum,
+            enrollments: enrollments.map((e) => ({
+              id: e.id,
+              clientId: e.clientId,
+              clientName: e.client?.fullName ?? null,
+              status: e.status,
+              progress: e.progress,
+              startedAt: e.startedAt,
+            })),
+          };
+        },
+        600, // 10 phut
+      );
+      res.json(data);
     }),
   );
 
@@ -340,6 +403,9 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
 
+      // Write-through: invalidate list + recommended + templates (clone moi).
+      void invalidateAllCurricula(id);
+
       res.status(201).json({ ...curriculum, sessions });
     }),
   );
@@ -408,6 +474,9 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
+
+      // Write-through: clone sinh curriculum moi → invalidate het list/rec/templates.
+      void invalidateAllCurricula(id);
 
       res.status(201).json(curriculum);
     }),
@@ -480,6 +549,10 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
         where: { id },
         relations: { sessions: true },
       });
+
+      // Write-through: PATCH doi noi dung → invalidate detail + list + recommended.
+      void invalidateAllCurricula(id);
+
       res.json(updated);
     }),
   );
@@ -512,6 +585,9 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
+
+      // Write-through: soft delete → invalidate het (list khong con curriculum nay).
+      void invalidateAllCurricula(id);
 
       res.status(204).send();
     }),
