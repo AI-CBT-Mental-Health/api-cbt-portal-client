@@ -466,6 +466,72 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
   }
 
   /**
+   * ─── Reorder bang noi dung co truong `position` ────────────────
+   *
+   * Hien tai chi co 2 bang dung UI kéo-tha de sap xep lai: `faq` va
+   * `how_it_works`. Endpoint dat NGOAI vong lap CONTENT_TABLES vi:
+   *   - Chi 1 so bang co column `position` (validate tu schema phai co)
+   *   - Hanh vi reorder giong nhau nhat quan giua cac bang
+   *   - Muon them bang moi chi can push vao REORDER_TABLES, khong sua route
+   */
+  const REORDER_TABLES: ReadonlyArray<{ path: string; table: string; key: string }> = [
+    { path: 'faq', table: 'faq', key: 'faqs' },
+    { path: 'how-it-works', table: 'how_it_works', key: 'steps' },
+  ];
+
+  const reorderSchema = z
+    .object({
+      ids: z.array(z.string().min(1).max(64)).min(1).max(500),
+    })
+    .strict();
+
+  for (const { path, table, key } of REORDER_TABLES) {
+    router.put(
+      `/${path}/reorder`,
+      requireAuth,
+      CONTENT_EDITOR,
+      clinicalLimiter,
+      validate({ body: reorderSchema }),
+      asyncHandler(async (req, res) => {
+        const ids = (req.body as { ids: string[] }).ids;
+        const repo = dataSource.getRepository(table);
+
+        // Verify tat ca id ton tai (chua soft-delete) — tranh stale id.
+        const existing = await repo
+          .createQueryBuilder('r')
+          .where('r.id IN (:...ids)', { ids })
+          .andWhere('r.deleted_at IS NULL')
+          .getMany();
+        if (existing.length !== ids.length) {
+          throw AppError.validation(
+            { providedIds: ids, foundIds: existing.map((r) => r.id) },
+            'Mot so muc khong ton tai hoac da bi xoa',
+          );
+        }
+
+        // Gan position 0..N-1, transaction de all-or-nothing.
+        await dataSource.transaction(async (tx) => {
+          const r = tx.getRepository(table);
+          for (let i = 0; i < ids.length; i++) {
+            await r.update({ id: ids[i] }, { position: i });
+          }
+        });
+
+        await audit.record({
+          actorId: req.user?.id ?? null,
+          action: 'reorder',
+          entity: table,
+          entityId: ids.join(','),
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+
+        res.json({ [key]: { success: true, count: ids.length } });
+      }),
+    );
+  }
+
+  /**
    * ─── Ngan hang cau hoi ────────────────────────────────────────────
    *
    * Khong dua vao `CONTENT_TABLES` vi co quy tac so huu rieng.
