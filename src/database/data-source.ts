@@ -19,6 +19,9 @@ import { BackfillArticleImageByCategory1800000000000 } from './migrations/180000
 import { AddTypeToPartners1810000000000 } from './migrations/1810000000000-AddTypeToPartners.js';
 import { BackfillCourseImageByCategory1820000000000 } from './migrations/1820000000000-BackfillCourseImageByCategory.js';
 import { FixConnectionRequestSchema1830000000000 } from './migrations/1830000000000-FixConnectionRequestSchema.js';
+import { FixNotificationAndDeletionSchema1840000000000 } from './migrations/1840000000000-FixNotificationAndDeletionSchema.js';
+import { FixNotificationLogsSchema1840000001000 } from './migrations/1840000001000-FixNotificationLogsSchema.js';
+import { FixNotificationSchemaLengths1840000002000 } from './migrations/1840000002000-FixNotificationSchemaLengths.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -83,6 +86,9 @@ export const AppDataSource = new DataSource({
     AddTypeToPartners1810000000000,
     BackfillCourseImageByCategory1820000000000,
     FixConnectionRequestSchema1830000000000,
+    FixNotificationAndDeletionSchema1840000000000,
+    FixNotificationLogsSchema1840000001000,
+    FixNotificationSchemaLengths1840000002000,
   ],
   migrationsTableName: 'migrations',
 });
