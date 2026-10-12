@@ -18,6 +18,7 @@ import { AddTerminateFieldsToConnectionRequests1790000000000 } from './migration
 import { BackfillArticleImageByCategory1800000000000 } from './migrations/1800000000000-BackfillArticleImageByCategory.js';
 import { AddTypeToPartners1810000000000 } from './migrations/1810000000000-AddTypeToPartners.js';
 import { BackfillCourseImageByCategory1820000000000 } from './migrations/1820000000000-BackfillCourseImageByCategory.js';
+import { FixConnectionRequestSchema1830000000000 } from './migrations/1830000000000-FixConnectionRequestSchema.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -81,6 +82,7 @@ export const AppDataSource = new DataSource({
     BackfillArticleImageByCategory1800000000000,
     AddTypeToPartners1810000000000,
     BackfillCourseImageByCategory1820000000000,
+    FixConnectionRequestSchema1830000000000,
   ],
   migrationsTableName: 'migrations',
 });

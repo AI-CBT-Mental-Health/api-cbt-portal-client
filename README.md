@@ -138,7 +138,7 @@ api-cbt-portal-client/
 `docker/.env` là file bí mật (đã bị `.gitignore` loại trừ). Lần đầu tiên, **copy từ `.env.example`** rồi sửa các giá trị mặc định cho phù hợp:
 
 ```bash
-cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client
+cd api-cbt-portal-client
 cp .env.example docker/.env
 ```
 
@@ -156,14 +156,14 @@ Mở `docker/.env` và đảm bảo:
 ### Bước 2 — Khởi động stack
 
 ```bash
-cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && docker compose -f docker/docker-compose.yml up -d --build"
+cd api-cbt-portal-client
+wsl -e bash -c "cd api-cbt-portal-client && docker compose -f docker/docker-compose.yml up -d --build"
 ```
 
 Lần đầu chạy sẽ tốn 1-3 phút để pull image MSSQL + build API. Sau đó kiểm tra:
 
 ```bash
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && docker compose -f docker/docker-compose.yml ps"
+wsl -e bash -c "cd api-cbt-portal-client && docker compose -f docker/docker-compose.yml ps"
 ```
 
 Đợi đến khi `cbt-mssql` chuyển sang `healthy` (healthcheck mất tối đa 45-60s) thì API mới bắt đầu chạy.
@@ -173,7 +173,7 @@ wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && 
 API container **không tự chạy migration** lúc start. Sau khi MSSQL healthy, chạy thủ công từ host:
 
 ```bash
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && npm run migration:run"
+wsl -e bash -c "cd api-cbt-portal-client && npm run migration:run"
 ```
 
 > Script sẽ tự guard `migration:check` — phát hiện nếu có file trong `src/database/migrations/` chưa được đăng ký trong `data-source.ts`.
@@ -181,7 +181,7 @@ wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && 
 ### Bước 4 — Seed dữ liệu (tuỳ chọn)
 
 ```bash
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && npm run seed"
+wsl -e bash -c "cd api-cbt-portal-client && npm run seed"
 ```
 
 Lệnh này đọc 20 file JSON từ `../cbt-portal-client/public/_legacy/data/` (hoặc `public/data/` fallback) rồi nạp vào DB, đồng thời tạo 4 tài khoản demo:
@@ -212,19 +212,19 @@ xdg-open http://localhost:8000/api/docs     # hoặc mở trực tiếp trên Wi
 
 ```bash
 # Xem log realtime (Ctrl+C để thoát)
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && docker compose -f docker/docker-compose.yml logs -f"
+wsl -e bash -c "cd api-cbt-portal-client && docker compose -f docker/docker-compose.yml logs -f"
 
 # Chỉ log của API
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && docker compose -f docker/docker-compose.yml logs -f api"
+wsl -e bash -c "cd api-cbt-portal-client && docker compose -f docker/docker-compose.yml logs -f api"
 
 # Tắt stack (giữ volume)
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && docker compose -f docker/docker-compose.yml stop"
+wsl -e bash -c "cd api-cbt-portal-client && docker compose -f docker/docker-compose.yml stop"
 
 # Tắt + xoá container (giữ volume MSSQL/Redis)
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && docker compose -f docker/docker-compose.yml down"
+wsl -e bash -c "cd api-cbt-portal-client && docker compose -f docker/docker-compose.yml down"
 
 # Tắt + xoá container + xoá volume (reset sạch)
-wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && docker compose -f docker/docker-compose.yml down -v"
+wsl -e bash -c "cd api-cbt-portal-client && docker compose -f docker/docker-compose.yml down -v"
 ```
 
 ---
@@ -241,7 +241,7 @@ wsl -e bash -c "cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client && 
 ### Bước 2 — Cấu hình `.env`
 
 ```bash
-cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client
+cd api-cbt-portal-client
 cp .env.example .env
 ```
 
@@ -256,7 +256,7 @@ Sửa các giá trị sau trong `.env`:
 ### Bước 3 — Cài dependency + migration + seed
 
 ```bash
-cd /mnt/d/Sources/ai-cbt-mental-health/api-cbt-portal-client
+cd api-cbt-portal-client
 
 # Cài (CI/ll giống production)
 npm ci

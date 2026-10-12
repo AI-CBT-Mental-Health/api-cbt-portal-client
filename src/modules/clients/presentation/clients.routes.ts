@@ -488,6 +488,61 @@ export function createClientsRouter(dataSource: DataSource): Router {
         ),
       );
 
+      // Sync denormalized score tren `client_profiles.phq9_score` de:
+      //   1. `IntakeGuard` o FE (src/shared/components/IntakeGuard.jsx) check
+      //      `profile.phq9Score != null` qua `GET /dashboard/client` de quyet
+      //      dinh redirect sau intake. Neu khong update, client se bi ket o
+      //      intake loop vinh vien.
+      //   2. `GET /counselors/match/ranked` va `GET /dashboard/client` doc
+      //      phq9_score tu profile de matching/UI (tranh phai query phq9_assessments
+      //      moi lan).
+      //
+      // Mot so client (vi du `demo-client` tu `run-seeds.ts` hay user tu dang
+      // ky truc tiep ma chua co intake wizard) co the CHUA co `client_profiles`
+      // row. `update()` se im lang bo qua → IntakeGuard van redirect loop.
+      // Fix: UPSERT pattern — update neu co, nguoc lai insert row moi voi
+      // `anonCode` duy nhat (UNIQUE constraint).
+      const existingProfile = await clientProfileRepo.findOne({ where: { userId: clientId } });
+      if (existingProfile) {
+        await clientProfileRepo.update(
+          { userId: clientId },
+          { phq9Score: result.score, severity: result.severity.severity },
+        );
+      } else {
+        // anonCode: 8 ky tu ngau nhien lowercase, them prefix 'c-' de de
+        // nhan diet. id cung can theo pattern (xem `run-seeds.ts` dung
+        // `clp-${userId}`). Tranh xung dot UNIQUE bang cach them timestamp
+        // ngau nhien vao id.
+        const anonCode = `c-${Math.random().toString(36).slice(2, 10)}`;
+        const profileId = `clp-${clientId}-${Date.now().toString(36)}`;
+        try {
+          await clientProfileRepo.save(
+            clientProfileRepo.create({
+              id: profileId,
+              userId: clientId,
+              phq9Score: result.score,
+              severity: result.severity.severity,
+              status: 'active',
+              totalSessions: 0,
+              anonCode,
+            }),
+          );
+        } catch (upsertErr) {
+          // Trung anonCode (xac suat rat thap) hoac loi khac — fallback ve
+          // update-only de khong block user. Log de trace.
+          logger.warn(
+            { err: upsertErr, clientId },
+            'Tao client_profiles row moi that bai, thu update-only',
+          );
+          await clientProfileRepo
+            .createQueryBuilder()
+            .update(ClientProfile)
+            .set({ phq9Score: result.score, severity: result.severity.severity })
+            .where('user_id = :uid', { uid: clientId })
+            .execute();
+        }
+      }
+
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',
