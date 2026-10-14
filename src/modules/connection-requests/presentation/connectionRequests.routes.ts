@@ -47,6 +47,7 @@ import { pickAndCreateProposedSession } from '../application/slotPicker.js';
 import { runSchedulingOrchestrator, OrchestratorTimeoutError } from '../application/toolOrchestrator.js';
 import { RaceService } from '../application/raceService.js';
 import { logger } from '../../../core/logger/logger.js';
+import { ChatService } from '../../chat/domain/chatService.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const CLIENT_ONLY = roleGuard('client');
@@ -88,6 +89,7 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
   const userRepo = dataSource.getRepository(User);
   const clientProfileRepo = dataSource.getRepository(ClientProfile);
   const alertRepo = dataSource.getRepository(Alert);
+  const chatService = new ChatService(dataSource);
   const audit = new AuditService(dataSource);
 
   /**
@@ -314,6 +316,14 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           counselorId: actorId,
         });
 
+        // Phase 7.2: tao chat thread ngay khi race winner accept (chat unlock).
+        let raceChatThread: Awaited<ReturnType<ChatService['getOrCreateThread']>> | null = null;
+        try {
+          raceChatThread = await chatService.getOrCreateThread(winner.clientId, winner.counselorId);
+        } catch (err) {
+          logger.warn({ err, clientId: winner.clientId, counselorId: winner.counselorId }, 'Race accept: getOrCreateThread failed');
+        }
+
         // Tra response cho FE (Phase 5B LLM scheduling se chen sau)
         return res.json({
           request: {
@@ -326,6 +336,7 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
             raceGroupId: request.raceGroupId,
             losers: losers.map((l) => ({ id: l.id, counselorId: l.counselorId })),
           },
+          chatThreadId: raceChatThread?.id ?? null,
         });
       }
 
@@ -346,6 +357,17 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         { userId: request.clientId },
         { assignedCounselorId: request.counselorId },
       );
+
+      // 2b. Tao chat thread ngay — client co the chat voi counselor khong
+      //     can book session. Thread se la single source of truth cho chat.
+      let chatThread: Awaited<ReturnType<ChatService['getOrCreateThread']>> | null = null;
+      try {
+        chatThread = await chatService.getOrCreateThread(request.clientId, request.counselorId);
+      } catch (err) {
+        // Non-fatal: thread creation failure khong block accept flow.
+        // Log va tiep tuc.
+        logger.warn({ err, clientId: request.clientId, counselorId: request.counselorId }, 'Accept: getOrCreateThread failed');
+      }
 
       // 3. Lay danh sach peer pending CUNG CLIENT truoc khi cancel, de audit
       //    tung request (option A — audit tung peer-cancel).
@@ -388,6 +410,9 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       }
 
       // 5. Alert cho client biet da ket noi.
+      //    Phase 7.2 (chat unlock): chat khong con can book session — client
+      //    co the mo chat ngay khi counselor accept. Thread da duoc tao o
+      //    step 2b; alert chi can chi dan FE mo /client/chat/<threadId>.
       await alertRepo.save(
         alertRepo.create({
           id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -398,8 +423,8 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           title: `${counselorName} đã chấp nhận yêu cầu kết nối`,
           description:
             request.message
-              ? `Tin nhắn của bạn: "${request.message}". Bạn có thể liên hệ tham vấn viên qua mục Phiên hoặc Chat.`
-              : 'Bạn có thể liên hệ tham vấn viên qua mục Phiên hoặc Chat.',
+              ? `Tin nhắn của bạn: "${request.message}". Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.`
+              : 'Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.',
           triggeredAt: now,
           status: 'pending',
           assignedToId: request.clientId,
@@ -564,6 +589,9 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         },
         peerCancelled: peerPending.map((p) => p.id),
         proposedSession,
+        // Phase 7.2: tra threadId de FE mo chat ngay (chat unlock — khong
+        // can book session). Null neu thread creation failed (non-fatal).
+        chatThreadId: chatThread?.id ?? null,
       });
     }),
   );
