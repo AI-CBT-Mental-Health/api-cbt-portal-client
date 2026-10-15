@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
 
-export class InitialSchema1792091571416 implements MigrationInterface {
-    name = 'InitialSchema1792091571416'
+export class RefactorRelationHelpersAndEntities1792094511887 implements MigrationInterface {
+    name = 'RefactorRelationHelpersAndEntities1792094511887'
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(`CREATE TABLE "users" ("id" nvarchar(64) NOT NULL, "created_at" datetime2 NOT NULL CONSTRAINT "DF_c9b5b525a96ddc2c5647d7f7fa5" DEFAULT getdate(), "updated_at" datetime2 NOT NULL CONSTRAINT "DF_6d596d799f9cb9dac6f7bf7c23c" DEFAULT getdate(), "deleted_at" datetime2, "email" nvarchar(255) NOT NULL, "password_hash" nvarchar(255) NOT NULL, "full_name" nvarchar(255) NOT NULL, "phone" nvarchar(20), "avatar" nvarchar(500), "image_public_id" nvarchar(200), "role" nvarchar(20) NOT NULL, "status" nvarchar(20) NOT NULL CONSTRAINT "DF_3676155292d72c67cd4e090514f" DEFAULT 'active', "failed_login_attempts" int NOT NULL CONSTRAINT "DF_89b16e8d4a327c17ccf9e7d7ac5" DEFAULT 0, "locked_until" datetime2, "last_login_at" datetime2, "joined_at" datetime2, CONSTRAINT "UQ_97672ac88f789774dd47f7c8be3" UNIQUE ("email"), CONSTRAINT "PK_a3ffb1c0c8416b9fc6f907b7433" PRIMARY KEY ("id"))`);
