@@ -1,6 +1,6 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import type { User } from './User.js';
 
 /**
  * Bang lien ket M2M giua supervisor va counselor.
@@ -12,14 +12,14 @@ export class SupervisorCounselor extends AppBaseEntity {
   @Column({ name: 'supervisor_id', type: 'nvarchar', length: 64 })
   supervisorId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'supervisor_id' })
-  supervisor!: User;
+  supervisor!: Relation<any>;
 
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64 })
   counselorId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'counselor_id' })
-  counselor!: User;
+  counselor!: Relation<any>;
 }

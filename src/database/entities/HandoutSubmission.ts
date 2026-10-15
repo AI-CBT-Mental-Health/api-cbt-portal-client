@@ -1,7 +1,7 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
-import { HandoutDefinition } from './HandoutDefinition.js';
+import type { User  } from './User.js';
+import type { HandoutDefinition  } from './HandoutDefinition.js';
 
 /** Ban dien handout da nop. */
 @Entity('handout_submissions')
@@ -10,16 +10,16 @@ export class HandoutSubmission extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64 })
   clientId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User;
+  client!: Relation<any>
 
   @Column({ name: 'handout_id', type: 'nvarchar', length: 64 })
   handoutId!: string;
 
-  @ManyToOne(() => HandoutDefinition, { onDelete: 'CASCADE' })
+  @ManyToOne('HandoutDefinition', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'handout_id' })
-  handout!: HandoutDefinition;
+  handout!: Relation<any>
 
   @Column({ name: 'session_id', type: 'nvarchar', length: 64, nullable: true })
   sessionId!: string | null;

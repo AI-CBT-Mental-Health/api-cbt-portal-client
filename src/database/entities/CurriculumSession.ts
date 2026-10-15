@@ -1,6 +1,6 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { TreatmentCurriculum } from './TreatmentCurriculum.js';
+import type { TreatmentCurriculum  } from './TreatmentCurriculum.js';
 
 @Entity('curriculum_sessions')
 @Index(['curriculumId', 'number'])
@@ -8,11 +8,11 @@ export class CurriculumSession extends AppBaseEntity {
   @Column({ name: 'curriculum_id', type: 'nvarchar', length: 64 })
   curriculumId!: string;
 
-  @ManyToOne(() => TreatmentCurriculum, (curriculum) => curriculum.sessions, {
+  @ManyToOne('TreatmentCurriculum', (curriculum) => (curriculum as any).sessions, {
     onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'curriculum_id' })
-  curriculum!: TreatmentCurriculum;
+  curriculum!: Relation<any>
 
   @Column({ type: 'int' })
   number!: number;

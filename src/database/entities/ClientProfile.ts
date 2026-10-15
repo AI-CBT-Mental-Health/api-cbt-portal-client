@@ -1,6 +1,5 @@
-import { Column, Entity, JoinColumn, ManyToOne, OneToOne } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, OneToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
 
 /** Profile chuyen bien cho client (benh nhan). */
 @Entity('client_profiles')
@@ -8,9 +7,9 @@ export class ClientProfile extends AppBaseEntity {
   @Column({ name: 'user_id', type: 'nvarchar', length: 64, unique: true })
   userId!: string;
 
-  @OneToOne(() => User, (user) => user.clientProfile, { onDelete: 'CASCADE' })
+  @OneToOne('User', (user) => (user as any).clientProfile, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'user_id' })
-  user!: User;
+  user!: Relation<any>;
 
   @Column({ type: 'int', nullable: true })
   age!: number | null;
@@ -47,7 +46,7 @@ export class ClientProfile extends AppBaseEntity {
   @Column({ name: 'assigned_counselor_id', type: 'nvarchar', length: 64, nullable: true })
   assignedCounselorId!: string | null;
 
-  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @ManyToOne('User', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'assigned_counselor_id' })
-  assignedCounselor!: User | null;
+  assignedCounselor!: Relation<any> | null;
 }

@@ -609,13 +609,13 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
 
       // Tránh duplicate enrollments: counselor bấm "Giao" 2 lần liên tiếp
       // không được tạo 2 row enrollment trùng `clientId+curriculumId`. Nếu
-      // đã có row active → trả về 200 + row cũ (idempotent), nếu đã có
-      // row archived/cancelled → bỏ qua.
+      // đã có row active/completed/paused/dropped → trả về 200 + row cũ
+      // (idempotent). Nếu không có → tạo mới ở trạng thái 'active'.
       const existing = await enrollmentRepo.findOne({
         where: { clientId: body.clientId, curriculumId: body.curriculumId },
         order: { createdAt: 'DESC' },
       });
-      if (existing && existing.status !== 'cancelled' && existing.status !== 'archived') {
+      if (existing) {
         // Idempotent: trả về row hiện tại, status 200 (không phải 201).
         return res.status(200).json(existing);
       }

@@ -1,6 +1,6 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import type { User  } from './User.js';
 
 /** Stanley-Brown Safety Plan — 6 buoc. Provider Guide p.47 + p.135. */
 @Entity('safety_plans')
@@ -9,9 +9,9 @@ export class SafetyPlanEntity extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64 })
   clientId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User;
+  client!: Relation<any>
 
   @Column({ name: 'warning_signs', type: 'simple-json', nullable: true })
   warningSigns!: string[] | null;

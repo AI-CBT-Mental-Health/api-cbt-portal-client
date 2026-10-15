@@ -97,11 +97,11 @@ export class FixNotificationAndDeletionSchema1840000000000 implements MigrationI
     // Them cot thieu (idempotent).
     await queryRunner.query(`
       IF COL_LENGTH('notification_preferences', 'web_push_enabled') IS NULL
-        ALTER TABLE notification_preferences ADD web_push_enabled bit NOT NULL CONSTRAINT DF_np_webpush DEFAULT 1
+        ALTER TABLE notification_preferences ADD web_push_enabled bit NOT NULL CONSTRAINT DF_np_webpush_v2 DEFAULT 1
     `);
     await queryRunner.query(`
       IF COL_LENGTH('notification_preferences', 'in_app_enabled') IS NULL
-        ALTER TABLE notification_preferences ADD in_app_enabled bit NOT NULL CONSTRAINT DF_np_inapp DEFAULT 1
+        ALTER TABLE notification_preferences ADD in_app_enabled bit NOT NULL CONSTRAINT DF_np_inapp_v2 DEFAULT 1
     `);
     await queryRunner.query(`
       IF COL_LENGTH('notification_preferences', 'phone_number') IS NULL
@@ -117,10 +117,20 @@ export class FixNotificationAndDeletionSchema1840000000000 implements MigrationI
     `);
     await queryRunner.query(`
       IF COL_LENGTH('notification_preferences', 'locale') IS NULL
-        ALTER TABLE notification_preferences ADD locale nvarchar(8) NOT NULL CONSTRAINT DF_np_locale DEFAULT 'vi'
+        ALTER TABLE notification_preferences ADD locale nvarchar(8) NOT NULL CONSTRAINT DF_np_locale_v2 DEFAULT 'vi'
     `);
 
     // ── 2) deletion_requests ────────────────────────────────────────────
+    // ALTER COLUMN bi chan boi index chua cot status (neu index ton tai).
+    // Can drop index truoc, alter, roi recreate.
+    await queryRunner.query(`
+      IF EXISTS (
+        SELECT 1 FROM sys.indexes
+        WHERE object_id = OBJECT_ID('deletion_requests') AND name = 'IX_dr_scheduled_status'
+      ) BEGIN
+        DROP INDEX IX_dr_scheduled_status ON deletion_requests
+      END
+    `);
     // Doi ten scheduled_at -> scheduled_deletion_at (entity dung ten nay).
     await queryRunner.query(`
       IF COL_LENGTH('deletion_requests', 'scheduled_at') IS NOT NULL
@@ -135,6 +145,15 @@ export class FixNotificationAndDeletionSchema1840000000000 implements MigrationI
           AND c.name = 'status' AND c.max_length <> 16
       ) BEGIN
         ALTER TABLE deletion_requests ALTER COLUMN status nvarchar(16) NOT NULL
+      END
+    `);
+    // Recreate index sau alter.
+    await queryRunner.query(`
+      IF NOT EXISTS (
+        SELECT 1 FROM sys.indexes
+        WHERE object_id = OBJECT_ID('deletion_requests') AND name = 'IX_dr_scheduled_status'
+      ) BEGIN
+        CREATE INDEX IX_dr_scheduled_status ON deletion_requests (scheduled_deletion_at, status)
       END
     `);
 

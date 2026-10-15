@@ -1,6 +1,6 @@
 import { Column, Entity, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { QuizQuestion } from './QuizQuestion.js';
+import type { QuizQuestion  } from './QuizQuestion.js';
 
 @Entity('quizzes')
 export class Quiz extends AppBaseEntity {
@@ -17,6 +17,6 @@ export class Quiz extends AppBaseEntity {
   @Column({ name: 'show_feedback', type: 'nvarchar', length: 20, default: 'after-submit' })
   showFeedback!: string;
 
-  @OneToMany(() => QuizQuestion, (question) => question.quiz, { cascade: true })
+  @OneToMany('QuizQuestion', (question) => (question as any).quiz, { cascade: true })
   questions!: QuizQuestion[];
 }

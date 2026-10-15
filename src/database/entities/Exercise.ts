@@ -1,6 +1,6 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import type { User  } from './User.js';
 
 /** Bai tap (homework) gan cho benh nhan. */
 @Entity('exercises')
@@ -9,9 +9,9 @@ export class Exercise extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64 })
   clientId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User;
+  client!: Relation<any>
 
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64, nullable: true })
   counselorId!: string | null;

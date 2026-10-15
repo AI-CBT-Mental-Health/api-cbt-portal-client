@@ -1,11 +1,11 @@
-import { Column, Entity, Index, OneToMany, OneToOne } from 'typeorm';
+import { Column, Entity, Index, OneToMany, OneToOne, Relation } from 'typeorm';
 import type { Role, UserStatus } from '../../config/constants.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { RefreshToken } from './RefreshToken.js';
-import { ClientProfile } from './ClientProfile.js';
-import { CounselorProfile } from './CounselorProfile.js';
-import { SupervisorProfile } from './SupervisorProfile.js';
-import { AdminProfile } from './AdminProfile.js';
+import type { RefreshToken } from './RefreshToken.js';
+import type { ClientProfile  } from './ClientProfile.js';
+import type { CounselorProfile  } from './CounselorProfile.js';
+import type { SupervisorProfile  } from './SupervisorProfile.js';
+import type { AdminProfile  } from './AdminProfile.js';
 
 @Entity('users')
 @Index(['email'], { unique: true })
@@ -47,18 +47,20 @@ export class User extends AppBaseEntity {
   @Column({ name: 'joined_at', type: 'datetime2', nullable: true })
   joinedAt!: Date | null;
 
-  @OneToMany(() => RefreshToken, (token) => token.user)
+  // RefreshToken: tranh circular import bang cach dung type-only cho decorator.
+  // TypeORM chap nhan chi specifier duoi dang string.
+  @OneToMany('RefreshToken', (token) => (token as any).user)
   refreshTokens!: RefreshToken[];
 
-  @OneToOne(() => ClientProfile, (profile) => profile.user)
-  clientProfile!: ClientProfile | null;
+  @OneToOne('ClientProfile', (profile) => (profile as any).user)
+  clientProfile!: Relation<any> | null;
 
-  @OneToOne(() => CounselorProfile, (profile) => profile.user)
-  counselorProfile!: CounselorProfile | null;
+  @OneToOne('CounselorProfile', (profile) => (profile as any).user)
+  counselorProfile!: Relation<any> | null;
 
-  @OneToOne(() => SupervisorProfile, (profile) => profile.user)
-  supervisorProfile!: SupervisorProfile | null;
+  @OneToOne('SupervisorProfile', (profile) => (profile as any).user)
+  supervisorProfile!: Relation<any> | null;
 
-  @OneToOne(() => AdminProfile, (profile) => profile.user)
-  adminProfile!: AdminProfile | null;
+  @OneToOne('AdminProfile', (profile) => (profile as any).user)
+  adminProfile!: Relation<any> | null;
 }

@@ -1,7 +1,7 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
-import { RecurringRule } from './RecurringRule.js';
+import type { User  } from './User.js';
+import type { RecurringRule  } from './RecurringRule.js';
 
 /** Buoi dieu tri / buoi hoc. */
 @Entity('therapy_sessions')
@@ -11,9 +11,9 @@ export class TherapySession extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64, nullable: true })
   clientId!: string | null;
 
-  @ManyToOne(() => User, { nullable: true, onDelete: 'CASCADE' })
+  @ManyToOne('User', { nullable: true, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User | null;
+  client!: Relation<any> | null;
 
   @Column({ name: 'client_name', type: 'nvarchar', length: 255, nullable: true })
   clientName!: string | null;
@@ -21,9 +21,9 @@ export class TherapySession extends AppBaseEntity {
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64, nullable: true })
   counselorId!: string | null;
 
-  @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+  @ManyToOne('User', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'counselor_id' })
-  counselor!: User | null;
+  counselor!: Relation<any> | null;
 
   @Column({ name: 'course_id', type: 'nvarchar', length: 64, nullable: true })
   courseId!: string | null;
@@ -57,7 +57,7 @@ export class TherapySession extends AppBaseEntity {
   @Column({ name: 'recurring_rule_id', type: 'nvarchar', length: 64, nullable: true })
   recurringRuleId!: string | null;
 
-  @ManyToOne(() => RecurringRule, { nullable: true, onDelete: 'SET NULL' })
+  @ManyToOne('RecurringRule', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'recurring_rule_id' })
-  recurringRule!: RecurringRule | null;
+  recurringRule!: Relation<any> | null;
 }

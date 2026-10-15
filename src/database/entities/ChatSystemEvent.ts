@@ -1,6 +1,6 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { ChatThread } from './ChatThread.js';
+import type { ChatThread  } from './ChatThread.js';
 
 /**
  * ChatSystemEvent — system-generated message trong thread (vd: "đã giao
@@ -23,9 +23,9 @@ export class ChatSystemEvent extends AppBaseEntity {
   @Column({ name: 'thread_id', type: 'nvarchar', length: 64 })
   threadId!: string;
 
-  @ManyToOne(() => ChatThread, { onDelete: 'CASCADE' })
+  @ManyToOne('ChatThread', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'thread_id' })
-  thread!: ChatThread;
+  thread!: Relation<any>
 
   @Column({ name: 'kind', type: 'nvarchar', length: 32 })
   kind!: 'curriculum' | 'quiz';

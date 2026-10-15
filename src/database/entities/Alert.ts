@@ -1,6 +1,6 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import type { User  } from './User.js';
 
 /** Canh bao an toan — tu crisis detector hoac thu cong tu counselor. */
 @Entity('alerts')
@@ -10,9 +10,9 @@ export class Alert extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64, nullable: true })
   clientId!: string | null;
 
-  @ManyToOne(() => User, { nullable: true, onDelete: 'CASCADE' })
+  @ManyToOne('User', { nullable: true, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User | null;
+  client!: Relation<any> | null;
 
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64, nullable: true })
   counselorId!: string | null;

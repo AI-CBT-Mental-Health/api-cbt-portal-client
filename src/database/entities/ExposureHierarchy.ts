@@ -1,7 +1,7 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import type { ExposureType } from '../../config/constants.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import type { User  } from './User.js';
 
 /** Fear Hierarchy (chuoi khu hoang) — Provider Guide Module 14. */
 @Entity('exposure_hierarchies')
@@ -10,9 +10,9 @@ export class ExposureHierarchy extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64 })
   clientId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User;
+  client!: Relation<any>
 
   @Column({ name: 'site', type: 'nvarchar', length: 500, nullable: true })
   site!: string | null;

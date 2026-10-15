@@ -1,6 +1,6 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import type { User  } from './User.js';
 
 /**
  * Maintenance Plan + Relapse Prevention — Module 14 Ending Treatment.
@@ -12,9 +12,9 @@ export class MaintenancePlan extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64 })
   clientId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User;
+  client!: Relation<any>
 
   /** Ky tu phong ngua tai phat — 5 cau hoi. */
   @Column({ name: 'relapse_prevention', type: 'simple-json', nullable: true })

@@ -15,6 +15,8 @@
     "migration:run": "tsx src/database/cli/run-migrations.ts",
     "migration:check": "tsx scripts/check-migrations-registered.ts",
     "migration:revert": "tsx src/database/cli/revert-migration.ts",
+    "migration:generate": "typeorm-ts-node-esm migration:generate -d src/database/data-source.ts",
+    "migration:create": "typeorm-ts-node-esm migration:create",
     "seed": "tsx src/database/seeds/run-seeds.ts",
     "db:reset": "tsx src/database/cli/db-reset.ts",
     "db:fix-partners": "tsx src/database/cli/fix-partners-data.ts",

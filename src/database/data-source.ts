@@ -3,25 +3,6 @@ import { DataSource } from 'typeorm';
 import { env, isProduction } from '../config/env.js';
 import { logger } from '../core/logger/logger.js';
 import { ENTITIES } from './entities/index.js';
-import { InitialSchema1700000000000 } from './migrations/1700000000000-InitialSchema.js';
-import { AddProposedStatusToTherapySessions1746800000000 } from './migrations/1746800000000-AddProposedStatusToTherapySessions.js';
-import { MakeQuizQuestionQuizIdNullable } from './migrations/1770000000000-MakeQuizQuestionQuizIdNullable.js';
-import { CreateConnectionRequests } from './migrations/1739000000000-CreateConnectionRequests.js';
-import { AddRaceGroupToConnectionRequests1750000001000 } from './migrations/1750000001000-AddRaceGroupToConnectionRequests.js';
-import { CreateCounselorKeysTable1750000002000 } from './migrations/1750000002000-CreateCounselorKeysTable.js';
-import { CreateChatTables1750000000000 as CreateChatTables } from './migrations/1750000000000-CreateChatTables.js';
-import { CreateNotificationTables1750000003000 as CreateNotificationTables } from './migrations/1750000003000-CreateNotificationTables.js';
-import { CreateRetentionAndArchiveSchema1780000000000 as CreateRetentionAndArchiveSchema } from './migrations/1780000000000-CreateRetentionAndArchiveSchema.js';
-import { CreateChatSystemEventsTable1780000000000 as CreateChatSystemEventsTable } from './migrations/1780000000000-CreateChatSystemEventsTable.js';
-import { AddImagePublicId1781000000000 } from './migrations/1781000000000-AddImagePublicId.js';
-import { AddTerminateFieldsToConnectionRequests1790000000000 } from './migrations/1790000000000-AddTerminateFieldsToConnectionRequests.js';
-import { BackfillArticleImageByCategory1800000000000 } from './migrations/1800000000000-BackfillArticleImageByCategory.js';
-import { AddTypeToPartners1810000000000 } from './migrations/1810000000000-AddTypeToPartners.js';
-import { BackfillCourseImageByCategory1820000000000 } from './migrations/1820000000000-BackfillCourseImageByCategory.js';
-import { FixConnectionRequestSchema1830000000000 } from './migrations/1830000000000-FixConnectionRequestSchema.js';
-import { FixNotificationAndDeletionSchema1840000000000 } from './migrations/1840000000000-FixNotificationAndDeletionSchema.js';
-import { FixNotificationLogsSchema1840000001000 } from './migrations/1840000001000-FixNotificationLogsSchema.js';
-import { FixNotificationSchemaLengths1840000002000 } from './migrations/1840000002000-FixNotificationSchemaLengths.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
@@ -52,7 +33,7 @@ export const AppDataSource = new DataSource({
   namingStrategy: new SnakeNamingStrategy(),
 
   options: {
-    encrypt: !isProduction,
+    encrypt: false,
     trustServerCertificate: true,
     enableArithAbort: true,
   },
@@ -65,31 +46,10 @@ export const AppDataSource = new DataSource({
     },
   },
 
-  // Migration phai khai bao TRUOC `initialize()`. TypeORM 1.x chi build
-  // `dataSource.migrations` mot lan trong `initialize()` tu `options.migrations`
-  // — goi `setOptions({ migrations })` sau do se bi bo qua (CLI migration
-  // da gap loi nay: `applied: 0` ma schema khong tao gi).
-  migrations: [
-    InitialSchema1700000000000,
-    MakeQuizQuestionQuizIdNullable,
-    CreateConnectionRequests,
-    AddProposedStatusToTherapySessions1746800000000,
-    AddRaceGroupToConnectionRequests1750000001000,
-    CreateCounselorKeysTable1750000002000,
-    CreateChatTables,
-    CreateNotificationTables,
-    CreateRetentionAndArchiveSchema,
-    CreateChatSystemEventsTable,
-    AddImagePublicId1781000000000,
-    AddTerminateFieldsToConnectionRequests1790000000000,
-    BackfillArticleImageByCategory1800000000000,
-    AddTypeToPartners1810000000000,
-    BackfillCourseImageByCategory1820000000000,
-    FixConnectionRequestSchema1830000000000,
-    FixNotificationAndDeletionSchema1840000000000,
-    FixNotificationLogsSchema1840000001000,
-    FixNotificationSchemaLengths1840000002000,
-  ],
+  // Migration se duoc them vao day sau khi `migration:generate` tao file.
+  // Hien tai de trong de CLI co the so sanh entity voi DB (empty) va sinh
+  // ra migration dau tien.
+  migrations: [],
   migrationsTableName: 'migrations',
 });
 

@@ -1,10 +1,25 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, basename } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const migrationsDir = join(here, '..', 'migrations');
-const dataSourcePath = join(here, '..', 'data-source.ts');
+// Khi build, data-source.ts va migrations/ nam o src/.
+// Tu dist/database/cli/ can len 3 cap de vao src/database/.
+const migrationCandidates = [
+  join(here, '..', '..', '..', 'src', 'database', 'migrations'),
+  join(here, '..', '..', 'src', 'database', 'migrations'),
+  join(here, '..', 'migrations'),
+];
+const migrationsDir =
+  migrationCandidates.find((p) => existsSync(p)) ?? migrationCandidates[0]!;
+
+const candidates = [
+  join(here, '..', '..', '..', 'src', 'database', 'data-source.ts'),
+  join(here, '..', '..', 'src', 'database', 'data-source.ts'),
+  join(here, '..', 'data-source.ts'),
+];
+const dataSourcePath =
+  candidates.find((p) => existsSync(p)) ?? candidates[0]!;
 
 /**
  * Quét tất cả file `<timestamp>-<Name>.ts` trong folder migrations/ và extract

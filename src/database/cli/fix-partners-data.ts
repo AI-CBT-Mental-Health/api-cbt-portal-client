@@ -82,7 +82,12 @@ async function main() {
       typeof p.type === 'string' && ALLOWED_TYPES.has(p.type) ? p.type : 'association';
     const result = await partnerRepo.update(
       { id: p.id },
-      { name: String(p.name), logo: null, url: website, type: partnerType },
+      {
+        name: String(p.name),
+        logo: null,
+        url: website,
+        type: partnerType as 'association' | 'government' | 'international' | 'academic',
+      },
     );
     if (result.affected) updated += result.affected;
   }
