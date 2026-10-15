@@ -1,6 +1,7 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import type { QuizAssignment  } from './QuizAssignment.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { QuizAssignment } from './QuizAssignment.js';
 
 /** Lan lam bai cua client. */
 @Entity('quiz_attempts')
@@ -9,11 +10,11 @@ export class QuizAttempt extends AppBaseEntity {
   @Column({ name: 'assignment_id', type: 'nvarchar', length: 64 })
   assignmentId!: string;
 
-  @ManyToOne('QuizAssignment', (assignment) => (assignment as any).attempts, {
+  @ManyToOne('QuizAssignment', relationRef('attempts'), {
     onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'assignment_id' })
-  assignment!: Relation<any>
+  assignment!: Relation<QuizAssignment>
 
   @Column({ name: 'started_at', type: 'datetime2', nullable: true })
   startedAt!: Date | null;

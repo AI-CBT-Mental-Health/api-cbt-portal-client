@@ -1,7 +1,8 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import type { User  } from './User.js';
-import type { ChatThread  } from './ChatThread.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { User } from './User.js';
+import type { ChatThread } from './ChatThread.js';
 
 /**
  * ChatMessage — tin nhan trong 1 ChatThread.
@@ -25,9 +26,9 @@ export class ChatMessage extends AppBaseEntity {
   @Column({ name: 'thread_id', type: 'nvarchar', length: 64 })
   threadId!: string;
 
-  @ManyToOne('ChatThread', (t) => (t as any).messages, { onDelete: 'CASCADE' })
+  @ManyToOne('ChatThread', relationRef('messages'), { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'thread_id' })
-  thread!: Relation<any>
+  thread!: Relation<ChatThread>
 
   /** Nguoi gui tin nhan. */
   @Column({ name: 'sender_id', type: 'nvarchar', length: 64 })
@@ -35,7 +36,7 @@ export class ChatMessage extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'sender_id' })
-  sender!: Relation<any>
+  sender!: Relation<User>
 
   /**
    * Role cua nguoi gui: 'client' | 'counselor'.

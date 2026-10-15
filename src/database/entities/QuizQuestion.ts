@@ -1,7 +1,8 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import type { QuizQuestionType } from '../../config/constants.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import type { Quiz  } from './Quiz.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { Quiz } from './Quiz.js';
 
 /**
  * Cau hoi quiz. `type` la discriminator cho 14 loai cau
@@ -22,9 +23,9 @@ export class QuizQuestion extends AppBaseEntity {
   @Column({ name: 'quiz_id', type: 'nvarchar', length: 64, nullable: true })
   quizId!: string | null;
 
-  @ManyToOne('Quiz', (quiz) => (quiz as any).questions, { onDelete: 'CASCADE' })
+  @ManyToOne('Quiz', relationRef('questions'), { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'quiz_id' })
-  quiz!: Relation<any>
+  quiz!: Relation<Quiz>
 
   @Column({ type: 'nvarchar', length: 16 })
   type!: QuizQuestionType;

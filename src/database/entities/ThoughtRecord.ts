@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
 
@@ -15,7 +16,7 @@ export class ThoughtRecord extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ type: 'nvarchar', length: 16, default: '3col' })
   kind!: '3col' | '7col';

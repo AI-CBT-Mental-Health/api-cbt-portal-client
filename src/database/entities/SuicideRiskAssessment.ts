@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import type { RiskLevel } from '../../config/constants.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
@@ -19,7 +20,7 @@ export class SuicideRiskAssessment extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   /** Y tuong tu sat trong 30 ngay qua. */
   @Column({ type: 'bit', default: false })
@@ -53,7 +54,7 @@ export class SuicideRiskAssessment extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'assessed_by' })
-  assessedBy!: Relation<any>
+  assessedBy!: Relation<User>
 
   @Column({ name: 'assessed_at', type: 'datetime2' })
   assessedAt!: Date;

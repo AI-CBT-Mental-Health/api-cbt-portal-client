@@ -1,7 +1,8 @@
-import { Column, Entity, JoinColumn, ManyToOne, OneToMany, Relation } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import type { User  } from './User.js';
-import type { CurriculumSession  } from './CurriculumSession.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { User } from './User.js';
+import type { CurriculumSession } from './CurriculumSession.js';
 
 /** Curriculum trieu chung — Provider Guide Appendix B. */
 @Entity('treatment_curricula')
@@ -52,8 +53,8 @@ export class TreatmentCurriculum extends AppBaseEntity {
 
   @ManyToOne('User', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'author_counselor_id' })
-  authorCounselor!: Relation<any> | null;
+  authorCounselor!: Relation<User> | null;
 
-  @OneToMany('CurriculumSession', (session) => (session as any).curriculum, { cascade: true })
+  @OneToMany('CurriculumSession', relationRef('curriculum'), { cascade: true })
   sessions!: CurriculumSession[];
 }

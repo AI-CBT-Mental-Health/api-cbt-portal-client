@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
 import type { HandoutDefinition  } from './HandoutDefinition.js';
@@ -12,14 +13,14 @@ export class HandoutSubmission extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ name: 'handout_id', type: 'nvarchar', length: 64 })
   handoutId!: string;
 
   @ManyToOne('HandoutDefinition', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'handout_id' })
-  handout!: Relation<any>
+  handout!: Relation<HandoutDefinition>
 
   @Column({ name: 'session_id', type: 'nvarchar', length: 64, nullable: true })
   sessionId!: string | null;

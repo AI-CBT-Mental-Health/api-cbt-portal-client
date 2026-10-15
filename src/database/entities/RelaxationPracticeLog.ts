@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import type { RelaxationTechnique } from '../../config/constants.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
@@ -12,7 +13,7 @@ export class RelaxationPracticeLog extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ type: 'nvarchar', length: 32 })
   technique!: RelaxationTechnique;

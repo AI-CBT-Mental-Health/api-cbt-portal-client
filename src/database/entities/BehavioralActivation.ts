@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
 
@@ -11,7 +12,7 @@ export class BehavioralActivation extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ type: 'nvarchar', length: 1000 })
   activity!: string;

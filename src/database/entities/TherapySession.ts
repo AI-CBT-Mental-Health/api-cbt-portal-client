@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
 import type { RecurringRule  } from './RecurringRule.js';
@@ -13,7 +14,7 @@ export class TherapySession extends AppBaseEntity {
 
   @ManyToOne('User', { nullable: true, onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any> | null;
+  client!: Relation<User> | null;
 
   @Column({ name: 'client_name', type: 'nvarchar', length: 255, nullable: true })
   clientName!: string | null;
@@ -23,7 +24,7 @@ export class TherapySession extends AppBaseEntity {
 
   @ManyToOne('User', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'counselor_id' })
-  counselor!: Relation<any> | null;
+  counselor!: Relation<User> | null;
 
   @Column({ name: 'course_id', type: 'nvarchar', length: 64, nullable: true })
   courseId!: string | null;
@@ -59,5 +60,5 @@ export class TherapySession extends AppBaseEntity {
 
   @ManyToOne('RecurringRule', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'recurring_rule_id' })
-  recurringRule!: Relation<any> | null;
+  recurringRule!: Relation<RecurringRule> | null;
 }

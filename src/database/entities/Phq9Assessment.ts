@@ -1,7 +1,8 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import type { User  } from './User.js';
-import type { Phq9Response  } from './Phq9Response.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { User } from './User.js';
+import type { Phq9Response } from './Phq9Response.js';
 
 @Entity('phq9_assessments')
 @Index(['clientId', 'assessedAt'])
@@ -11,7 +12,7 @@ export class Phq9Assessment extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ type: 'int' })
   score!: number;
@@ -33,6 +34,6 @@ export class Phq9Assessment extends AppBaseEntity {
   @Column({ name: 'assessed_by', type: 'nvarchar', length: 64, nullable: true })
   assessedById!: string | null;
 
-  @OneToMany('Gad7Response', (response) => (response as any).assessment, { cascade: true })
+  @OneToMany('Phq9Response', relationRef('assessment'), { cascade: true })
   responses!: Phq9Response[];
 }

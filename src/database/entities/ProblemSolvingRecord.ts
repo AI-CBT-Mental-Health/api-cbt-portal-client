@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import type { SolvedStep } from '../../config/constants.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
@@ -12,7 +13,7 @@ export class ProblemSolvingRecord extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ name: 'solved_step', type: 'nvarchar', length: 1, default: 'S' })
   solvedStep!: SolvedStep;

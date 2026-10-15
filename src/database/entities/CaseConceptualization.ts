@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
 
@@ -14,14 +15,14 @@ export class CaseConceptualization extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64 })
   counselorId!: string;
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'counselor_id' })
-  counselor!: Relation<any>
+  counselor!: Relation<User>
 
   @Column({ name: 'session_id', type: 'nvarchar', length: 64, nullable: true })
   sessionId!: string | null;

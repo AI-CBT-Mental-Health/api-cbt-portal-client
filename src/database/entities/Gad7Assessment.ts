@@ -1,7 +1,8 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import type { User  } from './User.js';
-import type { Gad7Response  } from './Gad7Response.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { User } from './User.js';
+import type { Gad7Response } from './Gad7Response.js';
 
 /**
  * GAD-7 — bao lo au (Generalized Anxiety Disorder 7-item).
@@ -15,7 +16,7 @@ export class Gad7Assessment extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  client!: Relation<User>
 
   @Column({ type: 'int' })
   score!: number;
@@ -32,6 +33,6 @@ export class Gad7Assessment extends AppBaseEntity {
   @Column({ name: 'assessed_by', type: 'nvarchar', length: 64, nullable: true })
   assessedById!: string | null;
 
-  @OneToMany('Gad7Response', (response) => (response as any).assessment, { cascade: true })
+  @OneToMany('Gad7Response', relationRef('assessment'), { cascade: true })
   responses!: Gad7Response[];
 }

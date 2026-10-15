@@ -1,7 +1,9 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import type { User  } from './User.js';
-import type { ChatMessage  } from './ChatMessage.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { User } from './User.js';
+import type { ChatMessage } from './ChatMessage.js';
+import type { ChatSystemEvent } from './ChatSystemEvent.js';
 
 /**
  * ChatThread — thread chat giua 1 cap (client, counselor).
@@ -27,8 +29,8 @@ export class ChatThread extends AppBaseEntity {
   clientId!: string;
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
-    @JoinColumn({ name: 'client_id' })
-  client!: Relation<any>
+  @JoinColumn({ name: 'client_id' })
+  client!: Relation<User>
 
   /** Counselor trong thread. */
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64 })
@@ -36,7 +38,7 @@ export class ChatThread extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'counselor_id' })
-  counselor!: Relation<any>
+  counselor!: Relation<User>
 
   /**
    * Alias cua client hien thi cho counselor.
@@ -65,7 +67,11 @@ export class ChatThread extends AppBaseEntity {
   @Column({ name: 'archived_at', type: 'datetime2', nullable: true })
   archivedAt!: Date | null;
 
-  /** Messages trong thread (CASCADE xoa). */
-  @OneToMany('ChatSystemEvent', (m) => (m as any).thread)
+  /** Messages chat trong thread (CASCADE xoa khi thread xoa). */
+  @OneToMany('ChatMessage', relationRef('thread'))
   messages!: ChatMessage[];
+
+  /** System events (read receipts, typing...) — CASCADE xoa khi thread xoa. */
+  @OneToMany('ChatSystemEvent', relationRef('thread'))
+  systemEvents!: ChatSystemEvent[];
 }

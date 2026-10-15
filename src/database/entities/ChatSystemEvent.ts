@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { ChatThread  } from './ChatThread.js';
 
@@ -25,7 +26,7 @@ export class ChatSystemEvent extends AppBaseEntity {
 
   @ManyToOne('ChatThread', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'thread_id' })
-  thread!: Relation<any>
+  thread!: Relation<ChatThread>
 
   @Column({ name: 'kind', type: 'nvarchar', length: 32 })
   kind!: 'curriculum' | 'quiz';

@@ -1,4 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { type Relation } from '../utils/relationRef.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
 import type { User  } from './User.js';
 
@@ -11,7 +12,7 @@ export class CounselorApproval extends AppBaseEntity {
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'counselor_id' })
-  counselor!: Relation<any>
+  counselor!: Relation<User>
 
   @Column({ type: 'nvarchar', length: 32, default: 'pending' })
   status!: 'pending' | 'approved' | 'rejected';
