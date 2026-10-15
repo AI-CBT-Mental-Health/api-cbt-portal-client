@@ -20,7 +20,7 @@ export class NotificationPreference extends AppBaseEntity {
   @Column({ name: 'user_id', type: 'nvarchar', length: 64 })
   userId!: string;
 
-  @OneToOne('User', { onDelete: 'CASCADE' })
+  @OneToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'user_id' })
   user?: User;
 

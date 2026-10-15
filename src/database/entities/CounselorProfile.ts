@@ -7,7 +7,7 @@ export class CounselorProfile extends AppBaseEntity {
   @Column({ name: 'user_id', type: 'nvarchar', length: 64, unique: true })
   userId!: string;
 
-  @OneToOne('User', (user) => (user as any).counselorProfile, { onDelete: 'CASCADE' })
+  @OneToOne('User', (user) => (user as any).counselorProfile, { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'user_id' })
   user!: Relation<any>;
 

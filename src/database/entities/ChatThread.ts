@@ -27,7 +27,7 @@ export class ChatThread extends AppBaseEntity {
   clientId!: string;
 
   @ManyToOne('User', { onDelete: 'NO ACTION' })
-  @JoinColumn({ name: 'client_id' })
+    @JoinColumn({ name: 'client_id' })
   client!: Relation<any>
 
   /** Counselor trong thread. */

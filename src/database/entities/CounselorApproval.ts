@@ -9,7 +9,7 @@ export class CounselorApproval extends AppBaseEntity {
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64 })
   counselorId!: string;
 
-  @ManyToOne('User', { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'counselor_id' })
   counselor!: Relation<any>
 

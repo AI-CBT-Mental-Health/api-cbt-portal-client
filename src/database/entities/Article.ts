@@ -35,7 +35,7 @@ export class Article extends AppBaseEntity {
   imagePublicId!: string | null;
 
   /** HTML da sanitize truoc khi luu. */
-  @Column({ type: 'nvarchar', length: 20000, nullable: true })
+  @Column({ type: 'ntext', nullable: true })
   body!: string | null;
 
   @Column({ type: 'nvarchar', length: 300, nullable: true })

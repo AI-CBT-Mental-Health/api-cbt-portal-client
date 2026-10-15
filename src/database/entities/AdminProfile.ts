@@ -6,7 +6,7 @@ export class AdminProfile extends AppBaseEntity {
   @Column({ name: 'user_id', type: 'nvarchar', length: 64, unique: true })
   userId!: string;
 
-  @OneToOne('User', (user) => (user as any).adminProfile, { onDelete: 'CASCADE' })
+  @OneToOne('User', (user) => (user as any).adminProfile, { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'user_id' })
   user!: Relation<any>;
 

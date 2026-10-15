@@ -10,7 +10,7 @@ export class Alert extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64, nullable: true })
   clientId!: string | null;
 
-  @ManyToOne('User', { nullable: true, onDelete: 'CASCADE' })
+  @ManyToOne('User', { nullable: true, onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'client_id' })
   client!: Relation<any> | null;
 

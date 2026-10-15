@@ -12,7 +12,7 @@ export class Phq9Response extends AppBaseEntity {
   assessmentId!: string;
 
   @ManyToOne('Phq9Assessment', (assessment) => (assessment as any).responses, {
-    onDelete: 'CASCADE',
+    onDelete: 'NO ACTION',
   })
   @JoinColumn({ name: 'assessment_id' })
   assessment!: Relation<any>;

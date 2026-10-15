@@ -12,7 +12,7 @@ import 'dotenv/config';
 import type { Server as HttpServer } from 'node:http';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
-import { AppDataSource } from './database/data-source.js';
+import { AppDataSource } from './database/database.js';
 import { logger } from './core/logger/logger.js';
 import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';

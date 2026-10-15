@@ -12,14 +12,14 @@ export class SupervisorCounselor extends AppBaseEntity {
   @Column({ name: 'supervisor_id', type: 'nvarchar', length: 64 })
   supervisorId!: string;
 
-  @ManyToOne('User', { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'supervisor_id' })
   supervisor!: Relation<any>;
 
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64 })
   counselorId!: string;
 
-  @ManyToOne('User', { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'counselor_id' })
   counselor!: Relation<any>;
 }

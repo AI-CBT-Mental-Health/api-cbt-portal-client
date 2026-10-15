@@ -21,7 +21,7 @@ export class CounselorKey extends AppBaseEntity {
   @Column({ name: 'counselor_id', type: 'nvarchar', length: 64 })
   counselorId!: string;
 
-  @OneToOne('User', { onDelete: 'CASCADE' })
+  @OneToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'counselor_id' })
   counselor?: User;
 

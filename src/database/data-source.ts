@@ -1,20 +1,24 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import { env, isProduction } from '../config/env.js';
-import { logger } from '../core/logger/logger.js';
+import { join } from 'node:path';
+import { env } from '../config/env.js';
 import { ENTITIES } from './entities/index.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
 
 /**
- * DataSource duy nhat cua toan ung dung.
+ * DataSource dung cho TypeORM CLI (migration:generate, migration:run,
+ * migration:revert). File nay chi export mot bien `AppDataSource` duy nhat
+ * de CLI co the load qua `-d src/database/data-source.ts`.
+ *
+ * Runtime code (server.ts, workers) nen import tu `./database.ts` de co
+ * initializeDataSource() + closeDataSource().
  *
  * QUY TAC QUAN TRONG:
  * - `synchronize: false` TUYET DOI. Schema chi duoc tao qua migration.
- *   Bat synchronize se khien mat du lieu lam sang khi entity doi.
  * - TypeORM khong doc env `TYPEORM_*` tu dong — moi cau hinh phai explicit.
  * - `null` trong `where` se THROW trong TypeORM 1.x — dung `IsNull()`.
  */
-export const AppDataSource = new DataSource({
+const AppDataSource = new DataSource({
   type: 'mssql',
   host: env.DB_HOST,
   port: env.DB_PORT,
@@ -22,14 +26,11 @@ export const AppDataSource = new DataSource({
   password: env.DB_PASSWORD,
   database: env.DB_NAME,
 
-  // Bat hoat dong trong moi truong. Phai chay `npm run migration:run`.
   synchronize: false,
   migrationsRun: false,
-
   logging: env.DB_LOGGING ? ['query', 'error', 'warn'] : ['error'],
 
   entities: [...ENTITIES],
-
   namingStrategy: new SnakeNamingStrategy(),
 
   options: {
@@ -46,29 +47,10 @@ export const AppDataSource = new DataSource({
     },
   },
 
-  // Migration se duoc them vao day sau khi `migration:generate` tao file.
-  // Hien tai de trong de CLI co the so sanh entity voi DB (empty) va sinh
-  // ra migration dau tien.
-  migrations: [],
+  // Migration files (relative den thu muc nay). Se duoc TypeORM CLI
+  // tu dong nap theo `glob` khi run.
+  migrations: [join(import.meta.dirname, 'migrations', '*.ts')],
   migrationsTableName: 'migrations',
 });
-
-/** Khoi tao DataSource. Dung mot lan duy nhat khi server start. */
-export async function initializeDataSource(): Promise<DataSource> {
-  if (AppDataSource.isInitialized) {
-    return AppDataSource;
-  }
-  await AppDataSource.initialize();
-  logger.info({ entities: ENTITIES.length }, 'Database connected');
-  return AppDataSource;
-}
-
-/** Dong ket noi. Dung trong shutdown handler. */
-export async function closeDataSource(): Promise<void> {
-  if (AppDataSource.isInitialized) {
-    await AppDataSource.destroy();
-    logger.info('Database connection closed');
-  }
-}
 
 export default AppDataSource;

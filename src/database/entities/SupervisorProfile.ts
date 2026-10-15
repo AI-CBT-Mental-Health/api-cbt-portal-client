@@ -7,7 +7,7 @@ export class SupervisorProfile extends AppBaseEntity {
   @Column({ name: 'user_id', type: 'nvarchar', length: 64, unique: true })
   userId!: string;
 
-  @OneToOne('User', (user) => (user as any).supervisorProfile, { onDelete: 'CASCADE' })
+  @OneToOne('User', (user) => (user as any).supervisorProfile, { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'user_id' })
   user!: Relation<any>;
 

@@ -45,9 +45,15 @@ if (process.env.MSSQL_SA_PASSWORD && !process.env.DB_PASSWORD) {
 if (!process.env.COOKIE_SECURE) process.env.COOKIE_SECURE = 'false';
 if (!process.env.COOKIE_SAME_SITE) process.env.COOKIE_SAME_SITE = 'lax';
 if (!process.env.DB_HOST) process.env.DB_HOST = 'localhost';
-if (!process.env.DB_PORT) process.env.DB_PORT = '1433';
+if (!process.env.DB_PORT) process.env.DB_PORT = '1437';
 if (!process.env.DB_USER) process.env.DB_USER = 'sa';
 if (!process.env.DB_NAME) process.env.DB_NAME = 'cbt_portal';
+// Sanitize CRLF trailing cua env (docker/.env co the bi Windows CRLF).
+for (const k of Object.keys(process.env)) {
+  if (typeof process.env[k] === 'string' && process.env[k].includes('\r')) {
+    process.env[k] = process.env[k].replace(/\r/g, '');
+  }
+}
 
 // TypeORM CLI cua @typeorm/cli: goi qua tsx de ESM compile.
 const typeormBin = path.join(apiRoot, 'node_modules', 'typeorm', 'cli.js');

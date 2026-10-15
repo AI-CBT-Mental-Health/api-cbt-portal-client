@@ -9,7 +9,7 @@ export class CurriculumSession extends AppBaseEntity {
   curriculumId!: string;
 
   @ManyToOne('TreatmentCurriculum', (curriculum) => (curriculum as any).sessions, {
-    onDelete: 'CASCADE',
+    onDelete: 'NO ACTION',
   })
   @JoinColumn({ name: 'curriculum_id' })
   curriculum!: Relation<any>
