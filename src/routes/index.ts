@@ -23,6 +23,7 @@ import { createCryptoRouter } from '../modules/crypto/presentation/crypto.routes
 import { createNotificationsRouter } from '../modules/notifications/presentation/notifications.routes.js';
 import { createAccountRouter } from '../modules/account/presentation/account.routes.js';
 import { createUploadsRouter } from '../modules/uploads/presentation/uploads.routes.js';
+import { createHandoutCatalogRouter } from '../modules/handout-catalog/presentation/handoutCatalog.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 import { getRedis } from '../core/cache/index.js';
 
@@ -100,6 +101,7 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/notifications', createNotificationsRouter(dataSource));
   router.use('/account', createAccountRouter(dataSource));
   router.use('/uploads', createUploadsRouter());
+  router.use('/handout-catalog', createHandoutCatalogRouter(dataSource));
 
   return router;
 }

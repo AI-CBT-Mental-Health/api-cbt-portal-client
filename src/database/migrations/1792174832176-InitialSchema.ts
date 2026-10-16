@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
 
-export class RefactorRelationHelpersAndEntities1792094511887 implements MigrationInterface {
-    name = 'RefactorRelationHelpersAndEntities1792094511887'
+export class InitialSchema1792174832176 implements MigrationInterface {
+    name = 'InitialSchema1792174832176'
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(`CREATE TABLE "users" ("id" nvarchar(64) NOT NULL, "created_at" datetime2 NOT NULL CONSTRAINT "DF_c9b5b525a96ddc2c5647d7f7fa5" DEFAULT getdate(), "updated_at" datetime2 NOT NULL CONSTRAINT "DF_6d596d799f9cb9dac6f7bf7c23c" DEFAULT getdate(), "deleted_at" datetime2, "email" nvarchar(255) NOT NULL, "password_hash" nvarchar(255) NOT NULL, "full_name" nvarchar(255) NOT NULL, "phone" nvarchar(20), "avatar" nvarchar(500), "image_public_id" nvarchar(200), "role" nvarchar(20) NOT NULL, "status" nvarchar(20) NOT NULL CONSTRAINT "DF_3676155292d72c67cd4e090514f" DEFAULT 'active', "failed_login_attempts" int NOT NULL CONSTRAINT "DF_89b16e8d4a327c17ccf9e7d7ac5" DEFAULT 0, "locked_until" datetime2, "last_login_at" datetime2, "joined_at" datetime2, CONSTRAINT "UQ_97672ac88f789774dd47f7c8be3" UNIQUE ("email"), CONSTRAINT "PK_a3ffb1c0c8416b9fc6f907b7433" PRIMARY KEY ("id"))`);
@@ -62,7 +62,8 @@ export class RefactorRelationHelpersAndEntities1792094511887 implements Migratio
         await queryRunner.query(`CREATE INDEX "IDX_5f1a9d1eee2684a8ef21db86da" ON "therapy_sessions" ("counselor_id", "scheduled_at") `);
         await queryRunner.query(`CREATE INDEX "IDX_cdca1e106137b52f8a3fd93bdd" ON "therapy_sessions" ("client_id", "scheduled_at") `);
         await queryRunner.query(`CREATE TABLE "recurring_rules" ("id" nvarchar(64) NOT NULL, "created_at" datetime2 NOT NULL CONSTRAINT "DF_adbcf8ea461a61eae88d7bce0d5" DEFAULT getdate(), "updated_at" datetime2 NOT NULL CONSTRAINT "DF_00d3d4c62c2f076945c25f74a0a" DEFAULT getdate(), "deleted_at" datetime2, "frequency" nvarchar(20) NOT NULL CONSTRAINT "DF_1668682fa2a6a0942d51371c26c" DEFAULT 'weekly', "interval" int NOT NULL CONSTRAINT "DF_15c90cf6c33002d89d6e0e9f58c" DEFAULT 1, "by_day" ntext, "time_of_day" nvarchar(5), "start_date" date, "end_date" date, "count" int, "exceptions" ntext, CONSTRAINT "PK_22942a1b99033aea3a8bc8f9e8d" PRIMARY KEY ("id"))`);
-        await queryRunner.query(`CREATE TABLE "handout_definitions" ("id" nvarchar(64) NOT NULL, "created_at" datetime2 NOT NULL CONSTRAINT "DF_1e766f0763917be08ef1337837a" DEFAULT getdate(), "updated_at" datetime2 NOT NULL CONSTRAINT "DF_6aef5efd3022a858ca6d36617f0" DEFAULT getdate(), "deleted_at" datetime2, "title" nvarchar(500) NOT NULL, "category" nvarchar(100) NOT NULL CONSTRAINT "DF_b4c14c56c3128f6c312f076be25" DEFAULT 'general', "duration" nvarchar(100), "source" nvarchar(500), "description" nvarchar(2000), "fields" ntext, CONSTRAINT "PK_0b621796ae3217990a91c4a69d2" PRIMARY KEY ("id"))`);
+        await queryRunner.query(`CREATE TABLE "handout_definitions" ("id" nvarchar(64) NOT NULL, "created_at" datetime2 NOT NULL CONSTRAINT "DF_1e766f0763917be08ef1337837a" DEFAULT getdate(), "updated_at" datetime2 NOT NULL CONSTRAINT "DF_6aef5efd3022a858ca6d36617f0" DEFAULT getdate(), "deleted_at" datetime2, "title" nvarchar(500) NOT NULL, "category" nvarchar(100) NOT NULL CONSTRAINT "DF_b4c14c56c3128f6c312f076be25" DEFAULT 'general', "duration" nvarchar(100), "source" nvarchar(500), "description" nvarchar(2000), "fields" ntext, "scope" nvarchar(16) NOT NULL CONSTRAINT "DF_bb79e1d8a7da2dba217254277d2" DEFAULT 'global', "created_by_id" nvarchar(64), "version" int NOT NULL CONSTRAINT "DF_0e08af1366e441286e2f01fa528" DEFAULT 1, CONSTRAINT "PK_0b621796ae3217990a91c4a69d2" PRIMARY KEY ("id"))`);
+        await queryRunner.query(`CREATE INDEX "IDX_6f5786b692caa601c219274653" ON "handout_definitions" ("scope", "created_by_id") `);
         await queryRunner.query(`CREATE INDEX "IDX_b4c14c56c3128f6c312f076be2" ON "handout_definitions" ("category") `);
         await queryRunner.query(`CREATE TABLE "handout_submissions" ("id" nvarchar(64) NOT NULL, "created_at" datetime2 NOT NULL CONSTRAINT "DF_0c5e79340ca8191822be6a3a29f" DEFAULT getdate(), "updated_at" datetime2 NOT NULL CONSTRAINT "DF_21888a0d55c223d935886e38cc6" DEFAULT getdate(), "deleted_at" datetime2, "client_id" nvarchar(64) NOT NULL, "handout_id" nvarchar(64) NOT NULL, "session_id" nvarchar(64), "values" ntext, "status" nvarchar(20) NOT NULL CONSTRAINT "DF_c1391424fe6c9e1c76f76e0a740" DEFAULT 'draft', "reviewed_by" nvarchar(64), "feedback" nvarchar(2000), CONSTRAINT "PK_7999a262ec0af9a953cdf0aa6d3" PRIMARY KEY ("id"))`);
         await queryRunner.query(`CREATE INDEX "IDX_28e69918565c0a1db989fa30f6" ON "handout_submissions" ("client_id", "handout_id") `);
@@ -274,6 +275,7 @@ export class RefactorRelationHelpersAndEntities1792094511887 implements Migratio
         await queryRunner.query(`DROP INDEX "IDX_28e69918565c0a1db989fa30f6" ON "handout_submissions"`);
         await queryRunner.query(`DROP TABLE "handout_submissions"`);
         await queryRunner.query(`DROP INDEX "IDX_b4c14c56c3128f6c312f076be2" ON "handout_definitions"`);
+        await queryRunner.query(`DROP INDEX "IDX_6f5786b692caa601c219274653" ON "handout_definitions"`);
         await queryRunner.query(`DROP TABLE "handout_definitions"`);
         await queryRunner.query(`DROP TABLE "recurring_rules"`);
         await queryRunner.query(`DROP INDEX "IDX_cdca1e106137b52f8a3fd93bdd" ON "therapy_sessions"`);

@@ -651,6 +651,10 @@ export async function runSeeds(): Promise<void> {
         source: (h.source as string) ?? null,
         description: (h.description as string) ?? null,
         fields: (h.fields as unknown[]) ?? null,
+        // Seed luon la global template (admin/seed, moi counselor deu thay).
+        scope: 'global',
+        createdById: null,
+        version: 1,
       }));
   }
   counts.handouts = feHandouts.length;

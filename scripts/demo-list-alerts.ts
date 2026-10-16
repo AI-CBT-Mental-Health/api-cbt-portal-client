@@ -4,7 +4,7 @@
  */
 import 'dotenv/config';
 import 'reflect-metadata';
-import { AppDataSource } from '../src/database/data-source.js';
+import AppDataSource from '../src/database/data-source.js';
 import { Alert } from '../src/database/entities/Alert.js';
 
 async function main(): Promise<void> {

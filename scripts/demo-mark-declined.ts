@@ -5,7 +5,7 @@
  */
 import 'dotenv/config';
 import 'reflect-metadata';
-import { AppDataSource } from '../src/database/data-source.js';
+import AppDataSource from '../src/database/data-source.js';
 
 async function main() {
   const ds = AppDataSource;
