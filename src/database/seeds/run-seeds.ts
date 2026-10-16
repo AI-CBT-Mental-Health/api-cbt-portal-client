@@ -12,7 +12,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hash } from 'bcryptjs';
-import { AppDataSource } from '../data-source.js';
+import AppDataSource from '../data-source.js';
 import { logger } from '../../core/logger/logger.js';
 import { env } from '../../config/env.js';
 import { normalizeSeverity } from '../../modules/phq9/domain/scoring.js';
