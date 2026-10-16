@@ -1,10 +1,12 @@
 # --- Secrets ---
 .env
+.env.development
 .env.local
 .env.*.local
 !.env.*.example
 # Bien moi truong rieng cho docker compose
-docker/.env
+docker/.env.*
+!docker/.env.*.example
 
 # --- Node ---
 node_modules/
