@@ -1,4 +1,5 @@
 import { DataSource } from 'typeorm';
+import { resolve } from 'node:path';
 import { env } from '../config/env.js';
 import { ENTITIES } from './entities/index.js';
 import { SnakeNamingStrategy } from './naming-strategy.js';
@@ -28,7 +29,10 @@ const AppDataSource = new DataSource({
     pool: { max: 20, min: 0, idleTimeoutMillis: 30000 },
   },
 
-  migrations: [],  // rỗng - sẽ tự generate
+  // Glob: TypeORM tu dong load moi file .ts/.js trong folder migrations/.
+  // Khi `npm run migration:generate TenMoi` tao file moi, khong can sua
+  // data-source.ts — TypeORM tu pick up qua pattern nay.
+  migrations: [resolve(import.meta.dirname, 'migrations/*.{ts,js}')],
   migrationsTableName: 'migrations',
 });
 

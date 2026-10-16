@@ -7,7 +7,7 @@
 import 'dotenv/config';
 import type { Express } from 'express';
 import { createApp } from '../../src/app.js';
-import { AppDataSource } from '../../src/database/data-source.js';
+import AppDataSource from '../../src/database/data-source.js';
 import { logger } from '../../src/core/logger/logger.js';
 
 // Test khong can log request/response — chi can loi that.

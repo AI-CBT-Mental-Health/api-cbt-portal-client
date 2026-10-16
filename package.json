@@ -13,7 +13,6 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file=.env.development dist/server.js",
     "migration:run": "tsx --env-file=.env.development src/database/cli/run-migrations.ts",
-    "migration:check": "tsx --env-file=.env.development scripts/check-migrations-registered.ts",
     "migration:revert": "tsx --env-file=.env.development src/database/cli/revert-migration.ts",
     "migration:generate": "tsx --env-file=.env.development ./node_modules/typeorm/cli.js migration:generate -d src/database/data-source.ts",
     "migration:create": "tsx ./node_modules/typeorm/cli.js migration:create",

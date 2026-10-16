@@ -5,7 +5,7 @@
  * Usage: node --env-file=.env --import tsx scripts/apply-phase4-migration.ts
  */
 import 'reflect-metadata';
-import { AppDataSource } from '../src/database/data-source.js';
+import AppDataSource from '../src/database/data-source.js';
 
 async function main(): Promise<void> {
   const ds = await AppDataSource.initialize();

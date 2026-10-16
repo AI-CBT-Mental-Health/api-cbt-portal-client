@@ -3,7 +3,7 @@
  * Dung: npx tsx scripts/inspect-db.ts
  */
 import 'dotenv/config';
-import { AppDataSource } from '../src/database/data-source.js';
+import AppDataSource from '../src/database/data-source.js';
 
 async function main(): Promise<void> {
   const ds = await AppDataSource.initialize();

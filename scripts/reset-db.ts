@@ -8,7 +8,7 @@
  * Cảnh báo: XOA TOAN BO DU LIEU trong DB dev.
  */
 import 'dotenv/config';
-import { AppDataSource } from '../src/database/data-source.js';
+import AppDataSource from '../src/database/data-source.js';
 
 async function main(): Promise<void> {
   if (process.env.NODE_ENV === 'production') {

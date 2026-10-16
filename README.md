@@ -82,7 +82,6 @@ api-cbt-portal-client/
 │   │   │   ├── revert-migration.ts  # npm run migration:revert
 │   │   │   ├── db-reset.ts          # npm run db:reset (xoá toàn bộ data + reseed)
 │   │   │   ├── fix-partners-data.ts # npm run db:fix-partners
-│   │   │   ├── verify-migrations.ts # Bị gọi bởi migration:check / migration:run
 │   │   │   └── ...
 │   │   └── naming-strategy.ts       # SnakeNamingStrategy
 │   ├── modules/                     # Mỗi module = domain + infrastructure + presentation
@@ -106,7 +105,6 @@ api-cbt-portal-client/
 │   └── setup/env.ts                 # Load .env.test trước khi run test
 │
 ├── scripts/                         # CLI tool chạy độc lập (one-shot maintenance)
-│   ├── check-migrations-registered.ts   # Wrapper CLI cho verify-migrations
 │   ├── check-enums.mjs              # So sánh enum TS vs enum DB
 │   ├── check-sql-comments.mjs       # Audit comment SQL
 │   ├── gen-vapid.ts                 # Sinh cặp VAPID key
@@ -176,7 +174,7 @@ API container **không tự chạy migration** lúc start. Sau khi MSSQL healthy
 wsl -e bash -c "cd api-cbt-portal-client && npm run migration:run"
 ```
 
-> Script sẽ tự guard `migration:check` — phát hiện nếu có file trong `src/database/migrations/` chưa được đăng ký trong `data-source.ts`.
+> Migrations được auto-load qua glob `migrations/*.{ts,js}` trong `data-source.ts`, nên chỉ cần tạo file mới trong folder — không cần sửa `data-source.ts` thủ công.
 
 ### Bước 4 — Seed dữ liệu (tuỳ chọn)
 
@@ -460,9 +458,8 @@ npm run migration:run
 
 Script sẽ:
 
-1. Guard trước bằng `migration:check` — phát hiện file migration mới chưa được `import` + đăng ký vào `migrations: [...]` trong `src/database/data-source.ts`. Nếu thiếu → fail ngay (tránh bug schema lệch).
-2. `dataSource.runMigrations({ transaction: 'all' })` — apply theo thứ tự timestamp.
-3. Log danh sách migration đã apply + cảnh báo nếu còn pending.
+1. `dataSource.runMigrations({ transaction: 'all' })` — apply theo thứ tự timestamp.
+2. Log danh sách migration đã apply + cảnh báo nếu còn pending.
 
 ### Revert migration
 
@@ -473,20 +470,11 @@ npm run migration:revert
 
 > TypeORM 1.x không hỗ trợ revert nhiều file một lúc — revert từng file một. Dùng `db:reset` nếu muốn xoá sạch.
 
-### Kiểm tra migration đã đăng ký đủ
+### Auto-load migration
 
-```bash
-npm run migration:check
-```
-
-### Tự động generate migration khi sửa entity
-
-> Hiện tại dự án **không dùng** `typeorm migration:generate` (chưa ổn định với TypeORM 1.x). Thay vào đó, tạo migration thủ công:
-
-1. Tạo file `src/database/migrations/<timestamp>-TenMigrations.ts` (timestamp dạng `Date.now()`).
-2. Implement class extend `MigrationInterface` với `up()` / `down()`.
-3. **Quan trọng**: `import` class đó ở đầu `src/database/data-source.ts` rồi thêm vào mảng `migrations: [...]`.
-4. Chạy `npm run migration:check` để xác nhận đăng ký đúng.
+`data-source.ts` dùng glob pattern `migrations/*.{ts,js}` để auto-load. Chỉ cần
+`npm run migration:generate TenMoi` → TypeORM tạo file `<timestamp>-TenMoi.ts`
+trong folder → migration mới tự động được load, **không cần sửa `data-source.ts`**.
 
 ---
 
@@ -538,7 +526,6 @@ npm run db:fix-partners
 | `npm run build` | Biên dịch TypeScript → `dist/` |
 | `npm start` | Chạy production từ `dist/server.js` |
 | `npm run migration:run` | Apply toàn bộ migration chưa apply |
-| `npm run migration:check` | Kiểm tra file migration đã đăng ký đủ |
 | `npm run migration:revert` | Revert migration mới nhất |
 | `npm run seed` | Nạp dữ liệu demo từ JSON |
 | `npm run db:reset` | Xoá sạch + reseed (DEV ONLY) |
@@ -648,8 +635,10 @@ Auth flow chi tiết xem `docs/openapi.ts` + Swagger UI.
 
 ### Migration bị skip im lặng
 
-- Chắc chắn đã `import` class migration trong `src/database/data-source.ts` và thêm vào mảng `migrations: [...]`.
-- Chạy `npm run migration:check` để phát hiện.
+- `data-source.ts` dùng glob `migrations/*.{ts,js}` nên TypeORM tự load mọi file. Kiểm tra:
+  - Tên file có đúng format `<timestamp>-TenMoi.ts` không?
+  - File có export class implement `MigrationInterface` không?
+  - Nếu file mới chưa được pick up, restart `tsx` (auto-restart khi đổi file).
 
 ### WebSocket không kết nối
 
@@ -675,7 +664,3 @@ WSL có thể mount chậm qua `/mnt/d`. Khuyến nghị copy `node_modules` ra 
 ## Tài liệu liên quan
 
 - [docs/openapi.ts](./src/docs/openapi.ts) — OpenAPI spec phục vụ Swagger UI.
-- [docs/CHAPTER-06-IMPLEMENTATION.md](../docs/CHAPTER-06-IMPLEMENTATION.md) — Implementation journal (quá trình triển khai từng phase).
-- [docs/FE-BE-INTEGRATION-PLAN.md](../docs/FE-BE-INTEGRATION-PLAN.md) — Kế hoạch tích hợp FE↔BE.
-- [docs/ADR-001](../docs/ADR-001-patient-counselor-connection.md) & [ADR-002](../docs/ADR-002-anonymous-chat-e2e-notifications.md) — Quyết định kiến trúc.
-- [docs/PLAN-001](../docs/PLAN-001-implement-patient-counselor-connection.md) & [PLAN-002](../docs/PLAN-002-anonymous-chat-e2e-notifications.md) — Kế hoạch từng epic.
