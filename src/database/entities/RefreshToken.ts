@@ -1,6 +1,7 @@
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { User } from './User.js';
 
 @Entity('refresh_tokens')
 @Index(['userId'])
@@ -9,9 +10,9 @@ export class RefreshToken extends AppBaseEntity {
   @Column({ name: 'user_id', type: 'nvarchar', length: 64 })
   userId!: string;
 
-  @ManyToOne(() => User, (user) => user.refreshTokens, { onDelete: 'CASCADE' })
+  @ManyToOne('User', relationRef('refreshTokens'), { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'user_id' })
-  user!: User;
+  user!: Relation<User>;
 
   /** SHA-256 cua token. KHONG luu ban ro. */
   @Column({ name: 'token_hash', type: 'nvarchar', length: 128, unique: true })

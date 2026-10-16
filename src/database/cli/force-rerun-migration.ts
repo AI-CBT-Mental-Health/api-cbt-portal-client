@@ -6,7 +6,7 @@
  */
 import 'dotenv/config';
 import 'reflect-metadata';
-import { AppDataSource } from '../data-source.js';
+import AppDataSource from '../data-source.js';
 import { logger } from '../../core/logger/logger.js';
 
 const MIGRATION_NAME = process.argv[2] ?? 'BackfillCourseImageByCategory1820000000000';

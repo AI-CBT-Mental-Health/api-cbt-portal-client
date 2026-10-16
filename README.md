@@ -199,13 +199,13 @@ Lệnh này đọc 20 file JSON từ `../cbt-portal-client/public/_legacy/data/`
 
 ```bash
 # Health (public)
-curl http://localhost:8000/api/v1/health
+curl http://localhost:3000/api/v1/health
 
 # Health sâu (DB + Redis)
-curl http://localhost:8000/api/v1/health/ready
+curl http://localhost:3000/api/v1/health/ready
 
 # Swagger UI
-xdg-open http://localhost:8000/api/docs     # hoặc mở trực tiếp trên Windows: http://localhost:8000/api/docs
+xdg-open http://localhost:3000/api/docs     # hoặc mở trực tiếp trên Windows: http://localhost:3000/api/docs
 ```
 
 ### Log & tắt stack
@@ -275,7 +275,7 @@ npm run dev                # tsx watch — auto-restart khi sửa .ts
 npm run dev:debug          # bật AI_DEBUG=1 (verbose hơn cho AI chat use-case)
 ```
 
-Server lắng nghe tại `http://localhost:8000`, log ra `pino-pretty` có màu.
+Server lắng nghe tại `http://localhost:3000`, log ra `pino-pretty` có màu.
 
 ---
 
@@ -317,7 +317,7 @@ npm run gen-vapid
 | Biến | Mặc định | Bắt buộc | Mô tả |
 | --- | --- | --- | --- |
 | `NODE_ENV` | `development` | ✅ | `development` / `test` / `production` |
-| `PORT` | `8000` | – | Cổng HTTP |
+| `PORT` | `3000` | – | Cổng HTTP |
 | `API_PREFIX` | `/api/v1` | – | Prefix toàn bộ route v1 |
 | `CORS_ORIGINS` | `http://localhost:5173` | – | Danh sách origin, phân cách dấu phẩy |
 
@@ -654,7 +654,7 @@ Auth flow chi tiết xem `docs/openapi.ts` + Swagger UI.
 ### WebSocket không kết nối
 
 - Kiểm tra `corsOrigins` đã chứa origin của FE.
-- Vite proxy: xem `vite.config.js` của FE (`cbt-portal-client`), phải có proxy `/chat` + `ws: true` → `http://localhost:8000`.
+- Vite proxy: xem `vite.config.js` của FE (`cbt-portal-client`), phải có proxy `/chat` + `ws: true` → `http://localhost:3000`.
 
 ### Redis `disconnected` trong `/health/ready`
 

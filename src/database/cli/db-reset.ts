@@ -7,7 +7,7 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import { spawn } from 'node:child_process';
-import { AppDataSource } from '../data-source.js';
+import AppDataSource from '../data-source.js';
 import { logger } from '../../core/logger/logger.js';
 
 async function main(): Promise<void> {

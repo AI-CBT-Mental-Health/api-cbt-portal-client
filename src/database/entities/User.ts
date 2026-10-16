@@ -1,11 +1,12 @@
 import { Column, Entity, Index, OneToMany, OneToOne } from 'typeorm';
 import type { Role, UserStatus } from '../../config/constants.js';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { RefreshToken } from './RefreshToken.js';
-import { ClientProfile } from './ClientProfile.js';
-import { CounselorProfile } from './CounselorProfile.js';
-import { SupervisorProfile } from './SupervisorProfile.js';
-import { AdminProfile } from './AdminProfile.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { RefreshToken } from './RefreshToken.js';
+import type { ClientProfile } from './ClientProfile.js';
+import type { CounselorProfile } from './CounselorProfile.js';
+import type { SupervisorProfile } from './SupervisorProfile.js';
+import type { AdminProfile } from './AdminProfile.js';
 
 @Entity('users')
 @Index(['email'], { unique: true })
@@ -25,7 +26,7 @@ export class User extends AppBaseEntity {
   @Column({ type: 'nvarchar', length: 500, nullable: true })
   avatar!: string | null;
 
-  /** Cloudinary publicId cho avatar (vd 'avatars/1739-abc-ts-ha'). NULL nếu dùng URL ngoài. */
+  /** Cloudinary publicId cho avatar (vd 'avatars/1739-abc-ts-ha'). NULL neu dung URL ngoai. */
   @Column({ name: 'image_public_id', type: 'nvarchar', length: 200, nullable: true })
   imagePublicId!: string | null;
 
@@ -47,18 +48,20 @@ export class User extends AppBaseEntity {
   @Column({ name: 'joined_at', type: 'datetime2', nullable: true })
   joinedAt!: Date | null;
 
-  @OneToMany(() => RefreshToken, (token) => token.user)
-  refreshTokens!: RefreshToken[];
+  // RefreshToken: tranh circular import bang cach dung type-only cho decorator.
+  // TypeORM chap nhan chi specifier duoi dang string.
+  @OneToMany('RefreshToken', relationRef('user'))
+  refreshTokens!: Relation<RefreshToken>[];
 
-  @OneToOne(() => ClientProfile, (profile) => profile.user)
-  clientProfile!: ClientProfile | null;
+  @OneToOne('ClientProfile', relationRef('user'))
+  clientProfile!: Relation<ClientProfile> | null;
 
-  @OneToOne(() => CounselorProfile, (profile) => profile.user)
-  counselorProfile!: CounselorProfile | null;
+  @OneToOne('CounselorProfile', relationRef('user'))
+  counselorProfile!: Relation<CounselorProfile> | null;
 
-  @OneToOne(() => SupervisorProfile, (profile) => profile.user)
-  supervisorProfile!: SupervisorProfile | null;
+  @OneToOne('SupervisorProfile', relationRef('user'))
+  supervisorProfile!: Relation<SupervisorProfile> | null;
 
-  @OneToOne(() => AdminProfile, (profile) => profile.user)
-  adminProfile!: AdminProfile | null;
+  @OneToOne('AdminProfile', relationRef('user'))
+  adminProfile!: Relation<AdminProfile> | null;
 }

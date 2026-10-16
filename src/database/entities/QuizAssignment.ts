@@ -1,8 +1,9 @@
 import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
-import { Quiz } from './Quiz.js';
-import { QuizAttempt } from './QuizAttempt.js';
+import { relationRef, type Relation } from '../utils/relationRef.js';
+import type { User } from './User.js';
+import type { Quiz } from './Quiz.js';
+import type { QuizAttempt } from './QuizAttempt.js';
 
 /** Gan quiz cho client. */
 @Entity('quiz_assignments')
@@ -14,9 +15,9 @@ export class QuizAssignment extends AppBaseEntity {
   @Column({ name: 'client_id', type: 'nvarchar', length: 64 })
   clientId!: string;
 
-  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @ManyToOne('User', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'client_id' })
-  client!: User;
+  client!: Relation<User>
 
   @Column({ name: 'client_name', type: 'nvarchar', length: 255, nullable: true })
   clientName!: string | null;
@@ -30,9 +31,9 @@ export class QuizAssignment extends AppBaseEntity {
   @Column({ name: 'quiz_id', type: 'nvarchar', length: 64 })
   quizId!: string;
 
-  @ManyToOne(() => Quiz, { onDelete: 'CASCADE' })
+  @ManyToOne('Quiz', { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'quiz_id' })
-  quiz!: Quiz;
+  quiz!: Relation<Quiz>
 
   @Column({ name: 'due_date', type: 'datetime2', nullable: true })
   dueDate!: Date | null;
@@ -49,6 +50,6 @@ export class QuizAssignment extends AppBaseEntity {
   @Column({ name: 'completed_at', type: 'datetime2', nullable: true })
   completedAt!: Date | null;
 
-  @OneToMany(() => QuizAttempt, (attempt) => attempt.assignment, { cascade: true })
+  @OneToMany('QuizAttempt', relationRef('assignment'), { cascade: true })
   attempts!: QuizAttempt[];
 }

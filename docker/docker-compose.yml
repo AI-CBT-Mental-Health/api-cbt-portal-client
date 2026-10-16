@@ -44,11 +44,11 @@ services:
   api:
     build:
       context: ..
-      dockerfile: docker/Dockerfile
+      dockerfile: docker/Dockerfile.dev
     container_name: cbt-api
     environment:
-      NODE_ENV: production
-      PORT: '8000'
+      NODE_ENV: development
+      PORT: '3000'
       API_PREFIX: /api/v1
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       # Trong Docker, host la ten service chu khong phai localhost
@@ -63,6 +63,8 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET bat buoc}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
       BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-10}
+      CSRF_SECRET: ${CSRF_SECRET:?CSRF_SECRET bat buoc}
+      KEY_SERVER_SECRET: ${KEY_SERVER_SECRET:?KEY_SERVER_SECRET bat buoc}
       MAX_LOGIN_ATTEMPTS: ${MAX_LOGIN_ATTEMPTS:-5}
       LOCK_DURATION_MINUTES: ${LOCK_DURATION_MINUTES:-15}
       RATE_LIMIT_WINDOW_MINUTES: ${RATE_LIMIT_WINDOW_MINUTES:-15}
@@ -76,8 +78,20 @@ services:
       REDIS_DEFAULT_TTL_SECONDS: ${REDIS_DEFAULT_TTL_SECONDS:-300}
       REDIS_MONTHLY_BUDGET_VND: ${REDIS_MONTHLY_BUDGET_VND:-500000}
       REDIS_INSTANCE_COUNT: ${REDIS_INSTANCE_COUNT:-1}
+      # ─── Cookie + Email + Web Push (production) ─────────────────────
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-placeholder@gmail.com}
+      SMTP_PASS: ${SMTP_PASS:?SMTP_PASS bat buoc o production}
+      SMTP_FROM: ${SMTP_FROM:-placeholder@gmail.com}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-MIND}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?VAPID_PUBLIC_KEY bat buoc o production}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?VAPID_PRIVATE_KEY bat buoc o production}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@cbt.vn}
     ports:
-      - '8000:8000'
+      - '3000:3000'
     depends_on:
       mssql:
         condition: service_healthy

@@ -1,6 +1,6 @@
 import { Column, Entity, Index, JoinColumn, OneToOne } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { User } from './User.js';
+import type { User  } from './User.js';
 
 /**
  * NotificationPreference — moi user tuy chinh kenh nhan notification.
@@ -20,7 +20,7 @@ export class NotificationPreference extends AppBaseEntity {
   @Column({ name: 'user_id', type: 'nvarchar', length: 64 })
   userId!: string;
 
-  @OneToOne(() => User, { onDelete: 'CASCADE' })
+  @OneToOne('User', { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'user_id' })
   user?: User;
 

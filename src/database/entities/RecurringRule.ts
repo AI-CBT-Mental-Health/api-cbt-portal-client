@@ -1,6 +1,7 @@
 import { Column, Entity, OneToMany } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
-import { TherapySession } from './TherapySession.js';
+import { relationRef } from '../utils/relationRef.js';
+import type { TherapySession } from './TherapySession.js';
 
 /** Quy tac lap lai buoi hen. */
 @Entity('recurring_rules')
@@ -30,6 +31,6 @@ export class RecurringRule extends AppBaseEntity {
   @Column({ type: 'simple-json', nullable: true })
   exceptions!: string[] | null;
 
-  @OneToMany(() => TherapySession, (session) => session.recurringRule)
+  @OneToMany('TherapySession', relationRef('recurringRule'))
   sessions!: TherapySession[];
 }

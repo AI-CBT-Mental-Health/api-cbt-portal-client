@@ -89,8 +89,8 @@ export const openApiSpec: OpenApiSpec = {
     ].join('\n'),
   },
   servers: [
-    { url: 'http://localhost:8000/api/v1', description: 'Local dev' },
-    { url: 'http://localhost:8000/api/v1', description: 'Docker compose' },
+    { url: 'http://localhost:3000/api/v1', description: 'Local dev' },
+    { url: 'http://localhost:3000/api/v1', description: 'Docker compose' },
   ],
   tags: [
     { name: 'Auth', description: 'Dang nhap / dang xuat / refresh token' },

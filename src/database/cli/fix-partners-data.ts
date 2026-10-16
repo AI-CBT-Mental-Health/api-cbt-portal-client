@@ -21,7 +21,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { AppDataSource } from '../data-source.js';
+import AppDataSource from '../data-source.js';
 import { logger } from '../../core/logger/logger.js';
 import { Partner } from '../entities/Partner.js';
 
@@ -82,7 +82,12 @@ async function main() {
       typeof p.type === 'string' && ALLOWED_TYPES.has(p.type) ? p.type : 'association';
     const result = await partnerRepo.update(
       { id: p.id },
-      { name: String(p.name), logo: null, url: website, type: partnerType },
+      {
+        name: String(p.name),
+        logo: null,
+        url: website,
+        type: partnerType as 'association' | 'government' | 'international' | 'academic',
+      },
     );
     if (result.affected) updated += result.affected;
   }
