@@ -2,7 +2,7 @@
 .env
 .env.local
 .env.*.local
-!.env.example
+!.env.*.example
 # Bien moi truong rieng cho docker compose
 docker/.env
 
