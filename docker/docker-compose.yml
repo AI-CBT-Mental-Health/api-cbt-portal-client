@@ -48,7 +48,7 @@ services:
     container_name: cbt-api
     environment:
       NODE_ENV: development
-      PORT: '8000'
+      PORT: '3000'
       API_PREFIX: /api/v1
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       # Trong Docker, host la ten service chu khong phai localhost
@@ -91,7 +91,7 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?VAPID_PRIVATE_KEY bat buoc o production}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@cbt.vn}
     ports:
-      - '8000:8000'
+      - '3000:3000'
     depends_on:
       mssql:
         condition: service_healthy

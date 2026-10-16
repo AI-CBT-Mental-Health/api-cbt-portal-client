@@ -118,7 +118,7 @@ export function createApp(dataSource: DataSource): Express {
     }
     // `cross-site`: chi cho qua khi `Origin` nam trong whitelist CORS.
     // Day la truong hop binh thuong khi SPA dev tren mot cong (vd 5173)
-    // goi API tren cong khac (vd 8000) — browser xem la cross-site vi
+    // goi API tren cong khac (vd 3000) — browser xem la cross-site vi
     // port nam trong origin. Neu Origin khong match whitelist, chan.
     if (site === 'cross-site') {
       const origin = req.headers['origin'];

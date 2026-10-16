@@ -3,7 +3,7 @@
  * FE-BE integration smoke test.
  *
  * Mo phong browser thatt: gui Origin + Sec-Fetch-Site + cookie + CSRF token
- * nhu Vite SPA tu localhost:5173 goi localhost:8000.
+ * nhu Vite SPA tu localhost:5173 goi localhost:3000.
  *
  * Phat hien cac endpoint:
  *   - khong ton tai (404) — FE goi sai path
@@ -19,7 +19,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const BASE = process.env.BE_URL || 'http://localhost:8000/api/v1';
+const BASE = process.env.BE_URL || 'http://localhost:3000/api/v1';
 const ORIGIN = 'http://localhost:5173';
 
 const results = [];

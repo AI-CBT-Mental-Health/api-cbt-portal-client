@@ -1,7 +1,7 @@
 // Test GET /:id/phq9 va /:id/gad7 voi cookie that
 import { writeFileSync } from 'node:fs';
 
-const BASE = 'http://localhost:8000/api/v1';
+const BASE = 'http://localhost:3000/api/v1';
 const ORIGIN = 'http://localhost:5173';
 const jar = new Map();
 

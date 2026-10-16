@@ -1,7 +1,7 @@
 // Mo phong dung browser that goi /question-bank voi session admin that
 import { writeFileSync } from 'node:fs';
 
-const BASE = 'http://localhost:8000/api/v1';
+const BASE = 'http://localhost:3000/api/v1';
 const ORIGIN = 'http://localhost:5173';
 const jar = new Map();
 
