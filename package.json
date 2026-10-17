@@ -14,7 +14,7 @@
     "start": "node --env-file=.env.development dist/server.js",
     "migration:run": "tsx --env-file=.env.development src/database/cli/run-migrations.ts",
     "migration:revert": "tsx --env-file=.env.development src/database/cli/revert-migration.ts",
-    "migration:generate": "tsx --env-file=.env.development ./node_modules/typeorm/cli.js migration:generate -d src/database/data-source.ts",
+    "migration:generate": "tsx --env-file=.env.development src/database/cli/generate-migration.ts",
     "migration:create": "tsx ./node_modules/typeorm/cli.js migration:create",
     "seed": "tsx --env-file=.env.development src/database/seeds/run-seeds.ts",
     "db:reset": "tsx --env-file=.env.development src/database/cli/db-reset.ts",
