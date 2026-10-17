@@ -1,0 +1,52 @@
+{
+  "alerts": [
+    {
+      "id": "alert-001",
+      "clientId": "c-004",
+      "counselorId": "t-007",
+      "severity": "high",
+      "type": "crisis",
+      "title": "Phát hiện dấu hiệu khủng hoảng trong tin nhắn",
+      "description": "Client gửi tin nhắn có chứa từ khóa 'không muốn sống' và 'mệt mỏi với mọi thứ'.",
+      "createdAt": "2025-12-14T22:30:00Z",
+      "status": "pending",
+      "assignedTo": "admin"
+    },
+    {
+      "id": "alert-002",
+      "clientId": "c-001",
+      "counselorId": "t-001",
+      "severity": "medium",
+      "type": "missed-sessions",
+      "title": "Vắng mặt 2 buổi liên tiếp",
+      "description": "Client không tham gia 2 buổi trị liệu liên tiếp, có thể đang gặp khó khăn.",
+      "createdAt": "2026-09-25T10:00:00Z",
+      "status": "resolved",
+      "assignedTo": "t-001"
+    },
+    {
+      "id": "alert-003",
+      "clientId": "c-002",
+      "counselorId": "t-004",
+      "severity": "low",
+      "type": "mood-decline",
+      "title": "Mood log giảm 3 điểm trong tuần",
+      "description": "Mood trung bình giảm từ 7 xuống 4 trong 7 ngày qua.",
+      "createdAt": "2026-09-28T08:00:00Z",
+      "status": "in-review",
+      "assignedTo": "t-004"
+    },
+    {
+      "id": "alert-004",
+      "clientId": "c-003",
+      "counselorId": "t-005",
+      "severity": "medium",
+      "type": "phq9-worsen",
+      "title": "Điểm PHQ-9 tăng từ 8 lên 11",
+      "description": "Đánh giá giữa kỳ cho thấy triệu chứng nặng hơn, cần điều chỉnh kế hoạch.",
+      "createdAt": "2026-09-30T15:00:00Z",
+      "status": "pending",
+      "assignedTo": "t-005"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "admins": [
+    {
+      "id": "a-001",
+      "fullName": "Quản trị hệ thống",
+      "email": "admin@cbt.vn",
+      "role": "admin",
+      "joinedAt": "2024-01-01T00:00:00Z",
+      "status": "active"
+    },
+    {
+      "id": "a-002",
+      "fullName": "Nguyễn Thị Hương",
+      "email": "huong.nguyen@cbt.vn",
+      "role": "admin",
+      "joinedAt": "2024-06-15T00:00:00Z",
+      "status": "active"
+    }
+  ],
+  "supervisors": [
+    {
+      "id": "s-001",
+      "fullName": "PGS. Lê Hoàng Yến",
+      "email": "supervisor@cbt.vn",
+      "role": "supervisor",
+      "joinedAt": "2024-03-01T00:00:00Z",
+      "status": "active",
+      "supervisees": ["t-001", "t-002", "t-004", "t-005", "t-007"]
+    },
+    {
+      "id": "s-002",
+      "fullName": "TS. Võ Thị Lan",
+      "email": "lan.vo@cbt.vn",
+      "role": "supervisor",
+      "joinedAt": "2024-08-10T00:00:00Z",
+      "status": "active",
+      "supervisees": ["t-003", "t-006", "t-008"]
+    }
+  ],
+  "approvals": [
+    {
+      "id": "ap-001",
+      "counselorName": "ThS. Ngô Văn Khải",
+      "email": "khai.ngo@example.com",
+      "submittedAt": "2026-09-30T09:00:00Z",
+      "specialty": "Trầm cảm & Lo âu",
+      "experience": "4 năm",
+      "status": "pending"
+    },
+    {
+      "id": "ap-002",
+      "counselorName": "ThS. Trịnh Hà My",
+      "email": "my.trinh@example.com",
+      "submittedAt": "2026-10-01T14:00:00Z",
+      "specialty": "Trị liệu cặp đôi",
+      "experience": "3 năm",
+      "status": "pending"
+    },
+    {
+      "id": "ap-003",
+      "counselorName": "TS. Lý Quốc Bảo",
+      "email": "bao.ly@example.com",
+      "submittedAt": "2026-09-25T11:00:00Z",
+      "specialty": "Tâm lý trẻ em",
+      "experience": "7 năm",
+      "status": "approved",
+      "decidedAt": "2026-09-27T10:00:00Z"
+    }
+  ]
+}

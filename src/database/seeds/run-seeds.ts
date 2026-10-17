@@ -48,26 +48,26 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /**
- * Mock JSON đã chuyển sang `public/_legacy/data/` khi hoàn tất tích hợp FE↔BE
- * (xem plan `integrate-fe-be-api`). Seed vẫn cần đọc để:
- *  - chạy lại lần đầu trên DB mới (`npm run seed`),
- *  - reset dữ liệu mẫu trên môi trường dev/test.
- * Ưu tiên `_legacy/data/`, fallback `public/data/` cho máy chưa archive.
+ * Mock JSON đặt trong `seeds/fixtures/data/` của chính BE — không đọc chéo
+ * sang repo frontend. Trước đây seed từng đọc `cbt-portal-client/public/_legacy/data/`,
+ * nhưng FE đã chuyển sang gọi API xong (plan `integrate-fe-be-api`) nên mock
+ * JSON ở FE chỉ còn phục vụ seed.
+ *
+ * Quy ước:
+ *  - Chạy lần đầu trên DB mới: `npm run seed`.
+ *  - Reset dữ liệu mẫu trên môi trường dev/test: chạy lại `npm run seed`
+ *    (idempotent — dùng `upsert` theo PK).
+ *  - Cập nhật mock: sửa JSON ở `seeds/fixtures/data/`, KHÔNG đụng vào FE.
  */
-const FE_DATA_DIR_PRIMARY = resolve(HERE, '../../../../cbt-portal-client/public/_legacy/data');
-const FE_DATA_DIR_FALLBACK = resolve(HERE, '../../../../cbt-portal-client/public/data');
+const FIXTURES_DIR = resolve(HERE, './fixtures/data');
 
-/** Doc JSON tu frontend. Fail-fast neu thieu file. */
+/** Doc JSON tu fixtures cua BE. Fail-fast neu thieu file. */
 function readFe<T>(file: string): T {
-  const primary = resolve(FE_DATA_DIR_PRIMARY, `${file}.json`);
-  if (existsSync(primary)) {
-    return JSON.parse(readFileSync(primary, 'utf8')) as T;
+  const path = resolve(FIXTURES_DIR, `${file}.json`);
+  if (!existsSync(path)) {
+    throw new Error(`Khong tim thay file seed fixture: ${path}`);
   }
-  const fallback = resolve(FE_DATA_DIR_FALLBACK, `${file}.json`);
-  if (existsSync(fallback)) {
-    return JSON.parse(readFileSync(fallback, 'utf8')) as T;
-  }
-  throw new Error(`Khong tim thay file seed: ${primary} (fallback ${fallback})`);
+  return JSON.parse(readFileSync(path, 'utf8')) as T;
 }
 
 const asArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
@@ -900,7 +900,9 @@ export async function runSeeds(): Promise<void> {
       }
     }
     const partnerType =
-      typeof p.type === 'string' && ALLOWED_TYPES.has(p.type) ? p.type : 'association';
+      typeof p.type === 'string' && ALLOWED_TYPES.has(p.type)
+        ? (p.type as Partner['type'])
+        : 'association';
     await partnerRepo.save(
       partnerRepo.create({
         id: p.id,

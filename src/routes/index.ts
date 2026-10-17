@@ -24,6 +24,10 @@ import { createNotificationsRouter } from '../modules/notifications/presentation
 import { createAccountRouter } from '../modules/account/presentation/account.routes.js';
 import { createUploadsRouter } from '../modules/uploads/presentation/uploads.routes.js';
 import { createHandoutCatalogRouter } from '../modules/handout-catalog/presentation/handoutCatalog.routes.js';
+import {
+  createHomeVideosAdminRouter,
+  createHomeVideosPublicRouter,
+} from '../modules/home-videos/presentation/homeVideos.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 import { getRedis } from '../core/cache/index.js';
 
@@ -102,6 +106,10 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/account', createAccountRouter(dataSource));
   router.use('/uploads', createUploadsRouter());
   router.use('/handout-catalog', createHandoutCatalogRouter(dataSource));
+  // Public: video giới thiệu trên landing.
+  router.use('/home-videos', createHomeVideosPublicRouter(dataSource));
+  // Admin: CRUD cùng prefix `/content-admin` với các resource khác.
+  router.use('/content-admin/home-videos', createHomeVideosAdminRouter(dataSource));
 
   return router;
 }

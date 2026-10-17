@@ -1,0 +1,89 @@
+{
+  "courses": [
+    {
+      "id": "course-anxiety",
+      "title": "Vượt qua Rối loạn Lo âu",
+      "subtitle": "8 tuần · 12 buổi trị liệu · Hỗ trợ 24/7",
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/courses/course-placeholder-anxiety",
+      "price": 5600000,
+      "priceLabel": "5.600.000đ",
+      "originalPrice": "7.000.000đ",
+      "category": "Lo âu",
+      "level": "Trung bình - Nâng cao",
+      "description": "Chương trình CBT 8 tuần dành cho người mắc rối loạn lo âu tổng quát (GAD), rối loạn hoảng sợ (panic disorder) và ám ảnh sợ xã hội. Kết hợp kỹ thuật nhận thức, thư giãn cơ tiến triển và tiếp xúc dần dần.",
+      "outcomes": [
+        "Nhận diện và thay đổi các pattern suy nghĩ lo âu",
+        "Thực hành kỹ thuật thở 4-7-8 và grounding 5-4-3-2-1",
+        "Xây dựng thang tiếp xúc dần dần với tình huống sợ hãi",
+        "Có kế hoạch phòng ngừa tái phát sau 6 tháng"
+      ],
+      "duration": "36 giờ",
+      "sessions": 12,
+      "certificate": true,
+      "featured": true
+    },
+    {
+      "id": "course-depression",
+      "title": "Phục hồi sau Trầm cảm",
+      "subtitle": "12 tuần · 18 buổi trị liệu · Hỗ trợ 24/7",
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/courses/course-placeholder-depression",
+      "price": 9800000,
+      "priceLabel": "9.800.000đ",
+      "originalPrice": "12.000.000đ",
+      "category": "Trầm cảm",
+      "level": "Trung bình - Nâng cao",
+      "description": "Chương trình 12 tuần hỗ trợ chuyên sâu cho người đang và sau trầm cảm. Kết hợp CBT với Behavioral Activation, nhật ký hoạt động và kỹ thuật tự thương (self-compassion).",
+      "outcomes": [
+        "Phục hồi năng lượng và hứng thú với cuộc sống",
+        "Xây dựng thói quen hằng ngày có ý nghĩa",
+        "Phát triển kỹ năng tự thương và chấp nhận bản thân",
+        "Ngăn ngừa tái phát bằng kế hoạch cá nhân hoá"
+      ],
+      "duration": "54 giờ",
+      "sessions": 18,
+      "certificate": true
+    },
+    {
+      "id": "course-stress",
+      "title": "Quản lý Stress & Cân bằng Công việc",
+      "subtitle": "6 tuần · 8 buổi trị liệu · Hỗ trợ 24/7",
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/courses/course-placeholder-stress",
+      "price": 3900000,
+      "priceLabel": "3.900.000đ",
+      "originalPrice": "4.800.000đ",
+      "category": "Căng thẳng",
+      "level": "Cơ bản - Trung bình",
+      "description": "Chương trình 6 tuần dành cho người đi làm và sinh viên muốn cân bằng giữa công việc - cuộc sống. Kết hợp CBT với Mindfulness-Based Stress Reduction (MBSR).",
+      "outcomes": [
+        "Thiết lập ranh giới rõ ràng với công việc",
+        "Thực hành mindfulness 10-15 phút mỗi ngày",
+        "Nhận diện sớm dấu hiệu burnout",
+        "Có kế hoạch work-life balance cá nhân hoá"
+      ],
+      "duration": "24 giờ",
+      "sessions": 8,
+      "certificate": true
+    },
+    {
+      "id": "course-sleep",
+      "title": "Cải thiện Giấc ngủ (CBT-I)",
+      "subtitle": "8 tuần · 10 buổi trị liệu · Hỗ trợ 24/7",
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/courses/course-placeholder-sleep",
+      "price": 4900000,
+      "priceLabel": "4.900.000đ",
+      "originalPrice": "6.000.000đ",
+      "category": "Mất ngủ",
+      "level": "Trung bình",
+      "description": "Chương trình CBT-I (CBT cho mất ngủ) 8 tuần — phương pháp được APA khuyến nghị hàng đầu cho chứng mất ngủ mạn tính. Không dùng thuốc, hiệu quả lâu dài.",
+      "outcomes": [
+        "Áp dụng 10 nguyên tắc vệ sinh giấc ngủ khoa học",
+        "Kiểm soát stimulus control và sleep restriction",
+        "Giảm thời gian trằn trọc xuống dưới 20 phút",
+        "Cải thiện chất lượng giấc ngủ tổng thể"
+      ],
+      "duration": "30 giờ",
+      "sessions": 10,
+      "certificate": true
+    }
+  ]
+}

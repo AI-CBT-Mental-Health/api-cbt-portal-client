@@ -1,0 +1,381 @@
+{
+  "assignments": [
+    {
+      "id": "qa-001",
+      "therapistId": "therapist-1",
+      "clientId": "client-001",
+      "clientName": "Nguyễn Văn A",
+      "courseId": "depression-cbt",
+      "sessionId": 4,
+      "quizId": "quiz-thought-record-3col",
+      "quizTitle": "Buổi 4 — Thought Record 3-cột",
+      "dueDate": "2026-10-08T23:59:00+07:00",
+      "status": "completed",
+      "score": 90,
+      "maxScore": 100,
+      "completedAt": "2026-10-07T10:32:00+07:00"
+    },
+    {
+      "id": "qa-002",
+      "therapistId": "therapist-1",
+      "clientId": "client-001",
+      "clientName": "Nguyễn Văn A",
+      "courseId": "depression-cbt",
+      "sessionId": 5,
+      "quizId": "quiz-unhelpful-thinking",
+      "quizTitle": "Buổi 5 — 11 Unhelpful Thinking Styles",
+      "dueDate": "2026-10-15T23:59:00+07:00",
+      "status": "in_progress",
+      "score": null,
+      "maxScore": null,
+      "completedAt": null
+    },
+    {
+      "id": "qa-003",
+      "therapistId": "therapist-1",
+      "clientId": "client-002",
+      "clientName": "Trần Thị B",
+      "courseId": "anxiety-cbt",
+      "sessionId": 2,
+      "quizId": "quiz-pmr-basics",
+      "quizTitle": "Buổi 2 — Progressive Muscle Relaxation",
+      "dueDate": "2026-10-12T23:59:00+07:00",
+      "status": "assigned",
+      "score": null,
+      "maxScore": null,
+      "completedAt": null
+    },
+    {
+      "id": "qa-004",
+      "therapistId": "therapist-1",
+      "clientId": "client-002",
+      "clientName": "Trần Thị B",
+      "courseId": "anxiety-cbt",
+      "sessionId": 4,
+      "quizId": "quiz-distortions-anxiety",
+      "quizTitle": "Buổi 4 — Distortions cho lo âu",
+      "dueDate": "2026-10-20T23:59:00+07:00",
+      "status": "assigned",
+      "score": null,
+      "maxScore": null,
+      "completedAt": null
+    },
+    {
+      "id": "qa-005",
+      "therapistId": "therapist-1",
+      "clientId": "client-003",
+      "clientName": "Lê Văn C",
+      "courseId": "ptsd-cbt",
+      "sessionId": 3,
+      "quizId": "quiz-exposure-hierarchy",
+      "quizTitle": "Buổi 3 — Exposure Hierarchy & SUD",
+      "dueDate": "2026-10-25T23:59:00+07:00",
+      "status": "assigned",
+      "score": null,
+      "maxScore": null,
+      "completedAt": null
+    },
+    {
+      "id": "qa-006",
+      "therapistId": "therapist-1",
+      "clientId": "client-003",
+      "clientName": "Lê Văn C",
+      "courseId": "ptsd-cbt",
+      "sessionId": 1,
+      "quizId": "quiz-abc-functional",
+      "quizTitle": "Buổi 1 — ABC Functional Analysis",
+      "dueDate": "2026-10-05T23:59:00+07:00",
+      "status": "completed",
+      "score": 80,
+      "maxScore": 100,
+      "completedAt": "2026-10-04T15:20:00+07:00"
+    },
+    {
+      "id": "qa-007",
+      "therapistId": "therapist-1",
+      "clientId": "client-001",
+      "clientName": "Nguyễn Văn A",
+      "courseId": "depression-cbt",
+      "sessionId": 6,
+      "quizId": "quiz-7col-thought-record",
+      "quizTitle": "Buổi 6 — Thought Record 7-cột",
+      "dueDate": "2026-10-22T23:59:00+07:00",
+      "status": "overdue",
+      "score": null,
+      "maxScore": null,
+      "completedAt": null
+    }
+  ],
+  "quizzes": [
+    {
+      "id": "quiz-thought-record-3col",
+      "title": "Buổi 4 — Thought Record 3-cột",
+      "description": "Luyện tập Thought Record 3-cột từ Provider Guide p.143",
+      "passingScore": 70,
+      "showFeedback": "after-submit",
+      "questions": [
+        {
+          "id": "qtr3-001",
+          "type": "mcq",
+          "prompt": "Thought Record 3-cột gồm những cột nào?",
+          "points": 1,
+          "options": [
+            { "id": "qtr3-001-o1", "text": "Tình huống - Suy nghĩ - Cảm xúc" },
+            { "id": "qtr3-001-o2", "text": "Tình huống - Hành vi - Kết quả" },
+            { "id": "qtr3-001-o3", "text": "Vấn đề - Mục tiêu - Hành động" },
+            { "id": "qtr3-001-o4", "text": "Trước - Trong - Sau" }
+          ],
+          "correctOptionId": "qtr3-001-o1",
+          "explanation": "3 cột: Situation - Automatic Thought - Emotion/Mood."
+        },
+        {
+          "id": "qtr3-002",
+          "type": "truefalse",
+          "prompt": "Trong Thought Record 3-cột, cột 'Emotion/Mood' có cường độ từ 0-100.",
+          "points": 1,
+          "correct": true,
+          "explanation": "Mood rating 0-100% giúp đo lường cường độ cảm xúc trước/sau."
+        },
+        {
+          "id": "qtr3-003",
+          "type": "fillblank",
+          "prompt": "Điền từ: ___ là suy nghĩ tự động gây cảm xúc mạnh nhất.",
+          "points": 2,
+          "text": "Hot ___ là suy nghĩ tự động ___ cảm xúc mạnh nhất",
+          "blanks": [
+            { "id": "qtr3-003-b1", "correctAnswers": ["thought"], "caseSensitive": false },
+            { "id": "qtr3-003-b2", "correctAnswers": ["gây"], "caseSensitive": false }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quiz-unhelpful-thinking",
+      "title": "Buổi 5 — 11 Unhelpful Thinking Styles",
+      "description": "Nhận biết 11 cognitive distortions theo Provider Guide p.144",
+      "passingScore": 75,
+      "showFeedback": "after-submit",
+      "questions": [
+        {
+          "id": "quts-001",
+          "type": "multi",
+          "prompt": "Đâu là Unhelpful Thinking Styles? (chọn nhiều)",
+          "points": 2,
+          "options": [
+            { "id": "quts-001-o1", "text": "Catastrophizing" },
+            { "id": "quts-001-o2", "text": "Mindful Awareness" },
+            { "id": "quts-001-o3", "text": "Mind Reading" },
+            { "id": "quts-001-o4", "text": "Should Statements" }
+          ],
+          "correctOptionIds": ["quts-001-o1", "quts-001-o3", "quts-001-o4"]
+        },
+        {
+          "id": "quts-002",
+          "type": "matching",
+          "prompt": "Nối distortion với ví dụ:",
+          "points": 2,
+          "pairs": [
+            { "id": "quts-002-p1", "left": "Catastrophizing", "right": "Nếu trượt kỳ thi, cuộc đời kết thúc" },
+            { "id": "quts-002-p2", "left": "Mind Reading", "right": "Anh không gọi → chắc anh không yêu mình" }
+          ],
+          "shuffleRight": true
+        },
+        {
+          "id": "quts-003",
+          "type": "ordering",
+          "prompt": "Sắp xếp theo thứ tự 4 bước nhận diện distortion:",
+          "points": 2,
+          "items": [
+            { "id": "quts-003-i1", "text": "Xác định tình huống" },
+            { "id": "quts-003-i2", "text": "Ghi suy nghĩ tự động" },
+            { "id": "quts-003-i3", "text": "Đánh dấu distortion" },
+            { "id": "quts-003-i4", "text": "Viết alternative thought" }
+          ],
+          "correctOrder": ["quts-003-i1", "quts-003-i2", "quts-003-i3", "quts-003-i4"]
+        },
+        {
+          "id": "quts-004",
+          "type": "flashcard",
+          "prompt": "Học thuật ngữ:",
+          "points": 1,
+          "front": "All-or-Nothing Thinking",
+          "back": "Suy nghĩ nhị nguyên — chỉ thấy 2 cực (hoàn hảo/tệ hại)"
+        }
+      ]
+    },
+    {
+      "id": "quiz-pmr-basics",
+      "title": "Buổi 2 — Progressive Muscle Relaxation",
+      "description": "Kiến thức cơ bản về PMR từ Provider Guide p.154",
+      "passingScore": 70,
+      "showFeedback": "immediate",
+      "questions": [
+        {
+          "id": "qpmr-001",
+          "type": "mcq",
+          "prompt": "PMR bao gồm bao nhiêu nhóm cơ chính?",
+          "points": 1,
+          "options": [
+            { "id": "qpmr-001-o1", "text": "5" },
+            { "id": "qpmr-001-o2", "text": "8" },
+            { "id": "qpmr-001-o3", "text": "16" },
+            { "id": "qpmr-001-o4", "text": "20" }
+          ],
+          "correctOptionId": "qpmr-001-o3"
+        },
+        {
+          "id": "qpmr-002",
+          "type": "truefalse",
+          "prompt": "Bệnh nhân trầm cảm nặng có fatigue luôn phù hợp với PMR.",
+          "points": 1,
+          "correct": false,
+          "explanation": "Provider Guide p.119: không phù hợp với bệnh nhân trầm cảm nặng có fatigue, trừ khi có nhu cầu cụ thể."
+        },
+        {
+          "id": "qpmr-003",
+          "type": "likert",
+          "prompt": "Sau khi tập PMR, bạn cảm thấy thư giãn ở mức nào?",
+          "points": 1,
+          "scale": ["Không thay đổi", "Ít", "Vừa", "Nhiều", "Rất nhiều"]
+        }
+      ]
+    },
+    {
+      "id": "quiz-exposure-hierarchy",
+      "title": "Buổi 3 — Exposure Hierarchy & SUD",
+      "description": "Xây dựng fear hierarchy theo Therapist Guide p.94",
+      "passingScore": 70,
+      "showFeedback": "after-submit",
+      "questions": [
+        {
+          "id": "qeh-001",
+          "type": "mcq",
+          "prompt": "SUD trong Exposure Hierarchy là gì?",
+          "points": 1,
+          "options": [
+            { "id": "qeh-001-o1", "text": "Subjective Units of Distress" },
+            { "id": "qeh-001-o2", "text": "Standard Usage Dose" },
+            { "id": "qeh-001-o3", "text": "Survey of Unhelpful Distortions" },
+            { "id": "qeh-001-o4", "text": "Self-Understanding Diagnostic" }
+          ],
+          "correctOptionId": "qeh-001-o1"
+        },
+        {
+          "id": "qeh-002",
+          "type": "wordbank",
+          "prompt": "Hoàn thành quy trình exposure: Bắt đầu từ tình huống SUD ___ rồi tăng dần.",
+          "points": 1,
+          "text": "Bắt đầu từ tình huống SUD ___ rồi tăng dần",
+          "wordPool": ["thấp", "cao", "trung bình"],
+          "correctSequence": ["thấp"]
+        },
+        {
+          "id": "qeh-003",
+          "type": "hotspot",
+          "prompt": "Click vào vùng SUD = 90-100 (cao nhất) trong hierarchy:",
+          "points": 2,
+          "image": "/images/hierarchy-example.png",
+          "hotspots": [
+            { "id": "qeh-003-h1", "y": 10, "x": 10, "w": 30, "h": 20, "label": "Top" },
+            { "id": "qeh-003-h2", "y": 70, "x": 10, "w": 30, "h": 20, "label": "Bottom" }
+          ],
+          "correctHotspotIds": ["qeh-003-h1"]
+        }
+      ]
+    },
+    {
+      "id": "quiz-abc-functional",
+      "title": "Buổi 1 — ABC Functional Analysis",
+      "description": "Phân tích hành vi theo mô hình ABC",
+      "passingScore": 70,
+      "showFeedback": "after-submit",
+      "questions": [
+        {
+          "id": "qabc-001",
+          "type": "mcq",
+          "prompt": "ABC trong Functional Analysis là viết tắt của:",
+          "points": 1,
+          "options": [
+            { "id": "qabc-001-o1", "text": "Action - Behavior - Consequence" },
+            { "id": "qabc-001-o2", "text": "Antecedent - Behavior - Consequence (Short & Long-term)" },
+            { "id": "qabc-001-o3", "text": "Awareness - Belief - Choice" },
+            { "id": "qabc-001-o4", "text": "Anchor - Bridge - Closure" }
+          ],
+          "correctOptionId": "qabc-001-o2"
+        }
+      ]
+    },
+    {
+      "id": "quiz-7col-thought-record",
+      "title": "Buổi 6 — Thought Record 7-cột",
+      "description": "Mở rộng 3-cột sang 7-cột với Evidence For/Against",
+      "passingScore": 75,
+      "showFeedback": "after-submit",
+      "questions": [
+        {
+          "id": "q7c-001",
+          "type": "multi",
+          "prompt": "7-cột thêm 4 cột nào?",
+          "points": 2,
+          "options": [
+            { "id": "q7c-001-o1", "text": "Evidence For" },
+            { "id": "q7c-001-o2", "text": "Goal - Plan" },
+            { "id": "q7c-001-o3", "text": "Evidence Against" },
+            { "id": "q7c-001-o4", "text": "Alternative Thought + Re-rate Mood" }
+          ],
+          "correctOptionIds": ["q7c-001-o1", "q7c-001-o3", "q7c-001-o4"]
+        }
+      ]
+    },
+    {
+      "id": "quiz-distortions-anxiety",
+      "title": "Buổi 4 — Distortions cho lo âu",
+      "description": "Các distortions phổ biến ở bệnh nhân lo âu",
+      "passingScore": 70,
+      "showFeedback": "after-submit",
+      "questions": [
+        {
+          "id": "qda-001",
+          "type": "wheel",
+          "prompt": "Quay để chọn distortion bạn hay mắc nhất:",
+          "points": 1,
+          "segments": [
+            { "id": "qda-001-s1", "text": "Catastrophizing", "color": "#dc8cdb", "weight": 1 },
+            { "id": "qda-001-s2", "text": "Mind Reading", "color": "#f6bf9f", "weight": 1 },
+            { "id": "qda-001-s3", "text": "Should Statements", "color": "#a3d9ff", "weight": 1 },
+            { "id": "qda-001-s4", "text": "All-or-Nothing", "color": "#b8e6c1", "weight": 1 }
+          ]
+        },
+        {
+          "id": "qda-002",
+          "type": "audio",
+          "prompt": "Nghe audio mô tả tình huống → chọn distortion phù hợp:",
+          "points": 1,
+          "audio": "/audio/anxiety-example.mp3",
+          "answerType": "mcq",
+          "answer": {
+            "type": "mcq",
+            "options": [
+              { "id": "qda-002-o1", "text": "Catastrophizing" },
+              { "id": "qda-002-o2", "text": "Mind Reading" },
+              { "id": "qda-002-o3", "text": "Overgeneralization" }
+            ],
+            "correctOptionId": "qda-002-o1"
+          }
+        },
+        {
+          "id": "qda-003",
+          "type": "memory",
+          "prompt": "Ghép distortion với ví dụ tương ứng:",
+          "points": 2,
+          "pairs": [
+            { "id": "qda-003-p1", "face1": "Catastrophizing", "face2": "Mình trượt → thất nghiệp" },
+            { "id": "qda-003-p2", "face1": "Mind Reading", "face2": "Bạn không trả lời → ghét mình" },
+            { "id": "qda-003-p3", "face1": "Labeling", "face2": "Mình thất bại → mình là người thất bại" }
+          ],
+          "gridSize": "2x3"
+        }
+      ]
+    }
+  ]
+}

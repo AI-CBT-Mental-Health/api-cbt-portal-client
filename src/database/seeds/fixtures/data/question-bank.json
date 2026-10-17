@@ -1,0 +1,937 @@
+{
+  "questions": [
+    {
+      "id": "admin-q-001",
+      "type": "mcq",
+      "prompt": "Suy nghĩ \"Nếu con mình làm điều xấu thì mình là cha mẹ tệ\" thuộc distortion nào?",
+      "options": [
+        {
+          "id": "admin-q-001-o1",
+          "text": "Catastrophizing"
+        },
+        {
+          "id": "admin-q-001-o2",
+          "text": "All-or-Nothing Thinking"
+        },
+        {
+          "id": "admin-q-001-o3",
+          "text": "Mind Reading"
+        },
+        {
+          "id": "admin-q-001-o4",
+          "text": "Labeling"
+        }
+      ],
+      "correctOptionId": "admin-q-001-o2",
+      "points": 1,
+      "explanation": "All-or-Nothing Thinking (suy nghĩ nhị nguyên) — chỉ thấy 2 cực: hoàn hảo hoặc tệ hại.",
+      "topic": "cognitive-distortions",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-002",
+      "type": "mcq",
+      "prompt": "\"Nếu mình trượt kỳ thi, cuộc đời mình sẽ kết thúc\" là ví dụ của:",
+      "options": [
+        {
+          "id": "admin-q-002-o1",
+          "text": "Overgeneralization"
+        },
+        {
+          "id": "admin-q-002-o2",
+          "text": "Personalization"
+        },
+        {
+          "id": "admin-q-002-o3",
+          "text": "Catastrophizing"
+        },
+        {
+          "id": "admin-q-002-o4",
+          "text": "Emotional Reasoning"
+        }
+      ],
+      "correctOptionId": "admin-q-002-o3",
+      "points": 1,
+      "explanation": "Catastrophizing (thảm họa hóa) — dự đoán chỉ có kết quả tiêu cực nhất.",
+      "topic": "cognitive-distortions",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-003",
+      "type": "mcq",
+      "prompt": "Distortion \"Tôi cảm thấy vậy nên chắc chắn nó đúng\" được gọi là:",
+      "options": [
+        {
+          "id": "admin-q-003-o1",
+          "text": "Mental Filter"
+        },
+        {
+          "id": "admin-q-003-o2",
+          "text": "Emotional Reasoning"
+        },
+        {
+          "id": "admin-q-003-o3",
+          "text": "Disqualifying Positive"
+        },
+        {
+          "id": "admin-q-003-o4",
+          "text": "Should Statements"
+        }
+      ],
+      "correctOptionId": "admin-q-003-o2",
+      "points": 1,
+      "explanation": "Emotional Reasoning (lý luận theo cảm xúc) — dùng cảm xúc thay cho sự thật.",
+      "topic": "cognitive-distortions",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-004",
+      "type": "mcq",
+      "prompt": "Tổng cộng có bao nhiêu Unhelpful Thinking Styles (Cognitive Distortions)?",
+      "options": [
+        {
+          "id": "admin-q-004-o1",
+          "text": "7"
+        },
+        {
+          "id": "admin-q-004-o2",
+          "text": "9"
+        },
+        {
+          "id": "admin-q-004-o3",
+          "text": "11"
+        },
+        {
+          "id": "admin-q-004-o4",
+          "text": "15"
+        }
+      ],
+      "correctOptionId": "admin-q-004-o3",
+      "points": 1,
+      "explanation": "11 distortions (Provider Guide p.144): All-or-Nothing, Catastrophizing, Disqualifying Positive, Emotional Reasoning, Labeling, Magnification/Minimization, Mental Filter, Mind Reading, Overgeneralization, Personalization, Should/Must Statements.",
+      "topic": "cognitive-distortions",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-005",
+      "type": "mcq",
+      "prompt": "\"Chồng không hôn mình khi về → chắc anh ấy không yêu mình nữa\" là:",
+      "options": [
+        {
+          "id": "admin-q-005-o1",
+          "text": "Mind Reading"
+        },
+        {
+          "id": "admin-q-005-o2",
+          "text": "Overgeneralization"
+        },
+        {
+          "id": "admin-q-005-o3",
+          "text": "Personalization"
+        },
+        {
+          "id": "admin-q-005-o4",
+          "text": "Labeling"
+        }
+      ],
+      "correctOptionId": "admin-q-005-o2",
+      "points": 1,
+      "explanation": "Overgeneralization (khái quát hóa) — rút ra kết luận chung từ một sự kiện đơn lẻ.",
+      "topic": "cognitive-distortions",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-006",
+      "type": "mcq",
+      "prompt": "\"Mình phải đạt điểm A hết thì mới là sinh viên giỏi\" thuộc:",
+      "options": [
+        {
+          "id": "admin-q-006-o1",
+          "text": "Should/Must Statements"
+        },
+        {
+          "id": "admin-q-006-o2",
+          "text": "Labeling"
+        },
+        {
+          "id": "admin-q-006-o3",
+          "text": "Magnification"
+        },
+        {
+          "id": "admin-q-006-o4",
+          "text": "Mental Filter"
+        }
+      ],
+      "correctOptionId": "admin-q-006-o1",
+      "points": 1,
+      "explanation": "Should/Must Statements — áp đặt kỳ vọng cứng nhắc về bản thân hoặc người khác.",
+      "topic": "cognitive-distortions",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-007",
+      "type": "mcq",
+      "prompt": "\"Nhà bẩn khi bạn đến → chắc họ nghĩ mình ở bẩn\" là:",
+      "options": [
+        {
+          "id": "admin-q-007-o1",
+          "text": "Personalization"
+        },
+        {
+          "id": "admin-q-007-o2",
+          "text": "Mind Reading"
+        },
+        {
+          "id": "admin-q-007-o3",
+          "text": "Labeling"
+        },
+        {
+          "id": "admin-q-007-o4",
+          "text": "Catastrophizing"
+        }
+      ],
+      "correctOptionId": "admin-q-007-o2",
+      "points": 1,
+      "explanation": "Mind Reading (đọc ý nghĩ) — tin rằng mình biết người khác nghĩ gì.",
+      "topic": "cognitive-distortions",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-008",
+      "type": "mcq",
+      "prompt": "Thought Record 3-cột gồm những cột nào?",
+      "options": [
+        {
+          "id": "admin-q-008-o1",
+          "text": "Tình huống - Suy nghĩ - Cảm xúc"
+        },
+        {
+          "id": "admin-q-008-o2",
+          "text": "Tình huống - Hành vi - Kết quả"
+        },
+        {
+          "id": "admin-q-008-o3",
+          "text": "Vấn đề - Mục tiêu - Hành động"
+        },
+        {
+          "id": "admin-q-008-o4",
+          "text": "Trước - Trong - Sau"
+        }
+      ],
+      "correctOptionId": "admin-q-008-o1",
+      "points": 1,
+      "explanation": "3 cột cơ bản: (1) Situation, (2) Automatic Thought, (3) Emotion & Mood.",
+      "topic": "thought-record",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-009",
+      "type": "mcq",
+      "prompt": "Thought Record 7-cột thêm 4 cột nào so với 3-cột?",
+      "options": [
+        {
+          "id": "admin-q-009-o1",
+          "text": "Goal - Plan - Review - Summary"
+        },
+        {
+          "id": "admin-q-009-o2",
+          "text": "Evidence For - Evidence Against - Alternative Thought - Re-rate Mood"
+        },
+        {
+          "id": "admin-q-009-o3",
+          "text": "Trigger - Body - Mind - Behavior"
+        },
+        {
+          "id": "admin-q-009-o4",
+          "text": "Date - Time - Place - Witness"
+        }
+      ],
+      "correctOptionId": "admin-q-009-o2",
+      "points": 1,
+      "explanation": "7-cột thêm: (4) Evidence FOR, (5) Evidence AGAINST, (6) Alternative Thought, (7) Re-rate Mood (0-100).",
+      "topic": "thought-record",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-010",
+      "type": "mcq",
+      "prompt": "Khi đánh giá \"Alternative Thought\" trong 7-cột, yếu tố nào quan trọng nhất?",
+      "options": [
+        {
+          "id": "admin-q-010-o1",
+          "text": "Phải dài ít nhất 3 câu"
+        },
+        {
+          "id": "admin-q-010-o2",
+          "text": "Phải dựa trên bằng chứng (evidence) và cân bằng hơn suy nghĩ ban đầu"
+        },
+        {
+          "id": "admin-q-010-o3",
+          "text": "Phải lạc quan tuyệt đối"
+        },
+        {
+          "id": "admin-q-010-o4",
+          "text": "Phải trích dẫn từ sách"
+        }
+      ],
+      "correctOptionId": "admin-q-010-o2",
+      "points": 1,
+      "explanation": "Alternative Thought phải dựa trên Evidence For/Against đã ghi ở cột 4-5, và cân bằng hơn suy nghĩ tự động ban đầu.",
+      "topic": "thought-record",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-011",
+      "type": "mcq",
+      "prompt": "\"Hot Thought\" là gì?",
+      "options": [
+        {
+          "id": "admin-q-011-o1",
+          "text": "Suy nghĩ tức thì nhất, gây cảm xúc mạnh nhất"
+        },
+        {
+          "id": "admin-q-011-o2",
+          "text": "Suy nghĩ về thời tiết nóng"
+        },
+        {
+          "id": "admin-q-011-o3",
+          "text": "Suy nghĩ về người yêu cũ"
+        },
+        {
+          "id": "admin-q-011-o4",
+          "text": "Suy nghĩ tích cực nhất"
+        }
+      ],
+      "correctOptionId": "admin-q-011-o1",
+      "points": 1,
+      "explanation": "Hot Thought = suy nghĩ tự động có cường độ cảm xúc cao nhất, là target để challenging.",
+      "topic": "thought-record",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-012",
+      "type": "mcq",
+      "prompt": "Progressive Muscle Relaxation (PMR) bao gồm bao nhiêu nhóm cơ chính?",
+      "options": [
+        {
+          "id": "admin-q-012-o1",
+          "text": "5"
+        },
+        {
+          "id": "admin-q-012-o2",
+          "text": "8"
+        },
+        {
+          "id": "admin-q-012-o3",
+          "text": "16"
+        },
+        {
+          "id": "admin-q-012-o4",
+          "text": "20"
+        }
+      ],
+      "correctOptionId": "admin-q-012-o3",
+      "points": 1,
+      "explanation": "PMR theo Provider Guide p.154 bao gồm 16 nhóm cơ (8 vùng × 2 bên: dominant/nondominant arm, leg, + forehead/jaw, neck, shoulders/chest).",
+      "topic": "relaxation",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-013",
+      "type": "mcq",
+      "prompt": "Khi thực hành PMR, sau khi căng cơ nên làm gì?",
+      "options": [
+        {
+          "id": "admin-q-013-o1",
+          "text": "Thở ra mạnh rồi thư giãn cơ"
+        },
+        {
+          "id": "admin-q-013-o2",
+          "text": "Nhảy sang nhóm cơ khác ngay"
+        },
+        {
+          "id": "admin-q-013-o3",
+          "text": "Tiếp tục căng thêm"
+        },
+        {
+          "id": "admin-q-013-o4",
+          "text": "Mở mắt và đứng dậy"
+        }
+      ],
+      "correctOptionId": "admin-q-013-o1",
+      "points": 1,
+      "explanation": "Sau khi căng cơ ~5-7 giây, thở ra, thư giãn cơ trong 20-30 giây, cảm nhận sự khác biệt.",
+      "topic": "relaxation",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-014",
+      "type": "mcq",
+      "prompt": "Bệnh nhân nào KHÔNG nên dùng relaxation techniques theo PDF?",
+      "options": [
+        {
+          "id": "admin-q-014-o1",
+          "text": "Bệnh nhân lo âu nhẹ"
+        },
+        {
+          "id": "admin-q-014-o2",
+          "text": "Bệnh nhân trầm cảm có fatigue"
+        },
+        {
+          "id": "admin-q-014-o3",
+          "text": "Bệnh nhân mất ngủ"
+        },
+        {
+          "id": "admin-q-014-o4",
+          "text": "Bệnh nhân stress công việc"
+        }
+      ],
+      "correctOptionId": "admin-q-014-o2",
+      "points": 1,
+      "explanation": "Provider Guide p.119: \"Không phù hợp với bệnh nhân trầm cảm nặng có fatigue và thiếu motivation, trừ khi có nhu cầu cụ thể.\"",
+      "topic": "relaxation",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-015",
+      "type": "mcq",
+      "prompt": "Kỹ thuật 4-7-8 bao gồm:",
+      "options": [
+        {
+          "id": "admin-q-015-o1",
+          "text": "Hít 4 giây - Giữ 7 giây - Thở ra 8 giây"
+        },
+        {
+          "id": "admin-q-015-o2",
+          "text": "Hít 7 giây - Giữ 4 giây - Thở ra 8 giây"
+        },
+        {
+          "id": "admin-q-015-o3",
+          "text": "Hít 4 giây - Thở ra 7 giây - Giữ 8 giây"
+        },
+        {
+          "id": "admin-q-015-o4",
+          "text": "Hít 8 giây - Giữ 4 giây - Thở ra 7 giây"
+        }
+      ],
+      "correctOptionId": "admin-q-015-o1",
+      "points": 1,
+      "explanation": "4-7-8: hít vào mũi 4 giây, giữ 7 giây, thở ra miệng 8 giây.",
+      "topic": "relaxation",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-016",
+      "type": "mcq",
+      "prompt": "Tay nên đặt ở đâu khi tập deep-breathing đúng cách?",
+      "options": [
+        {
+          "id": "admin-q-016-o1",
+          "text": "Hai tay để trên đùi"
+        },
+        {
+          "id": "admin-q-016-o2",
+          "text": "Một tay trên bụng (trên rốn 1 inch), một tay trên ngực"
+        },
+        {
+          "id": "admin-q-016-o3",
+          "text": "Hai tay chắp trước ngực"
+        },
+        {
+          "id": "admin-q-016-o4",
+          "text": "Tay phải trên trán, tay trái sau lưng"
+        }
+      ],
+      "correctOptionId": "admin-q-016-o2",
+      "points": 1,
+      "explanation": "Một tay trên bụng (để cảm nhận bụng phồng), một tay trên ngực (giữ yên để đảm bảo thở sâu, không thở ngực).",
+      "topic": "relaxation",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-017",
+      "type": "mcq",
+      "prompt": "ABC trong Functional Analysis là viết tắt của:",
+      "options": [
+        {
+          "id": "admin-q-017-o1",
+          "text": "Action - Behavior - Consequence"
+        },
+        {
+          "id": "admin-q-017-o2",
+          "text": "Antecedent - Behavior - Consequence (Short & Long-term)"
+        },
+        {
+          "id": "admin-q-017-o3",
+          "text": "Awareness - Belief - Choice"
+        },
+        {
+          "id": "admin-q-017-o4",
+          "text": "Anchor - Bridge - Closure"
+        }
+      ],
+      "correctOptionId": "admin-q-017-o2",
+      "points": 1,
+      "explanation": "Antecedent (điều kiện trước) → Behavior (hành vi) → Short-term Consequence → Long-term Consequence.",
+      "topic": "behavioral",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-018",
+      "type": "mcq",
+      "prompt": "Hậu quả ngắn hạn vs dài hạn quan trọng vì:",
+      "options": [
+        {
+          "id": "admin-q-018-o1",
+          "text": "Hậu quả ngắn hạn thường âm, dài hạn thường dương (vòng xoắn)"
+        },
+        {
+          "id": "admin-q-018-o2",
+          "text": "Giống nhau"
+        },
+        {
+          "id": "admin-q-018-o3",
+          "text": "Chỉ cần hậu quả ngắn hạn"
+        },
+        {
+          "id": "admin-q-018-o4",
+          "text": "Hậu quả dài hạn không quan trọng"
+        }
+      ],
+      "correctOptionId": "admin-q-018-o1",
+      "points": 1,
+      "explanation": "Nhiều hành vi tiêu cực có hậu quả ngắn hạn tích cực (giảm đau tạm thời) nhưng dài hạn tiêu cực (duy trì vấn đề) — đây là cốt lõi của behavioral analysis.",
+      "topic": "behavioral",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-019",
+      "type": "mcq",
+      "prompt": "SOLVED là viết tắt của 6 bước nào?",
+      "options": [
+        {
+          "id": "admin-q-019-o1",
+          "text": "S-Open-List-Verify-Enact-Decide"
+        },
+        {
+          "id": "admin-q-019-o2",
+          "text": "Specify-Open mind-List solutions-Verify-Enact-Decide if worked"
+        },
+        {
+          "id": "admin-q-019-o3",
+          "text": "Sort-Order-Look-View-Evaluate-Do"
+        },
+        {
+          "id": "admin-q-019-o4",
+          "text": "Situation-Options-Look-Variables-Effect-Decision"
+        }
+      ],
+      "correctOptionId": "admin-q-019-o2",
+      "points": 1,
+      "explanation": "S=Specify problem, O=Open mind, L=List solutions, V=Verify (chọn), E=Enact (thực hiện), D=Decide if worked.",
+      "topic": "behavioral",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-020",
+      "type": "mcq",
+      "prompt": "Problem solving phù hợp nhất khi:",
+      "options": [
+        {
+          "id": "admin-q-020-o1",
+          "text": "Vấn đề là thay đổi được và có thể operationalize"
+        },
+        {
+          "id": "admin-q-020-o2",
+          "text": "Vấn đề không thể thay đổi (mất người thân)"
+        },
+        {
+          "id": "admin-q-020-o3",
+          "text": "Cảm xúc quá mạnh"
+        },
+        {
+          "id": "admin-q-020-o4",
+          "text": "Bệnh nhân từ chối nói chuyện"
+        }
+      ],
+      "correctOptionId": "admin-q-020-o1",
+      "points": 1,
+      "explanation": "Provider Guide p.112: \"Problem solving works best when a practical solution is available\" — vấn đề changeable + specific.",
+      "topic": "behavioral",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-021",
+      "type": "mcq",
+      "prompt": "Exposure Therapy dựa trên lý thuyết:",
+      "options": [
+        {
+          "id": "admin-q-021-o1",
+          "text": "Classical conditioning - habituation"
+        },
+        {
+          "id": "admin-q-021-o2",
+          "text": "Operant conditioning - reinforcement"
+        },
+        {
+          "id": "admin-q-021-o3",
+          "text": "Psychoanalysis"
+        },
+        {
+          "id": "admin-q-021-o4",
+          "text": "Humanistic"
+        }
+      ],
+      "correctOptionId": "admin-q-021-o1",
+      "points": 1,
+      "explanation": "Exposure dựa trên classical conditioning: fear liên kết với stimuli trung tính. Lặp lại confrontation giúp giảm conditioned anxiety qua habituation.",
+      "topic": "exposure",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-022",
+      "type": "mcq",
+      "prompt": "SUD trong Exposure Hierarchy là gì?",
+      "options": [
+        {
+          "id": "admin-q-022-o1",
+          "text": "Subjective Units of Distress (0-100)"
+        },
+        {
+          "id": "admin-q-022-o2",
+          "text": "Standard Usage Dose"
+        },
+        {
+          "id": "admin-q-022-o3",
+          "text": "Survey of Unhelpful Distortions"
+        },
+        {
+          "id": "admin-q-022-o4",
+          "text": "Self-Understanding Diagnostic"
+        }
+      ],
+      "correctOptionId": "admin-q-022-o1",
+      "points": 1,
+      "explanation": "SUD = Subjective Units of Distress, đánh giá 0-100. Bệnh nhân xếp hạng từng tình huống sợ trong hierarchy.",
+      "topic": "exposure",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-023",
+      "type": "mcq",
+      "prompt": "Khi xây dựng Fear Hierarchy, bệnh nhân nên bắt đầu từ:",
+      "options": [
+        {
+          "id": "admin-q-023-o1",
+          "text": "Bậc cao nhất (SUD 90-100) để nhanh hết sợ"
+        },
+        {
+          "id": "admin-q-023-o2",
+          "text": "Bậc thấp nhất (SUD 10-30) để tạo thắng lợi ban đầu"
+        },
+        {
+          "id": "admin-q-023-o3",
+          "text": "Bậc giữa (SUD 50)"
+        },
+        {
+          "id": "admin-q-023-o4",
+          "text": "Không quan trọng thứ tự"
+        }
+      ],
+      "correctOptionId": "admin-q-023-o2",
+      "points": 1,
+      "explanation": "Bắt đầu từ bậc thấp để tạo self-efficacy + habituation trước khi lên bậc cao.",
+      "topic": "exposure",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-024",
+      "type": "mcq",
+      "prompt": "Brief CBT thường kéo dài bao nhiêu buổi?",
+      "options": [
+        {
+          "id": "admin-q-024-o1",
+          "text": "1-3 buổi"
+        },
+        {
+          "id": "admin-q-024-o2",
+          "text": "4-8 buổi"
+        },
+        {
+          "id": "admin-q-024-o3",
+          "text": "12-20 buổi"
+        },
+        {
+          "id": "admin-q-024-o4",
+          "text": "50+ buổi"
+        }
+      ],
+      "correctOptionId": "admin-q-024-o2",
+      "points": 1,
+      "explanation": "Brief CBT: 4-8 buổi (Provider Guide p.7), nén từ 12-20 buổi của CBT truyền thống.",
+      "topic": "general-cbt",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-025",
+      "type": "mcq",
+      "prompt": "Mỗi buổi trị liệu Brief CBT thường kéo dài bao lâu?",
+      "options": [
+        {
+          "id": "admin-q-025-o1",
+          "text": "15-20 phút"
+        },
+        {
+          "id": "admin-q-025-o2",
+          "text": "30 phút"
+        },
+        {
+          "id": "admin-q-025-o3",
+          "text": "45-50 phút"
+        },
+        {
+          "id": "admin-q-025-o4",
+          "text": "2 giờ"
+        }
+      ],
+      "correctOptionId": "admin-q-025-o3",
+      "points": 1,
+      "explanation": "45-50 phút (Provider Guide p.7).",
+      "topic": "general-cbt",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-026",
+      "type": "mcq",
+      "prompt": "Bridging Sessions worksheet được hoàn thành khi nào?",
+      "options": [
+        {
+          "id": "admin-q-026-o1",
+          "text": "Cuối buổi trị liệu"
+        },
+        {
+          "id": "admin-q-026-o2",
+          "text": "Trước buổi trị liệu (tại phòng chờ) để chuẩn bị agenda"
+        },
+        {
+          "id": "admin-q-026-o3",
+          "text": "Giữa buổi trị liệu"
+        },
+        {
+          "id": "admin-q-026-o4",
+          "text": "Sau 1 tuần"
+        }
+      ],
+      "correctOptionId": "admin-q-026-o2",
+      "points": 1,
+      "explanation": "Provider Guide p.66: \"This worksheet is to be completed by the patient prior to beginning the session (e.g., in the waiting room).\"",
+      "topic": "general-cbt",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-027",
+      "type": "mcq",
+      "prompt": "Agenda setting nên được thực hiện trong khoảng thời gian nào?",
+      "options": [
+        {
+          "id": "admin-q-027-o1",
+          "text": "5 phút đầu"
+        },
+        {
+          "id": "admin-q-027-o2",
+          "text": "10 phút đầu mỗi buổi"
+        },
+        {
+          "id": "admin-q-027-o3",
+          "text": "Cuối buổi trước"
+        },
+        {
+          "id": "admin-q-027-o4",
+          "text": "Cả buổi"
+        }
+      ],
+      "correctOptionId": "admin-q-027-o2",
+      "points": 1,
+      "explanation": "Provider Guide p.62: \"An agenda should be set within the first 10 minutes of every session.\"",
+      "topic": "general-cbt",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-028",
+      "type": "mcq",
+      "prompt": "CBT giúp bệnh nhân thay đổi cảm xúc bằng cách:",
+      "options": [
+        {
+          "id": "admin-q-028-o1",
+          "text": "Thay đổi thuốc trực tiếp"
+        },
+        {
+          "id": "admin-q-028-o2",
+          "text": "Thay đổi suy nghĩ và hành vi (vì cảm xúc khó thay đổi trực tiếp)"
+        },
+        {
+          "id": "admin-q-028-o3",
+          "text": "Thay đổi môi trường sống"
+        },
+        {
+          "id": "admin-q-028-o4",
+          "text": "Thay đổi DNA"
+        }
+      ],
+      "correctOptionId": "admin-q-028-o2",
+      "points": 1,
+      "explanation": "CBT premise: \"emotions are difficult to change directly, so CBT targets emotions by changing thoughts and behaviors.\"",
+      "topic": "general-cbt",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    },
+    {
+      "id": "admin-q-029",
+      "type": "mcq",
+      "prompt": "Mô hình CBT cơ bản gồm 4 thành phần:",
+      "options": [
+        {
+          "id": "admin-q-029-o1",
+          "text": "Trigger - Response - Reward - Habit"
+        },
+        {
+          "id": "admin-q-029-o2",
+          "text": "Situation - Thought - Feeling - Behavior"
+        },
+        {
+          "id": "admin-q-029-o3",
+          "text": "Input - Process - Output - Feedback"
+        },
+        {
+          "id": "admin-q-029-o4",
+          "text": "Mind - Body - Soul - Spirit"
+        }
+      ],
+      "correctOptionId": "admin-q-029-o2",
+      "points": 1,
+      "explanation": "Provider Guide p.6: Cognitive Behavioral Model: Situation → Thoughts → Feelings → Behaviors (vòng tròn).",
+      "topic": "general-cbt",
+      "scope": "global",
+      "createdBy": "admin-system",
+      "createdAt": "2026-10-05T00:00:00.000Z",
+      "updatedAt": "2026-10-05T00:00:00.000Z",
+      "status": "published"
+    }
+  ],
+  "meta": {
+    "version": 1,
+    "migratedFrom": "aiQuizGen.js",
+    "migratedAt": "2026-10-05T00:00:00.000Z"
+  }
+}

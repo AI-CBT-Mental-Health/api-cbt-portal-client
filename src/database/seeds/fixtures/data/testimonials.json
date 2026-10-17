@@ -1,0 +1,77 @@
+{
+  "testimonials": [
+    {
+      "id": "t-001",
+      "name": "Nguyễn Minh Anh",
+      "role": "Nhân viên văn phòng, 28 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "CBT Portal đã giúp tôi vượt qua giai đoạn khó khăn nhất. Tham vấn viên rất tâm huyết, các bài tập thực hành rõ ràng và dễ áp dụng vào công việc hằng ngày.",
+      "date": "2026-09-15",
+      "featured": true
+    },
+    {
+      "id": "t-002",
+      "name": "Trần Văn Bình",
+      "role": "Sinh viên ĐH, 22 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "Các bài tập CBT rất thực tế. Tôi áp dụng được ngay vào công việc và cuộc sống hàng ngày. Sau 6 tuần tôi đã nhận ra rất nhiều pattern tiêu cực của mình.",
+      "date": "2026-08-22"
+    },
+    {
+      "id": "t-003",
+      "name": "Lê Thị Cẩm",
+      "role": "Mẹ bỉm sữa, 34 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "Hệ thống matching tìm được tham vấn viên rất phù hợp với tính cách và vấn đề của tôi. Cảm ơn đội ngũ CBT Portal đã đồng hành cùng tôi qua giai đoạn trầm cảm sau sinh.",
+      "date": "2026-09-01"
+    },
+    {
+      "id": "t-004",
+      "name": "Phạm Quốc Đạt",
+      "role": "Kỹ sư IT, 31 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "Ban đầu tôi rất ngại tìm đến tham vấn viên. Nhưng sau buổi đầu tiên, tôi đã cảm thấy nhẹ nhõm hơn rất nhiều. Cách tiếp cận CBT rất khoa học và hiệu quả.",
+      "date": "2026-07-18"
+    },
+    {
+      "id": "t-005",
+      "name": "Hoàng Mai Linh",
+      "role": "Giáo viên, 29 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "Tôi đã thử nhiều phương pháp nhưng chỉ có CBT mới thực sự giúp tôi thay đổi được những suy nghĩ tiêu cực. Bài tập nhật ký suy nghĩ rất hiệu quả.",
+      "date": "2026-08-05"
+    },
+    {
+      "id": "t-006",
+      "name": "Đỗ Thanh Tùng",
+      "role": "Doanh nhân, 38 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "Áp lực công việc khiến tôi stress kinh niên. Nhờ chương trình 6 tuần của CBT Portal, tôi đã có kỹ thuật mindfulness để cân bằng cuộc sống.",
+      "date": "2026-09-10"
+    },
+    {
+      "id": "t-007",
+      "name": "Vũ Thị Hồng",
+      "role": "Y tá, 26 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "Làm trong ngành y, tôi thấy việc chăm sóc sức khỏe tinh thần rất quan trọng. CBT Portal là nền tảng tôi tin tưởng và giới thiệu cho bạn bè, đồng nghiệp.",
+      "date": "2026-08-30"
+    },
+    {
+      "id": "t-008",
+      "name": "Ngô Văn Khoa",
+      "role": "Học sinh lớp 12, 18 tuổi",
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/testimonials/testimonial-placeholder",
+      "rating": 5,
+      "text": "Em từng rất ngại nói về vấn đề tâm lý. Nhưng tham vấn viên ở đây rất nhẹ nhàng, không phán xét. Em đã học được cách quản lý stress thi cử hiệu quả.",
+      "date": "2026-09-05"
+    }
+  ]
+}

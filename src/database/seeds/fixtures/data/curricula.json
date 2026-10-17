@@ -1,0 +1,897 @@
+{
+  "curricula": [
+    {
+      "id": "curriculum-depression-001",
+      "title": "Trị liệu nhận thức - hành vi cho Trầm cảm (Brief CBT)",
+      "shortTitle": "Brief CBT — Trầm cảm",
+      "summary": "Chương trình 8 buổi theo mô hình Brief CBT (VA MIRECC) cho bệnh nhân trầm cảm. Tập trung vào Behavioral Activation, Thought Record 3-cột và 7-cột, đánh giá ABC và chấm dứt liệu pháp với phòng ngừa tái phát.",
+      "targetSpecialty": [
+        "Trầm cảm",
+        "Lo âu",
+        "Căng thẳng"
+      ],
+      "minSeverity": "mild",
+      "maxSeverity": "moderately-severe",
+      "populationSuitability": [
+        "adults",
+        "older_adults",
+        "telehealth_ok",
+        "comorbidity_ok"
+      ],
+      "sessionCount": 8,
+      "sessionDurationMin": 50,
+      "format": "video",
+      "source": "Provider Guide Appendix B — Sample Outline #1 (Maria, 60t)",
+      "techniques": [
+        "Behavioral Activation",
+        "Thought Record 3-col",
+        "Thought Record 7-col",
+        "ABC Functional Analysis",
+        "Cognitive Restructuring",
+        "Relapse Prevention"
+      ],
+      "authorCounselorId": "t-001",
+      "sessions": [
+        {
+          "number": 1,
+          "title": "Buổi 1 — Giới thiệu, Đánh giá và Lập kế hoạch",
+          "durationMin": 50,
+          "objectives": [
+            "Thiết lập quan hệ trị liệu và hợp đồng điều trị",
+            "Xác định vấn đề chính của bệnh nhân",
+            "Giới thiệu mô hình CBT và mối liên hệ Tình huống - Suy nghĩ - Cảm xúc - Hành vi",
+            "Đặt mục tiêu điều trị ban đầu"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi, giới thiệu",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging sessions (5 câu hỏi)",
+              "minutes": 10
+            },
+            {
+              "item": "Xác định vấn đề chính",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu mô hình CBT + ví dụ thực tế",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt mục tiêu ban đầu",
+              "minutes": 8
+            },
+            {
+              "item": "Tóm tắt + feedback",
+              "minutes": 2
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "title": "Buổi 2 — Giới thiệu Behavioral Activation",
+          "durationMin": 50,
+          "objectives": [
+            "Kiểm tra tâm trạng",
+            "Giới thiệu Behavioral Activation",
+            "Khám phá các hoạt động có thể cải thiện tâm trạng"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu BA + mood/activity chart",
+              "minutes": 20
+            },
+            {
+              "item": "Thảo luận activities checklist",
+              "minutes": 10
+            },
+            {
+              "item": "Đặt homework BA",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "title": "Buổi 3 — Lập kế hoạch Behavioral Activation",
+          "durationMin": 50,
+          "objectives": [
+            "Review mood & activity chart",
+            "Lập kế hoạch BA cụ thể",
+            "Khắc phục rào cản hoàn thành hoạt động"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Dùng tracking sheet lập kế hoạch BA",
+              "minutes": 20
+            },
+            {
+              "item": "Troubleshoot vướng mắc",
+              "minutes": 10
+            },
+            {
+              "item": "Giao homework 1 BA exercise",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "title": "Buổi 4 — Thought Record 3-cột & Hot Thought",
+          "durationMin": 50,
+          "objectives": [
+            "Review BA",
+            "Giới thiệu Thought Record 3-cột",
+            "Xác định 'Hot Thought'"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu thought record 3-cột",
+              "minutes": 15
+            },
+            {
+              "item": "Thực hành 3-cột với sự kiện tuần qua",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "title": "Buổi 5 — Unhelpful Thinking Styles",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework",
+            "Giới thiệu 11 cognitive distortions (Unhelpful Thinking Styles)",
+            "Xác định Hot Thought và áp dụng distortions"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Thảo luận tiến triển + chấm dứt",
+              "minutes": 5
+            },
+            {
+              "item": "Giới thiệu 11 Unhelpful Thinking Styles",
+              "minutes": 20
+            },
+            {
+              "item": "Hoàn thành 3-cột với hot thought + distortions",
+              "minutes": 5
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "title": "Buổi 6 — Challenging Thoughts & Thought Record 7-cột",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework",
+            "Giới thiệu kỹ thuật thách thức suy nghĩ",
+            "Hoàn thành Thought Record 7-cột trong buổi"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu challenging thoughts + Socratic questions",
+              "minutes": 10
+            },
+            {
+              "item": "Hoàn thành 7-cột thought record trong buổi",
+              "minutes": 20
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "title": "Buổi 7 — Thực hành Thought Record 7-cột",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework",
+            "Hoàn thành Thought Record 7-cột với sự hỗ trợ trong buổi"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Hoàn thành 7-cột thought record trong buổi",
+              "minutes": 30
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "title": "Buổi 8 — Kết thúc điều trị & Phòng ngừa tái phát",
+          "durationMin": 50,
+          "objectives": [
+            "Review toàn bộ homework",
+            "Tổng kết tiến triển điều trị",
+            "Hoàn thành Relapse Prevention",
+            "Giới thiệu và lên lịch Self-Management Sessions"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Tổng kết kỹ năng đã học",
+              "minutes": 10
+            },
+            {
+              "item": "Relapse Prevention (5 câu hỏi)",
+              "minutes": 15
+            },
+            {
+              "item": "Lên lịch Self-Management Sessions",
+              "minutes": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "curriculum-anxiety-001",
+      "title": "Brief CBT cho Lo âu — Relaxation & Thought Record",
+      "shortTitle": "Brief CBT — Lo âu",
+      "summary": "Chương trình 8 buổi cho bệnh nhân lo âu (đặc biệt lo âu hiệu suất). Tập trung Progressive Muscle Relaxation, Guided Imagery, Thought Record 3-cột và 7-cột, kết thúc với Relapse Prevention.",
+      "targetSpecialty": [
+        "Lo âu",
+        "Căng thẳng",
+        "Stress",
+        "Mất ngủ"
+      ],
+      "minSeverity": "mild",
+      "maxSeverity": "moderate",
+      "populationSuitability": [
+        "adolescents",
+        "adults",
+        "telehealth_ok"
+      ],
+      "sessionCount": 8,
+      "sessionDurationMin": 50,
+      "format": "video",
+      "source": "Provider Guide Appendix B — Sample Outline #2 (James, 24t)",
+      "techniques": [
+        "Progressive Muscle Relaxation",
+        "Guided Imagery",
+        "Thought Record 3-col",
+        "Thought Record 7-col",
+        "Cognitive Restructuring",
+        "Relapse Prevention"
+      ],
+      "authorCounselorId": "t-002",
+      "sessions": [
+        {
+          "number": 1,
+          "title": "Buổi 1 — Giới thiệu, Đánh giá và Đặt mục tiêu",
+          "durationMin": 50,
+          "objectives": [
+            "Thiết lập quan hệ trị liệu",
+            "Xác định vấn đề (lo âu tình huống đánh giá)",
+            "Giới thiệu mô hình CBT",
+            "Đặt mục tiêu"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi, giới thiệu",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging sessions",
+              "minutes": 10
+            },
+            {
+              "item": "Xác định vấn đề",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu mô hình CBT",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt mục tiêu",
+              "minutes": 8
+            },
+            {
+              "item": "Feedback",
+              "minutes": 2
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "title": "Buổi 2 — Progressive Muscle Relaxation (PMR)",
+          "durationMin": 50,
+          "objectives": [
+            "Kiểm tra tâm trạng",
+            "Giới thiệu PMR (16 nhóm cơ)",
+            "Thực hành PMR trong buổi"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu PMR rationale",
+              "minutes": 5
+            },
+            {
+              "item": "Thực hành PMR trong buổi (16 muscle groups)",
+              "minutes": 25
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "title": "Buổi 3 — Guided Imagery & Deep Breathing",
+          "durationMin": 50,
+          "objectives": [
+            "Review PMR",
+            "Giới thiệu Guided Imagery",
+            "Giới thiệu Deep-Breathing 4-7-8"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review PMR",
+              "minutes": 10
+            },
+            {
+              "item": "Thực hành Guided Imagery (Beach script)",
+              "minutes": 15
+            },
+            {
+              "item": "Giới thiệu Deep-Breathing",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "title": "Buổi 4 — Thought Record 3-cột & Hot Thought",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework relaxation",
+            "Giới thiệu Thought Record 3-cột",
+            "Thực hành với tình huống lo âu"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu thought record 3-cột",
+              "minutes": 15
+            },
+            {
+              "item": "Thực hành với sự kiện tuần qua",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "title": "Buổi 5 — Cognitive Distortions & Hot Thought",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework",
+            "Thảo luận tiến triển + termination",
+            "Giới thiệu 11 cognitive distortions",
+            "Áp dụng distortions với hot thought"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Thảo luận tiến triển điều trị",
+              "minutes": 5
+            },
+            {
+              "item": "Giới thiệu 11 Unhelpful Thinking Styles",
+              "minutes": 15
+            },
+            {
+              "item": "Hoàn thành 3-cột với distortions",
+              "minutes": 10
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "title": "Buổi 6 — Thought Record 7-cột & Challenging",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework",
+            "Giới thiệu challenging thoughts",
+            "Hoàn thành Thought Record 7-cột"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu challenging + Socratic",
+              "minutes": 10
+            },
+            {
+              "item": "Hoàn thành 7-cột trong buổi",
+              "minutes": 20
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "title": "Buổi 7 — Thực hành 7-cột",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework",
+            "Hoàn thành 7-cột thought record trong buổi"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Hoàn thành 7-cột trong buổi",
+              "minutes": 30
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "title": "Buổi 8 — Kết thúc & Phòng ngừa tái phát",
+          "durationMin": 50,
+          "objectives": [
+            "Review homework",
+            "Tổng kết tiến triển",
+            "Relapse Prevention",
+            "Lên lịch Self-Management"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Tổng kết kỹ năng",
+              "minutes": 10
+            },
+            {
+              "item": "Relapse Prevention (5 câu hỏi)",
+              "minutes": 15
+            },
+            {
+              "item": "Self-Management Sessions",
+              "minutes": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "curriculum-panic-ptsd-001",
+      "title": "Brief CBT cho Hoảng sợ (Panic) & PTSD — Exposure & ABC",
+      "shortTitle": "Brief CBT — Panic/PTSD",
+      "summary": "Chương trình 8 buổi cho bệnh nhân hoảng sợ (panic) hoặc sang chấn (PTSD). Tập trung ABC Functional Analysis, Exposure Hierarchy với SUD 0-100, Deep-Breathing 4-7-8, Thought Record 7-cột, kết thúc với Relapse Prevention & Self-Management Time Guide.",
+      "targetSpecialty": [
+        "Hoảng sợ",
+        "PTSD",
+        "Lo âu",
+        "Sang chấn"
+      ],
+      "minSeverity": "mild",
+      "maxSeverity": "moderately-severe",
+      "populationSuitability": [
+        "adults",
+        "veterans",
+        "telehealth_ok",
+        "comorbidity_ok"
+      ],
+      "sessionCount": 8,
+      "sessionDurationMin": 60,
+      "format": "video",
+      "source": "Brief CBT Manual — Exposure (Module 14) + ABC (Module 13) + Panic/PTSD adaptation",
+      "techniques": [
+        "ABC Functional Analysis",
+        "Exposure Hierarchy",
+        "Deep-Breathing",
+        "PMR",
+        "Thought Record 7-col",
+        "Cognitive Restructuring",
+        "Relapse Prevention"
+      ],
+      "authorCounselorId": "t-004",
+      "sessions": [
+        {
+          "number": 1,
+          "title": "Buổi 1 — Giới thiệu & ABC Functional Analysis",
+          "durationMin": 60,
+          "objectives": [
+            "Thiết lập quan hệ trị liệu",
+            "Giáo dục về panic/PTSD (cảm giác cơ thể, conditioned response)",
+            "Giới thiệu mô hình ABC",
+            "Bắt đầu ABC chart cho tình huống panic/trauma"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging sessions",
+              "minutes": 10
+            },
+            {
+              "item": "Giáo dục về panic/PTSD",
+              "minutes": 15
+            },
+            {
+              "item": "Giới thiệu mô hình ABC",
+              "minutes": 15
+            },
+            {
+              "item": "Bắt đầu ABC chart",
+              "minutes": 10
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "title": "Buổi 2 — Deep-Breathing 4-7-8 & PMR",
+          "durationMin": 60,
+          "objectives": [
+            "Review ABC homework",
+            "Giới thiệu Deep-Breathing 4-7-8 (counter cho hyperventilation)",
+            "Thực hành PMR 16 muscle groups"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review ABC",
+              "minutes": 10
+            },
+            {
+              "item": "Giới thiệu Deep-Breathing rationale (counter cho panic)",
+              "minutes": 10
+            },
+            {
+              "item": "Thực hành Deep-Breathing 4-7-8",
+              "minutes": 15
+            },
+            {
+              "item": "Thực hành PMR",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "title": "Buổi 3 — Xây dựng Exposure Hierarchy (Fear Ladder)",
+          "durationMin": 60,
+          "objectives": [
+            "Review relaxation homework",
+            "Giới thiệu exposure therapy rationale",
+            "Xây dựng Fear Hierarchy với SUD 0-100 (10 bậc)"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Giáo dục exposure + habituation",
+              "minutes": 15
+            },
+            {
+              "item": "Xây dựng fear hierarchy",
+              "minutes": 25
+            },
+            {
+              "item": "Đặt homework exposure đầu tiên",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "title": "Buổi 4 — Exposure Thực hành + Thought Record 3-cột",
+          "durationMin": 60,
+          "objectives": [
+            "Review exposure tuần 1",
+            "Tiến hành exposure in-session (imaginal hoặc in-vivo nhẹ)",
+            "Giới thiệu Thought Record 3-cột cho suy nghĩ về exposure"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review exposure",
+              "minutes": 10
+            },
+            {
+              "item": "Exposure in-session (graded)",
+              "minutes": 25
+            },
+            {
+              "item": "Giới thiệu thought record 3-cột",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "title": "Buổi 5 — Cognitive Distortions & ABC mở rộng",
+          "durationMin": 60,
+          "objectives": [
+            "Review homework",
+            "11 Unhelpful Thinking Styles (catastrophizing đặc biệt cho panic)",
+            "Áp dụng ABC + distortions"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "11 Cognitive Distortions",
+              "minutes": 20
+            },
+            {
+              "item": "ABC mở rộng với distortions",
+              "minutes": 20
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "title": "Buổi 6 — Thought Record 7-cột cho Hot Thought Catastrophic",
+          "durationMin": 60,
+          "objectives": [
+            "Review homework",
+            "Thực hành Thought Record 7-cột với catastrophic thoughts",
+            "Exposure nâng cao"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Exposure nâng cao",
+              "minutes": 15
+            },
+            {
+              "item": "Hoàn thành 7-cột trong buổi",
+              "minutes": 25
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "title": "Buổi 7 — Exposure Hierarchy tiến triển & ABC Review",
+          "durationMin": 60,
+          "objectives": [
+            "Review exposure progress",
+            "Tiếp tục exposure bậc cao hơn",
+            "Review ABC charts để consolidate"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Exposure bậc cao hơn",
+              "minutes": 25
+            },
+            {
+              "item": "ABC review + consolidation",
+              "minutes": 15
+            },
+            {
+              "item": "Đặt homework",
+              "minutes": 5
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "title": "Buổi 8 — Kết thúc, Relapse Prevention & Self-Management",
+          "durationMin": 60,
+          "objectives": [
+            "Review toàn bộ homework",
+            "Tổng kết skills",
+            "Relapse Prevention Plan",
+            "Lên lịch Self-Management Sessions (booster 2 tuần, 1 tháng)"
+          ],
+          "agenda": [
+            {
+              "item": "Chào hỏi + kiểm tra tâm trạng",
+              "minutes": 5
+            },
+            {
+              "item": "Bridging + review homework",
+              "minutes": 10
+            },
+            {
+              "item": "Tổng kết skills (PMR, Deep-Breathing, ABC, TR 7-col, Exposure)",
+              "minutes": 15
+            },
+            {
+              "item": "Relapse Prevention (5 câu hỏi)",
+              "minutes": 20
+            },
+            {
+              "item": "Self-Management Sessions (2 tuần, 4 tuần)",
+              "minutes": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

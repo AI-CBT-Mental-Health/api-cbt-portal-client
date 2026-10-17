@@ -1,0 +1,40 @@
+{
+  "steps": [
+    {
+      "id": "register",
+      "step": 1,
+      "icon": "user-plus",
+      "duration": "2 phút",
+      "title": "Đăng ký miễn phí",
+      "description": "Tạo tài khoản chỉ trong 2 phút với email hoặc Google. Bảo mật theo Nghị định 13/2023/NĐ-CP.",
+      "cta": { "label": "Bắt đầu đăng ký", "href": "/register" }
+    },
+    {
+      "id": "assess",
+      "step": 2,
+      "icon": "clipboard-list",
+      "duration": "5 phút",
+      "title": "Làm bài đánh giá PHQ-9",
+      "description": "Trả lời 9 câu hỏi chuẩn quốc tế để hiểu rõ tình trạng. Hoàn toàn ẩn danh và bảo mật.",
+      "cta": { "label": "Xem trước bài đánh giá", "href": "/about" }
+    },
+    {
+      "id": "match",
+      "step": 3,
+      "icon": "users",
+      "duration": "Tức thì",
+      "title": "AI ghép tham vấn viên phù hợp",
+      "description": "Hệ thống phân tích chuyên môn, kinh nghiệm và phong cách để gợi ý tham vấn viên tốt nhất cho bạn.",
+      "cta": { "label": "Xem tham vấn viên", "href": "/counselors" }
+    },
+    {
+      "id": "start",
+      "step": 4,
+      "icon": "message-circle",
+      "duration": "Tuần đầu tiên",
+      "title": "Bắt đầu hành trình chữa lành",
+      "description": "Trò chuyện ẩn danh với tham vấn viên qua chat hoặc video. Nhận bài tập CBT cá nhân hoá mỗi tuần.",
+      "cta": { "label": "Đăng ký ngay", "href": "/register" }
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+{
+  "handouts": [
+    {
+      "id": "bridging-sessions",
+      "title": "Bridging Sessions — Kết nối các buổi trị liệu",
+      "category": "session-prep",
+      "duration": "5-10 phút đầu mỗi buổi",
+      "source": "Provider Guide p.66, 143",
+      "description": "Worksheet bệnh nhân hoàn thành trước mỗi buổi (tại phòng chờ) để chuẩn bị agenda.",
+      "fields": [
+        { "key": "mainPoints", "label": "Những điểm chính từ buổi trước? Bạn đã học được gì?", "type": "textarea", "required": true },
+        { "key": "discomfort", "label": "Có điều gì khiến bạn khó chịu trong buổi trước không?", "type": "textarea" },
+        { "key": "mood", "label": "Tâm trạng hiện tại của bạn thế nào? So với tuần trước tốt hơn hay xấu hơn?", "type": "textarea", "required": true },
+        { "key": "goals", "label": "Mục tiêu điều trị nào bạn muốn làm hôm nay?", "type": "textarea", "required": true },
+        { "key": "homeworkReview", "label": "Homework buổi trước: bạn đã làm được gì? Học được gì?", "type": "textarea", "required": true }
+      ]
+    },
+    {
+      "id": "cognitive-model",
+      "title": "Mô hình Nhận thức - Hành vi (CBT Model)",
+      "category": "orientation",
+      "duration": "Đọc 5 phút",
+      "source": "Provider Guide p.6, 142",
+      "description": "Sơ đồ 4 thành phần: Tình huống - Suy nghĩ - Cảm xúc - Hành vi. Nền tảng của CBT.",
+      "fields": [
+        { "key": "situation", "label": "Tình huống (Situation)", "type": "textarea", "required": true, "placeholder": "Chuyện gì đang xảy ra? Ở đâu? Khi nào? Với ai?" },
+        { "key": "thought", "label": "Suy nghĩ (Thoughts)", "type": "textarea", "required": true, "placeholder": "Bạn nghĩ gì trong đầu? Hình ảnh nào xuất hiện?" },
+        { "key": "feeling", "label": "Cảm xúc (Feelings)", "type": "textarea", "required": true, "placeholder": "Bạn cảm thấy thế nào? Cường độ 0-100?" },
+        { "key": "behavior", "label": "Hành vi (Behaviors)", "type": "textarea", "required": true, "placeholder": "Bạn đã làm gì? Phản ứng ra sao?" }
+      ]
+    },
+    {
+      "id": "unhelpful-thinking-styles",
+      "title": "11 Unhelpful Thinking Styles (Cognitive Distortions)",
+      "category": "cognitive",
+      "duration": "Đọc 10 phút",
+      "source": "Provider Guide p.144, 158",
+      "description": "Danh sách 11 kiểu suy nghĩ sai lệch phổ biến với ví dụ cụ thể.",
+      "fields": [
+        {
+          "key": "examples",
+          "label": "Trong tuần qua, hãy liệt kê ít nhất 3 suy nghĩ tự động tiêu cực và phân loại vào 11 distortions dưới đây:",
+          "type": "textarea",
+          "required": true
+        }
+      ],
+      "distortions": [
+        { "id": "all-or-nothing", "name": "All-or-Nothing Thinking", "vi": "Suy nghĩ nhị nguyên", "example": "Nếu con mình làm điều xấu, thì mình là cha mẹ tệ." },
+        { "id": "catastrophizing", "name": "Catastrophizing", "vi": "Thảm họa hóa", "example": "Nếu mình trượt kỳ thi, cuộc đời mình sẽ kết thúc." },
+        { "id": "disqualifying-positive", "name": "Disqualifying or Discounting the Positive", "vi": "Phủ nhận điều tích cực", "example": "Con gái khen mình là cha tuyệt nhất, nhưng chắc nó chỉ nịnh thôi." },
+        { "id": "emotional-reasoning", "name": "Emotional Reasoning", "vi": "Lý luận theo cảm xúc", "example": "Dù Steve ở lại làm việc muộn mỗi ngày, mình biết mình làm việc chăm chỉ hơn bất kỳ ai." },
+        { "id": "labeling", "name": "Labeling", "vi": "Dán nhãn", "example": "Con gái mình sẽ không bao giờ làm điều mình không thích." },
+        { "id": "magnification", "name": "Magnification/Minimization", "vi": "Phóng đại/Thu nhỏ", "example": "Giáo sư sửa vài chỗ trong bài → mình sẽ trượt môn." },
+        { "id": "mental-filter", "name": "Mental Filter/Tunnel Vision", "vi": "Lọc tinh thần/Tầm nhìn hẹp", "example": "Chồng nói muốn vợ khá hơn việc nhà → mình là người vợ tệ." },
+        { "id": "mind-reading", "name": "Mind Reading", "vi": "Đọc ý nghĩ", "example": "Nhà bẩn khi bạn đến → chắc họ nghĩ mình ở bẩn." },
+        { "id": "overgeneralization", "name": "Overgeneralization", "vi": "Khái quát hóa", "example": "Chồng không hôn mình khi về → có lẽ anh ấy không còn yêu mình nữa." },
+        { "id": "personalization", "name": "Personalization", "vi": "Cá nhân hóa", "example": "Con gái im lặng hôm nay → mình đã làm gì sai?" },
+        { "id": "should-statements", "name": "Should/Must Statements", "vi": "Câu lệnh 'nên'/'phải'", "example": "Mình phải đạt điểm A hết thì mới là sinh viên giỏi." }
+      ]
+    },
+    {
+      "id": "thought-record-3col",
+      "title": "Thought Record 3-cột",
+      "category": "cognitive",
+      "duration": "10-15 phút",
+      "source": "Provider Guide p.66, 145",
+      "description": "Bảng 3 cột cơ bản: Tình huống - Suy nghĩ tự động - Cảm xúc. Dùng để bắt đầu nhận diện hot thought.",
+      "fields": [
+        { "key": "situation", "label": "(1) Tình huống", "type": "textarea", "required": true, "placeholder": "Điều gì thực sự xảy ra? Ở đâu? Khi nào?" },
+        { "key": "automaticThought", "label": "(2) Suy nghĩ tự động", "type": "textarea", "required": true, "placeholder": "Suy nghĩ gì đi qua đầu? Bạn tin nó bao nhiêu (1-100)?" },
+        { "key": "emotion", "label": "(3) Cảm xúc & Tâm trạng", "type": "textarea", "required": true, "placeholder": "Bạn cảm thấy gì? Cường độ (1-100)?" }
+      ]
+    },
+    {
+      "id": "thought-record-7col",
+      "title": "Thought Record 7-cột (Challenging Thoughts)",
+      "category": "cognitive",
+      "duration": "20-30 phút",
+      "source": "Provider Guide p.145, 147",
+      "description": "Bảng 7 cột đầy đủ: thêm Evidence For/Against, Alternative Thought, Re-rate Mood.",
+      "fields": [
+        { "key": "situation", "label": "(1) Tình huống", "type": "textarea", "required": true },
+        { "key": "automaticThought", "label": "(2) Suy nghĩ tự động (tin 1-100)", "type": "textarea", "required": true },
+        { "key": "emotion", "label": "(3) Cảm xúc & cường độ (1-100)", "type": "textarea", "required": true },
+        { "key": "evidenceFor", "label": "(4) Bằng chứng ỦNG HỘ suy nghĩ", "type": "textarea", "required": true },
+        { "key": "evidenceAgainst", "label": "(5) Bằng chứng BÁC BỎ suy nghĩ", "type": "textarea", "required": true },
+        { "key": "alternativeThought", "label": "(6) Suy nghĩ thay thế cân bằng hơn", "type": "textarea", "required": true },
+        { "key": "rateMoodNow", "label": "(7) Đánh giá lại tâm trạng (0-100)", "type": "number", "min": 0, "max": 100, "required": true }
+      ]
+    },
+    {
+      "id": "helpful-questions",
+      "title": "Câu hỏi hữu ích (Helpful Questions cho Socratic Method)",
+      "category": "cognitive",
+      "duration": "Tham khảo",
+      "source": "Provider Guide p.146",
+      "description": "Danh sách câu hỏi mẫu theo 3 nhóm: Tình huống, Cảm xúc, Suy nghĩ — dùng cho trị liệu viên.",
+      "fields": [
+        {
+          "key": "selfReflection",
+          "label": "Chọn và trả lời 3 câu hỏi từ danh sách bên dưới về tình huống tuần này:",
+          "type": "textarea",
+          "required": true
+        }
+      ],
+      "questionBank": {
+        "situational": [
+          "Chuyện gì đã xảy ra? Bạn đang làm gì?",
+          "Có ai ở đó không?",
+          "Bạn đang nói chuyện với ai?",
+          "Chuyện này xảy ra khi nào? Mấy giờ?",
+          "Sự việc xảy ra ở đâu?"
+        ],
+        "feeling": [
+          "Trước khi xảy ra bạn cảm thấy thế nào?",
+          "Trong khi xảy ra bạn cảm thấy ra sao?",
+          "Sau khi xảy ra tâm trạng bạn thế nào?",
+          "Bạn có thể đánh giá tâm trạng 1-100 không?"
+        ],
+        "thought": [
+          "Trước khi bắt đầu cảm thấy vậy, bạn đang nghĩ gì?",
+          "Điều gì khiến bạn cảm thấy vậy?",
+          "Có suy nghĩ nào khác không?",
+          "Suy nghĩ nào làm bạn khó chịu nhất?",
+          "Bạn sợ điều gì có thể xảy ra?",
+          "Nếu suy nghĩ đó đúng thì sao? Điều đó nói gì về bạn?",
+          "Có cách nào khác để nghĩ về tình huống này không?"
+        ]
+      }
+    },
+    {
+      "id": "abc-functional",
+      "title": "ABC Functional Analysis",
+      "category": "behavioral",
+      "duration": "15-20 phút",
+      "source": "Provider Guide p.148",
+      "description": "Phân tích chức năng hành vi: Antecedent - Behavior - Short-term Consequence - Long-term Consequence.",
+      "fields": [
+        { "key": "antecedent", "label": "Antecedent (Điều xảy ra trước)", "type": "textarea", "required": true, "placeholder": "Tình huống/kích hoạt ban đầu" },
+        { "key": "behavior", "label": "Behavior (Bạn đã làm gì)", "type": "textarea", "required": true, "placeholder": "Hành vi phản ứng cụ thể" },
+        { "key": "shortTermConsequence", "label": "Short-term Consequence (Hậu quả ngay: 1 giây, 1 giờ)", "type": "textarea", "required": true },
+        { "key": "longTermConsequence", "label": "Long-term Consequence (Hậu quả lâu dài)", "type": "textarea", "required": true }
+      ]
+    },
+    {
+      "id": "mood-behavior-chart",
+      "title": "Tâm trạng & Hành vi — Mối liên hệ",
+      "category": "behavioral",
+      "duration": "Đọc 5 phút",
+      "source": "Provider Guide p.149",
+      "description": "Mô hình giáo dục: tâm trạng thấp → giảm hoạt động pleasant, tăng tránh né.",
+      "educational": true,
+      "content": "Nếu người trầm cảm tăng hoạt động hằng ngày, tâm trạng sẽ cải thiện và triệu chứng trầm cảm giảm. Đây là nền tảng của Behavioral Activation."
+    },
+    {
+      "id": "activities-checklist",
+      "title": "Danh sách hoạt động Pleasant",
+      "category": "behavioral",
+      "duration": "20-30 phút",
+      "source": "Provider Guide p.150",
+      "description": "Danh mục 4 nhóm hoạt động: Excursions/Community, Social, Health/Wellness, Physical, Spiritual/Religious, Recreational/Leisure. Tích vào các hoạt động bạn thích hoặc muốn thử.",
+      "fields": [
+        { "key": "selectedActivities", "label": "Đánh dấu 10+ hoạt động bạn thích hoặc muốn thử:", "type": "multiselect", "required": true, "options": [
+          { "group": "Excursions/Community", "items": ["Đi công viên/biển", "Đi ăn tối với bạn", "Thăm hàng xóm", "Đi thư viện/nhà sách", "Gia đình thăm nhau", "Xem phim", "Đi câu cá", "Chơi bingo/bài"] },
+          { "group": "Social", "items": ["Cùng bạn bè ra ngoài", "Tương tác xã hội", "Đi shopping", "Trung tâm cộng đồng"] },
+          { "group": "Health/Wellness", "items": ["Trang điểm/nước hoa", "Đi bộ tập/thư giãn", "Ăn uống lành mạnh", "Lau dọn nhà", "Thiền/yoga", "Bơi lội", "Làm vườn"] },
+          { "group": "Spiritual/Religious", "items": ["Đi chùa/nhà thờ", "Đan len/khâu vá", "Dự đám cưới/lễ", "Viết nhật ký", "Đọc kinh", "Chơi với thú cưng", "Tham gia nhóm Bible study", "Vẽ tranh/thủ công", "Làm việc tốt/tình nguyện", "Hát/nghe nhạc"] },
+          { "group": "Recreational/Leisure", "items": ["Đọc báo/tạp chí", "Xem TV/nghe radio", "Chơi ô chữ/bài"] }
+        ]}
+      ]
+    },
+    {
+      "id": "mood-monitoring-chart",
+      "title": "Bảng theo dõi Tâm trạng & Hoạt động hằng ngày",
+      "category": "monitoring",
+      "duration": "5 phút/khung giờ × 7 ngày",
+      "source": "Provider Guide p.151",
+      "description": "Với mỗi khung giờ 6AM-9PM, ghi lại hoạt động và đánh giá mức Lo âu (A) và Trầm cảm (D) 0-100.",
+      "fields": [
+        { "key": "week", "label": "Tuần theo dõi (CN-T7)", "type": "object", "required": true, "subfields": [
+          { "key": "schedule", "label": "Bảng theo dõi 7 ngày × 14 khung giờ", "type": "table", "columns": ["time", "activity", "anxiety", "depression"] }
+        ]}
+      ],
+      "timeSlots": ["6-7AM", "7-8AM", "8-9AM", "9-10AM", "10-11AM", "11-12AM", "12-1PM", "1-2PM", "2-3PM", "3-4PM", "4-5PM", "5-6PM", "6-7PM", "7-8PM", "8-9PM"]
+    },
+    {
+      "id": "solved-problem-solving",
+      "title": "SOLVED — Giải quyết vấn đề 6 bước",
+      "category": "problem-solving",
+      "duration": "30-45 phút",
+      "source": "Provider Guide p.152",
+      "description": "S=Specify problem, O=Open mind, L=List solutions, V=Verify, E=Enact, D=Decide if worked.",
+      "fields": [
+        { "key": "specificProblem", "label": "S - Specific problem: Mô tả cụ thể vấn đề", "type": "textarea", "required": true },
+        { "key": "openMind", "label": "O - Open your mind: Mở rộng góc nhìn", "type": "textarea", "required": true },
+        { "key": "listSolutions", "label": "L - List possible solutions: Liệt kê ít nhất 4 giải pháp", "type": "textarea", "required": true },
+        { "key": "prosAndCons", "label": "Đánh giá Pros/Cons cho mỗi giải pháp", "type": "textarea", "required": true },
+        { "key": "verify", "label": "V - Verify: Chọn giải pháp tốt nhất (khoanh tròn)", "type": "textarea", "required": true },
+        { "key": "enact", "label": "E - Enact: Các bước thực hiện + thời gian", "type": "textarea", "required": true },
+        { "key": "decide", "label": "D - Decide if it worked: Giải pháp có hiệu quả không? YES/NO", "type": "select", "options": ["YES", "NO"], "required": true }
+      ]
+    },
+    {
+      "id": "pros-cons",
+      "title": "Pros & Cons — Phân tích ưu nhược điểm",
+      "category": "cognitive",
+      "duration": "15-20 phút",
+      "source": "Provider Guide p.153",
+      "description": "Phân tích 4 góc: Tích cực/Tiêu cực × Ngắn hạn/Dài hạn cho một hành vi.",
+      "fields": [
+        { "key": "behavior", "label": "Behavior (Hành vi cần phân tích)", "type": "text", "required": true },
+        { "key": "positiveDoingShort", "label": "Tác động tích cực khi LÀM (ngắn hạn)", "type": "textarea", "required": true },
+        { "key": "positiveDoingLong", "label": "Tác động tích cực khi LÀM (dài hạn)", "type": "textarea", "required": true },
+        { "key": "negativeDoingShort", "label": "Tác động tiêu cực khi LÀM (ngắn hạn)", "type": "textarea", "required": true },
+        { "key": "negativeDoingLong", "label": "Tác động tiêu cực khi LÀM (dài hạn)", "type": "textarea", "required": true },
+        { "key": "positiveNotDoingShort", "label": "Tác động tích cực khi KHÔNG LÀM (ngắn hạn)", "type": "textarea", "required": true },
+        { "key": "positiveNotDoingLong", "label": "Tác động tích cực khi KHÔNG LÀM (dài hạn)", "type": "textarea", "required": true },
+        { "key": "negativeNotDoingShort", "label": "Tác động tiêu cực khi KHÔNG LÀM (ngắn hạn)", "type": "textarea", "required": true },
+        { "key": "negativeNotDoingLong", "label": "Tác động tiêu cực khi KHÔNG LÀM (dài hạn)", "type": "textarea", "required": true }
+      ]
+    },
+    {
+      "id": "tensing-pmr",
+      "title": "Progressive Muscle Relaxation (PMR) — Hướng dẫn căng cơ",
+      "category": "relaxation",
+      "duration": "15-20 phút",
+      "source": "Provider Guide p.154",
+      "description": "16 nhóm cơ: dominant arm, nondominant arm, forehead, lower cheeks & jaw, neck & throat, shoulders/chest/upper back, dominant leg, nondominant leg.",
+      "fields": [
+        { "key": "sessionLog", "label": "Nhật ký tập PMR (ghi nhận sau mỗi buổi tập)", "type": "textarea", "required": true, "placeholder": "Ngày: __/__/____ | Thời gian: __ phút | Cường độ thư giãn trước/sau (0-100): __ → __ | Ghi chú: ..." }
+      ],
+      "muscleGroups": [
+        "Dominant arm: nắm chặt tay, gồng biceps, kéo cổ tay lên",
+        "Nondominant arm: tương tự",
+        "Trán, má dưới, hàm: nâng cung mày cao, nghiến răng",
+        "Cổ & họng: kéo cằm về phía ngực",
+        "Vai, ngực, lưng trên/bụng: hít sâu, giữ, kéo vai lại, gồng bụng",
+        "Chân dominant: nâng chân, đẩy xuống ghế",
+        "Chân nondominant: tương tự"
+      ]
+    },
+    {
+      "id": "deep-breathing",
+      "title": "Deep-Breathing Technique (Kỹ thuật thở sâu 4-7-8)",
+      "category": "relaxation",
+      "duration": "5-10 phút",
+      "source": "Provider Guide p.155",
+      "description": "Hít vào bụng, thở ra bằng miệng. Hít 4 giây, giữ 7 giây, thở 8 giây.",
+      "fields": [
+        { "key": "sessionLog", "label": "Nhật ký tập Deep-Breathing", "type": "textarea", "required": true, "placeholder": "Ngày | Số lần tập | Tình huống (trước thi/stress/...) | Cường độ lo âu trước-sau (0-100)" }
+      ],
+      "steps": [
+        "Đặt 1 tay lên bụng (trên rốn 1 inch), 1 tay lên ngực",
+        "Quan sát hơi thở — tay trên bụng nên di chuyển, tay trên ngực giữ yên",
+        "Hít vào sâu để bụng phồng, ngực không di chuyển nhiều",
+        "Hít vào mũi (4 giây) - Giữ (7 giây) - Thở ra miệng (8 giây)",
+        "Lặp lại 3-5 lần. Có thể dùng mantra 'relax' khi thở ra"
+      ]
+    },
+    {
+      "id": "imagery-scripts",
+      "title": "Guided Imagery — 3 kịch bản thư giãn",
+      "category": "relaxation",
+      "duration": "15-20 phút",
+      "source": "Provider Guide p.156-157",
+      "description": "3 scripts: Generic Favorite Place, The Beach, The Meadows. Mỗi script 10-15 phút.",
+      "fields": [
+        { "key": "script", "label": "Chọn kịch bản", "type": "select", "required": true, "options": ["generic", "beach", "meadows"] },
+        { "key": "sessionLog", "label": "Nhật ký sau khi nghe Imagery", "type": "textarea", "required": true, "placeholder": "Kịch bản | Thời gian | Cường độ thư giãn trước-sau (0-100) | Hình ảnh đã dùng" }
+      ],
+      "scripts": {
+        "generic": "Hãy tưởng tượng nơi yêu thích của bạn... an toàn, không có lo lắng... Nhìn quanh, bạn thấy gì? Nghe gì? Ngửi thấy mùi gì? Cảm nhận không khí...",
+        "beach": "Bạn đang đi trên bãi biển cát trắng. Nhìn ra biển xanh. Sóng nhẹ. Bầu trời xanh. Hãy cảm nhận cát ấm dưới chân...",
+        "meadows": "Bạn đang đi qua đồng cỏ. Gió nhẹ. Cỏ xanh đung đưa. Bầu trời xanh. Chim hót. Bạn cảm thấy bình yên..."
+      }
+    },
+    {
+      "id": "rating-moods",
+      "title": "Rating Moods — Đánh giá cường độ cảm xúc",
+      "category": "monitoring",
+      "duration": "10-15 phút",
+      "source": "Provider Guide p.158",
+      "description": "Mô tả 4 sự kiện gần đây, đánh giá cường độ cảm xúc 0-100.",
+      "fields": [
+        { "key": "event1", "label": "Sự kiện 1", "type": "textarea", "required": true },
+        { "key": "mood1", "label": "Cường độ tâm trạng (0-100)", "type": "number", "min": 0, "max": 100, "required": true },
+        { "key": "event2", "label": "Sự kiện 2", "type": "textarea" },
+        { "key": "mood2", "label": "Cường độ tâm trạng (0-100)", "type": "number", "min": 0, "max": 100 },
+        { "key": "event3", "label": "Sự kiện 3", "type": "textarea" },
+        { "key": "mood3", "label": "Cường độ tâm trạng (0-100)", "type": "number", "min": 0, "max": 100 },
+        { "key": "event4", "label": "Sự kiện 4", "type": "textarea" },
+        { "key": "mood4", "label": "Cường độ tâm trạng (0-100)", "type": "number", "min": 0, "max": 100 }
+      ],
+      "moodList": ["Angry", "Anxious", "Ashamed", "Confident", "Depressed", "Disgusted", "Embarrassed", "Enraged", "Hopeless", "Nervous", "Excited", "Hurt", "Panicky", "Furious", "Humiliated", "Sad", "Frightened", "Frustrated", "Guilty", "Happy", "Hopeful", "Insecure", "Irritated", "Jealous", "Livid", "Mad", "Scared", "Tense", "Warm"]
+    },
+    {
+      "id": "self-management-guide",
+      "title": "Self-Management Time Guide — Hướng dẫn tự quản lý sau điều trị",
+      "category": "relapse-prevention",
+      "duration": "30-45 phút",
+      "source": "Provider Guide p.159",
+      "description": "Hướng dẫn bệnh nhân tự theo dõi và áp dụng kỹ năng sau khi kết thúc liệu trình.",
+      "fields": [
+        { "key": "moodNow", "label": "1a. 5 cảm xúc hiện tại + cường độ 0-100%", "type": "textarea", "required": true },
+        { "key": "moodWeek", "label": "1b. 3 cảm xúc trong tuần qua + cường độ 0-100%", "type": "textarea", "required": true },
+        { "key": "toolsUsed", "label": "2a. Đã dùng công cụ nào từ trị liệu tuần này?", "type": "textarea", "required": true },
+        { "key": "missedTool", "label": "2a.i. Nếu chưa dùng, vấn đề gì có thể giúp?", "type": "textarea" },
+        { "key": "goodThings", "label": "2b. Điều tốt xảy ra tuần này? Bạn đã đóng góp thế nào?", "type": "textarea", "required": true },
+        { "key": "currentProblems", "label": "3a. Vấn đề hiện tại + cách nghĩ khác + thay đổi cảm xúc", "type": "textarea", "required": true },
+        { "key": "futureProblems", "label": "3b. Vấn đề có thể xảy ra trước buổi self-management tới? Kỹ năng dùng?", "type": "textarea", "required": true }
+      ]
+    },
+    {
+      "id": "exposure-hierarchy",
+      "title": "Fear Hierarchy — Tháp các tình huống sợ",
+      "category": "exposure",
+      "duration": "30 phút",
+      "source": "Provider Guide Module 14 + Therapist Guide p.94",
+      "description": "Xây dựng tháp 10 tình huống gây sợ từ nhẹ (SUD 10-20) đến nặng (SUD 90-100) cho exposure therapy.",
+      "fields": [
+        { "key": "items", "label": "Liệt kê 10 tình huống + đánh SUD 0-100", "type": "table", "required": true, "columns": ["rank", "situation", "sud"] }
+      ]
+    }
+  ]
+}

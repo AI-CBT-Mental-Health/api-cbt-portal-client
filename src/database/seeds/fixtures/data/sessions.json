@@ -1,0 +1,88 @@
+{
+  "sessions": [
+    {
+      "id": "sess-001",
+      "clientId": "c-001",
+      "counselorId": "t-001",
+      "courseId": "course-001",
+      "sessionNumber": 1,
+      "scheduledAt": "2026-10-05T14:00:00Z",
+      "duration": 60,
+      "status": "scheduled",
+      "type": "video",
+      "title": "Buổi 1 — Giới thiệu và đánh giá"
+    },
+    {
+      "id": "sess-002",
+      "clientId": "c-001",
+      "counselorId": "t-001",
+      "courseId": "course-001",
+      "sessionNumber": 2,
+      "scheduledAt": "2026-10-12T14:00:00Z",
+      "duration": 60,
+      "status": "scheduled",
+      "type": "video",
+      "title": "Buổi 2 — Mô hình ABC"
+    },
+    {
+      "id": "sess-003",
+      "clientId": "c-001",
+      "counselorId": "t-001",
+      "courseId": "course-001",
+      "sessionNumber": 3,
+      "scheduledAt": "2026-09-28T14:00:00Z",
+      "duration": 60,
+      "status": "completed",
+      "type": "video",
+      "title": "Buổi 0 — Đánh giá ban đầu"
+    },
+    {
+      "id": "sess-004",
+      "clientId": "c-002",
+      "counselorId": "t-004",
+      "courseId": "course-003",
+      "sessionNumber": 1,
+      "scheduledAt": "2026-10-01T19:00:00Z",
+      "duration": 50,
+      "status": "completed",
+      "type": "video",
+      "title": "Buổi 1 — Giới thiệu"
+    },
+    {
+      "id": "sess-005",
+      "clientId": "c-002",
+      "counselorId": "t-004",
+      "courseId": "course-003",
+      "sessionNumber": 2,
+      "scheduledAt": "2026-10-08T19:00:00Z",
+      "duration": 50,
+      "status": "scheduled",
+      "type": "video",
+      "title": "Buổi 2 — Nhận diện suy nghĩ"
+    },
+    {
+      "id": "sess-006",
+      "clientId": "c-003",
+      "counselorId": "t-005",
+      "courseId": "course-005",
+      "sessionNumber": 4,
+      "scheduledAt": "2026-10-06T10:00:00Z",
+      "duration": 60,
+      "status": "scheduled",
+      "type": "video",
+      "title": "Buổi 4 — Tự chăm sóc bản thân"
+    },
+    {
+      "id": "sess-007",
+      "clientId": "c-005",
+      "counselorId": "t-004",
+      "courseId": "course-003",
+      "sessionNumber": 3,
+      "scheduledAt": "2026-10-03T20:00:00Z",
+      "duration": 50,
+      "status": "in-progress",
+      "type": "video",
+      "title": "Buổi 3 — Tiếp xúc dần dần"
+    }
+  ]
+}

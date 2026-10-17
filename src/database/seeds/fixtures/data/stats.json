@@ -1,0 +1,39 @@
+{
+  "stats": [
+    {
+      "id": "sessions",
+      "value": 2500,
+      "suffix": "+",
+      "label": "Phiên trị liệu/tháng",
+      "source": "Dữ liệu nội bộ 2025"
+    },
+    {
+      "id": "satisfaction",
+      "value": 98,
+      "suffix": "%",
+      "label": "Khách hàng hài lòng",
+      "source": "Khảo sát sau trị liệu"
+    },
+    {
+      "id": "support",
+      "value": 24,
+      "suffix": "/7",
+      "label": "Hỗ trợ khẩn cấp",
+      "source": "Đường dây tư vấn"
+    },
+    {
+      "id": "counselors",
+      "value": 6,
+      "suffix": "",
+      "label": "Tham vấn viên chuyên môn",
+      "source": "Đội ngũ hiện tại"
+    },
+    {
+      "id": "improvement",
+      "value": 87,
+      "suffix": "%",
+      "label": "Cải thiện sau 8 tuần",
+      "source": "Theo dõi PHQ-9"
+    }
+  ]
+}

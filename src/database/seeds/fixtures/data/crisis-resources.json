@@ -1,0 +1,141 @@
+{
+  "hotlines": [
+    {
+      "id": "hotline-tong-dai-111",
+      "name": "Tổng đài quốc gia bảo vệ trẻ em",
+      "phone": "111",
+      "availability": "24/7",
+      "languages": ["Tiếng Việt"],
+      "region": "Toàn quốc",
+      "type": "crisis",
+      "description": "Tổng đài quốc gia về bảo vệ trẻ em. Tiếp nhận thông tin về trẻ em gặp khó khăn, bạo lực, hoặc nguy cơ tự hại."
+    },
+    {
+      "id": "hotline-115",
+      "name": "Cấp cứu y tế quốc gia",
+      "phone": "115",
+      "availability": "24/7",
+      "languages": ["Tiếng Việt"],
+      "region": "Toàn quốc",
+      "type": "emergency",
+      "description": "Cấp cứu y tế khẩn cấp. Gọi ngay khi có nguy cơ tự hại nghiêm trọng hoặc cần can thiệp y tế khẩn cấp."
+    },
+    {
+      "id": "hotline-1900-1533",
+      "name": "Đường dây tư vấn tâm lý (Hà Nội)",
+      "phone": "1900 1533",
+      "availability": "24/7",
+      "languages": ["Tiếng Việt"],
+      "region": "Hà Nội",
+      "type": "psychological",
+      "description": "Đường dây tư vấn tâm lý miễn phí do các chuyên gia vận hành."
+    },
+    {
+      "id": "hotline-1800-1567",
+      "name": "Tổng đài tư vấn tâm lý (TP.HCM)",
+      "phone": "1800 1567",
+      "availability": "8:00-22:00",
+      "languages": ["Tiếng Việt"],
+      "region": "TP. Hồ Chí Minh",
+      "type": "psychological",
+      "description": "Tư vấn tâm lý miễn phí tại TP.HCM, do Hội Liên hiệp Phụ nữ vận hành."
+    },
+    {
+      "id": "hotline-bvtt-hn",
+      "name": "Bệnh viện Tâm thần Trung ương 1",
+      "phone": "024 3825 3636",
+      "availability": "24/7 (cấp cứu)",
+      "languages": ["Tiếng Việt"],
+      "region": "Hà Nội",
+      "address": "Xã Hòa Bình, huyện Thường Tín, Hà Nội",
+      "type": "facility",
+      "description": "Bệnh viện chuyên khoa tâm thần tuyến Trung ương. Khoa Cấp cứu tiếp nhận 24/7."
+    },
+    {
+      "id": "hotline-bvtt-hcm",
+      "name": "Bệnh viện Tâm thần TP.HCM",
+      "phone": "028 3846 6521",
+      "availability": "24/7 (cấp cứu)",
+      "languages": ["Tiếng Việt"],
+      "region": "TP. Hồ Chí Minh",
+      "address": "766 Võ Văn Kiệt, Phường 1, Quận 5, TP.HCM",
+      "type": "facility",
+      "description": "Bệnh viện tâm thần tuyến cuối tại TP.HCM. Có khoa Cấp cứu tâm thần."
+    },
+    {
+      "id": "hotline-bvtt-dn",
+      "name": "Bệnh viện Tâm thần Đà Nẵng",
+      "phone": "0236 3848 123",
+      "availability": "24/7 (cấp cứu)",
+      "languages": ["Tiếng Việt"],
+      "region": "Đà Nẵng",
+      "address": "193 Nguyễn Lương Bằng, Liên Chiểu, Đà Nẵng",
+      "type": "facility",
+      "description": "Bệnh viện tâm thần khu vực miền Trung."
+    },
+    {
+      "id": "hotline-text-crisis",
+      "name": "Hỗ trợ khủng hoảng qua tin nhắn (Youthline VN)",
+      "phone": "Nhắn tin đến 0123 456 789",
+      "availability": "14:00-22:00",
+      "languages": ["Tiếng Việt"],
+      "region": "Toàn quốc",
+      "type": "text",
+      "description": "Hỗ trợ tâm lý cho thanh thiếu niên qua tin nhắn SMS."
+    }
+  ],
+  "safetyPlanTemplate": {
+    "title": "Stanley-Brown Safety Plan (6 bước)",
+    "steps": [
+      {
+        "id": "warningSigns",
+        "title": "1. Warning Signs — Dấu hiệu cảnh báo",
+        "description": "Nhận diện suy nghĩ, hình ảnh, tâm trạng, hành vi, tình huống cho thấy khủng hoảng sắp đến",
+        "examples": ["Suy nghĩ 'không còn gì để sống'", "Hình ảnh tự hại", "Cô lập xã hội", "Uống rượu", "Mất ngủ 3+ ngày"],
+        "required": true
+      },
+      {
+        "id": "internalCoping",
+        "title": "2. Internal Coping Strategies — Chiến lược tự đối phó",
+        "description": "Những việc tự làm (không liên hệ ai) để giảm khủng hoảng",
+        "examples": ["Deep-breathing 4-7-8", "Progressive muscle relaxation", "Imagery favorite place", "Đi bộ 15 phút", "Nghe nhạc thư giãn"],
+        "required": true
+      },
+      {
+        "id": "socialDistractions",
+        "title": "3. Social Distractions — Người/địa điểm phân tâm",
+        "description": "Người hoặc địa điểm giúp phân tâm khỏi suy nghĩ khủng hoảng",
+        "examples": ["Đi quán cà phê với bạn", "Đến công viên", "Gọi điện cho hàng xóm", "Đi shopping"],
+        "required": true
+      },
+      {
+        "id": "supportContacts",
+        "title": "4. People I Can Ask for Help — Người có thể nhờ giúp",
+        "description": "Gia đình/bạn bè có thể gọi khi khủng hoảng (LƯU SỐ)",
+        "examples": ["Mẹ: 09xx...", "Bạn thân: 09xx...", "Anh/chị: 09xx..."],
+        "required": true
+      },
+      {
+        "id": "professionalContacts",
+        "title": "5. Professionals & Agencies — Chuyên gia/đường dây",
+        "description": "Bác sĩ tâm lý, đường dây nóng, bệnh viện (LƯU SỐ)",
+        "examples": ["Tham vấn viên: 09xx...", "Đường dây 111 / 1900 1533", "Bệnh viện Tâm thần TW1"],
+        "required": true
+      },
+      {
+        "id": "lethalMeans",
+        "title": "6. Making the Environment Safe — Giảm phương tiện tự hại",
+        "description": "Loại bỏ hoặc khóa các vật có thể gây hại (dao, thuốc, súng)",
+        "examples": ["Để thuốc vào tủ khóa", "Giao dao cho người thân", "Cất hóa chất"],
+        "required": true
+      },
+      {
+        "id": "reasonsToLive",
+        "title": "7. Reasons for Living — Lý do để sống",
+        "description": "Những điều khiến cuộc sống có ý nghĩa",
+        "examples": ["Con cái", "Mục tiêu nghề nghiệp", "Kỷ niệm đẹp", "Tương lai"],
+        "required": false
+      }
+    ]
+  }
+}

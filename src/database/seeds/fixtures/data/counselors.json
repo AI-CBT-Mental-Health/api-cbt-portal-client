@@ -1,0 +1,344 @@
+{
+  "counselors": [
+    {
+      "id": "t-001",
+      "fullName": "TS. Trần Thanh Hà",
+      "title": "Tiến sĩ Tâm lý học lâm sàng",
+      "specialty": [
+        "Trầm cảm",
+        "Lo âu",
+        "CBT"
+      ],
+      "rating": 4.9,
+      "totalSessions": 1240,
+      "pricePerSession": 800000,
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/counselors/counselor-placeholder",
+      "experience": 12,
+      "bio": "Hơn 12 năm kinh nghiệm điều trị chuyên sâu các rối loạn trầm cảm, lo âu và stress bằng liệu pháp nhận thức - hành vi (CBT). Tốt nghiệp Tiến sĩ Đại học Y Hà Nội.",
+      "approach": "CBT + Mindfulness",
+      "languages": "Tiếng Việt, Tiếng Anh",
+      "certifications": [
+        "Chứng chỉ hành nghề Tâm lý trị liệu",
+        "Chứng nhận CBT quốc tế (IAPT)"
+      ],
+      "nextAvailable": "2026-10-08T09:00:00",
+      "education": [
+        {
+          "year": 2014,
+          "degree": "Tiến sĩ Tâm lý học lâm sàng",
+          "institution": "Đại học Y Hà Nội"
+        },
+        {
+          "year": 2008,
+          "degree": "Thạc sĩ Tâm lý học",
+          "institution": "Đại học Quốc gia Hà Nội"
+        },
+        {
+          "year": 2005,
+          "degree": "Cử nhân Tâm lý học",
+          "institution": "Đại học Khoa học Xã hội & Nhân văn"
+        }
+      ],
+      "populationSuitability": [
+        "adults",
+        "older_adults",
+        "telehealth_ok",
+        "comorbidity_ok"
+      ],
+      "crisisCompetent": true,
+      "maxSeverity": "severe",
+      "treatmentModalities": [
+        "bCBT",
+        "BA",
+        "PMR",
+        "mindfulness",
+        "imagery"
+      ],
+      "sessionFormats": [
+        "video",
+        "chat"
+      ],
+      "location": "Hà Nội",
+      "responseTime": "Trong 4 giờ"
+    },
+    {
+      "id": "t-002",
+      "fullName": "ThS. Nguyễn Minh Khoa",
+      "title": "Thạc sĩ Tâm lý học",
+      "specialty": [
+        "Trầm cảm",
+        "Stress",
+        "Tuổi teen"
+      ],
+      "rating": 4.7,
+      "totalSessions": 860,
+      "pricePerSession": 650000,
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/counselors/counselor-placeholder",
+      "experience": 8,
+      "bio": "Chuyên gia tư vấn tâm lý cho thanh thiếu niên và người trưởng thành trẻ. 8 năm kinh nghiệm làm việc với các rối loạn tâm lý phổng thường gặp.",
+      "approach": "CBT + Person-centered",
+      "languages": "Tiếng Việt",
+      "certifications": [
+        "Chứng chỉ Tư vấn tâm lý",
+        "Chứng nhận ACT"
+      ],
+      "nextAvailable": "2026-10-06T14:00:00",
+      "education": [
+        {
+          "year": 2016,
+          "degree": "Thạc sĩ Tâm lý học",
+          "institution": "Đại học Sư phạm Hà Nội"
+        },
+        {
+          "year": 2012,
+          "degree": "Cử nhân Tâm lý học",
+          "institution": "Đại học Khoa học Xã hội & Nhân văn"
+        }
+      ],
+      "populationSuitability": [
+        "adolescents",
+        "adults",
+        "telehealth_ok"
+      ],
+      "crisisCompetent": false,
+      "maxSeverity": "moderate",
+      "treatmentModalities": [
+        "bCBT",
+        "BA",
+        "mindfulness"
+      ],
+      "sessionFormats": [
+        "video",
+        "chat",
+        "audio"
+      ],
+      "location": "Hà Nội",
+      "responseTime": "Trong 8 giờ"
+    },
+    {
+      "id": "t-003",
+      "fullName": "TS. Lê Thị Mai Anh",
+      "title": "Tiến sĩ Tâm lý học phát triển",
+      "specialty": [
+        "Lo âu",
+        "Sau sinh",
+        "Gia đình"
+      ],
+      "rating": 4.8,
+      "totalSessions": 980,
+      "pricePerSession": 750000,
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/counselors/counselor-placeholder",
+      "experience": 10,
+      "bio": "Tiến sĩ Tâm lý học phát triển với 10 năm kinh nghiệm đồng hành cùng phụ nữ, gia đình và trẻ vị thành niên.",
+      "approach": "CBT + Systemic Therapy",
+      "languages": "Tiếng Việt, Tiếng Pháp",
+      "certifications": [
+        "Chứng chỉ Tâm lý trị liệu",
+        "Chứng nhận Gottman Method"
+      ],
+      "nextAvailable": "2026-10-09T10:30:00",
+      "education": [
+        {
+          "year": 2015,
+          "degree": "Tiến sĩ Tâm lý học phát triển",
+          "institution": "Đại học Sư phạm TP.HCM"
+        },
+        {
+          "year": 2010,
+          "degree": "Thạc sĩ Tâm lý học",
+          "institution": "Đại học Quốc gia TP.HCM"
+        }
+      ],
+      "populationSuitability": [
+        "adolescents",
+        "adults",
+        "perinatal",
+        "telehealth_ok",
+        "comorbidity_ok"
+      ],
+      "crisisCompetent": false,
+      "maxSeverity": "moderately-severe",
+      "treatmentModalities": [
+        "bCBT",
+        "BA",
+        "exposure",
+        "PMR"
+      ],
+      "sessionFormats": [
+        "video",
+        "chat"
+      ],
+      "location": "TP. Hồ Chí Minh",
+      "responseTime": "Trong 6 giờ"
+    },
+    {
+      "id": "t-004",
+      "fullName": "ThS. Phạm Quốc Đạt",
+      "title": "Thạc sĩ Công tác xã hội",
+      "specialty": [
+        "Mất ngủ",
+        "Căng thẳng",
+        "Khủng hoảng"
+      ],
+      "rating": 4.6,
+      "totalSessions": 540,
+      "pricePerSession": 600000,
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/counselors/counselor-placeholder",
+      "experience": 6,
+      "bio": "Chuyên gia hỗ trợ khủng hoảng và rối loạn giấc ngủ. Kết hợp CBT với liệu pháp hành vi ngắn hạn.",
+      "approach": "CBT-I (CBT cho mất ngủ)",
+      "languages": "Tiếng Việt",
+      "certifications": [
+        "Chứng chỉ Hỗ trợ khủng hoảng",
+        "Chứng nhận CBT-I"
+      ],
+      "nextAvailable": "2026-10-07T16:00:00",
+      "education": [
+        {
+          "year": 2018,
+          "degree": "Thạc sĩ Công tác xã hội",
+          "institution": "Đại học Mở TP.HCM"
+        },
+        {
+          "year": 2014,
+          "degree": "Cử nhân Xã hội học",
+          "institution": "Đại học Cần Thơ"
+        }
+      ],
+      "populationSuitability": [
+        "adults",
+        "veterans",
+        "telehealth_ok",
+        "axis_ii_ok",
+        "comorbidity_ok"
+      ],
+      "crisisCompetent": true,
+      "maxSeverity": "severe",
+      "treatmentModalities": [
+        "bCBT",
+        "CBT-I",
+        "PMR",
+        "imagery",
+        "BA"
+      ],
+      "sessionFormats": [
+        "video",
+        "chat",
+        "audio"
+      ],
+      "location": "Cần Thơ",
+      "responseTime": "Trong 2 giờ"
+    },
+    {
+      "id": "t-005",
+      "fullName": "TS. Hoàng Văn Nam",
+      "title": "Tiến sĩ Tâm lý học",
+      "specialty": [
+        "Trầm cảm",
+        "Căng thẳng",
+        "Hỗ trợ gia đình"
+      ],
+      "rating": 4.9,
+      "totalSessions": 1500,
+      "pricePerSession": 900000,
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/counselors/counselor-placeholder",
+      "experience": 15,
+      "bio": "Tiến sĩ Tâm lý học với 15 năm kinh nghiệm điều trị trầm cảm, rối loạn lo âu và can thiệp gia đình.",
+      "approach": "CBT + Schema Therapy",
+      "languages": "Tiếng Việt, Tiếng Anh",
+      "certifications": [
+        "Chứng chỉ hành nghề Tâm lý",
+        "Chứng nhận Schema Therapy"
+      ],
+      "nextAvailable": "2026-10-10T08:00:00",
+      "education": [
+        {
+          "year": 2010,
+          "degree": "Tiến sĩ Tâm lý học",
+          "institution": "Đại học Y Hà Nội"
+        },
+        {
+          "year": 2004,
+          "degree": "Thạc sĩ Tâm lý học lâm sàng",
+          "institution": "Đại học Quốc gia Hà Nội"
+        }
+      ],
+      "populationSuitability": [
+        "adults",
+        "older_adults",
+        "telehealth_ok",
+        "comorbidity_ok",
+        "axis_ii_ok"
+      ],
+      "crisisCompetent": true,
+      "maxSeverity": "severe",
+      "treatmentModalities": [
+        "bCBT",
+        "BA",
+        "exposure",
+        "PMR",
+        "mindfulness",
+        "imagery"
+      ],
+      "sessionFormats": [
+        "video",
+        "chat"
+      ],
+      "location": "Hà Nội",
+      "responseTime": "Trong 4 giờ"
+    },
+    {
+      "id": "t-006",
+      "fullName": "ThS. Đỗ Thị Hồng Vân",
+      "title": "Thạc sĩ Giáo dục đặc biệt",
+      "specialty": [
+        "Tuổi teen",
+        "Hỗ trợ gia đình",
+        "Cộng đồng"
+      ],
+      "rating": 4.7,
+      "totalSessions": 720,
+      "pricePerSession": 700000,
+      "avatar": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/counselors/counselor-placeholder",
+      "experience": 7,
+      "bio": "Thạc sĩ Giáo dục đặc biệt, hỗ trợ thanh thiếu niên gặp khó khăn về học tập và các vấn đề hành vi.",
+      "approach": "CBT + Behavioral Intervention",
+      "languages": "Tiếng Việt",
+      "certifications": [
+        "Chứng chỉ Tư vấn học đường",
+        "Chứng nhận DBT"
+      ],
+      "nextAvailable": "2026-10-08T15:30:00",
+      "education": [
+        {
+          "year": 2017,
+          "degree": "Thạc sĩ Giáo dục đặc biệt",
+          "institution": "Đại học Sư phạm Hà Nội"
+        },
+        {
+          "year": 2013,
+          "degree": "Cử nhân Tâm lý học - Giáo dục",
+          "institution": "Đại học Sư phạm Huế"
+        }
+      ],
+      "populationSuitability": [
+        "adolescents",
+        "adults",
+        "telehealth_ok"
+      ],
+      "crisisCompetent": false,
+      "maxSeverity": "moderate",
+      "treatmentModalities": [
+        "bCBT",
+        "BA",
+        "mindfulness"
+      ],
+      "sessionFormats": [
+        "video",
+        "chat"
+      ],
+      "location": "Đà Nẵng",
+      "responseTime": "Trong 12 giờ"
+    }
+  ]
+}

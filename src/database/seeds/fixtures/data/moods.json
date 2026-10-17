@@ -1,0 +1,64 @@
+{
+  "moods": [
+    {
+      "id": "m-001",
+      "clientId": "c-001",
+      "date": "2026-09-30",
+      "mood": 6,
+      "energy": 5,
+      "anxiety": 4,
+      "sleep": 7,
+      "note": "Hôm nay cảm thấy khá hơn, đã thực hành ABC record đầy đủ."
+    },
+    {
+      "id": "m-002",
+      "clientId": "c-001",
+      "date": "2026-10-01",
+      "mood": 5,
+      "energy": 4,
+      "anxiety": 5,
+      "sleep": 6,
+      "note": "Có cuộc họp khó khăn, phải dùng grounding."
+    },
+    {
+      "id": "m-003",
+      "clientId": "c-001",
+      "date": "2026-10-02",
+      "mood": 7,
+      "energy": 7,
+      "anxiety": 3,
+      "sleep": 7,
+      "note": "Ngày tốt, đi dạo 30 phút và làm activity schedule."
+    },
+    {
+      "id": "m-004",
+      "clientId": "c-002",
+      "date": "2026-09-30",
+      "mood": 6,
+      "energy": 6,
+      "anxiety": 5,
+      "sleep": 6,
+      "note": "Bắt đầu fear hierarchy, bước 1 ok."
+    },
+    {
+      "id": "m-005",
+      "clientId": "c-002",
+      "date": "2026-10-01",
+      "mood": 7,
+      "energy": 7,
+      "anxiety": 4,
+      "sleep": 7,
+      "note": "Đã nói chuyện với 1 người lạ, hoàn thành bước 3."
+    },
+    {
+      "id": "m-006",
+      "clientId": "c-003",
+      "date": "2026-09-30",
+      "mood": 8,
+      "energy": 8,
+      "anxiety": 2,
+      "sleep": 8,
+      "note": "Em bé ngủ ngoan, mình có 4 tiếng cho bản thân."
+    }
+  ]
+}

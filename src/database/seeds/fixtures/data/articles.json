@@ -1,0 +1,148 @@
+{
+  "articles": [
+    {
+      "id": "art-001",
+      "category": "Trầm cảm",
+      "title": "Trầm cảm có phải là yếu đuối?",
+      "excerpt": "Trầm cảm là một rối loạn tâm lý phổ biến, không phải dấu hiệu của sự yếu đuối. Cùng tìm hiểu định nghĩa, nguyên nhân và cách điều trị.",
+      "author": "TS. Trần Thanh Hà",
+      "readTime": 5,
+      "ts": 1727808000000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Trầm cảm là một trong những rối loạn tâm lý phổ biến nhất trên thế giới, ảnh hưởng đến hơn 280 triệu người theo WHO. Đây không phải là dấu hiệu của sự yếu đuối hay thiếu nỗ lực — mà là một bệnh lý thực sự cần được quan tâm và điều trị đúng cách.</p><h2>Trầm cảm là gì?</h2><p>Trầm cảm (Major Depressive Disorder) là một rối loạn tâm trạng đặc trưng bởi sự buồn bã kéo dài, mất hứng thú, mệt mỏi, thay đổi giấc ngủ và khẩu phần ăn, khó tập trung, và cảm giác vô giá trị hoặc tội lỗi.</p><h2>Các dấu hiệu nhận biết</h2><ul><li>Buồn bã, trống rỗng gần như cả ngày, hầu hết các ngày trong ít nhất 2 tuần</li><li>Mất hứng thú với mọi hoạt động</li><li>Thay đổi rõ rệt về cân nặng hoặc khẩu phần ăn</li><li>Mất ngủ hoặc ngủ quá nhiều</li><li>Mệt mỏi, mất năng lượng</li><li>Cảm giác vô dụng hoặc tội lỗi</li><li>Khó tập trung hoặc đưa ra quyết định</li><li>Suy nghĩ về cái chết hoặc tự tử</li></ul><h2>Nguyên nhân</h2><p>Trầm cảm là kết quả của sự kết hợp phức tạp giữa các yếu tố: di truyền, sinh học (mất cân bằng chất dẫn truyền thần kinh), tâm lý (trải nghiệm tiêu cực, stress kéo dài), và xã hội (cô đơn, mất việc, chia ly).</p><h2>Cách điều trị</h2><p>Liệu pháp nhận thức - hành vi (CBT) được chứng minh là một trong những phương pháp hiệu quả nhất. Kết hợp với thuốc (khi cần) và hỗ trợ xã hội, đa số người bệnh có thể phục hồi đáng kể.</p>"
+    },
+    {
+      "id": "art-002",
+      "category": "CBT",
+      "title": "CBT hoạt động như thế nào?",
+      "excerpt": "Liệu pháp nhận thức - hành vi (CBT) là một trong những phương pháp trị liệu được nghiên cứu kỹ lưỡng nhất. Tìm hiểu cơ chế hoạt động và ứng dụng thực tế.",
+      "author": "ThS. Nguyễn Minh Khoa",
+      "readTime": 7,
+      "ts": 1727635200000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Liệu pháp nhận thức - hành vi (Cognitive Behavioral Therapy - CBT) là phương pháp trị liệu tâm lý dựa trên bằng chứng, tập trung vào mối liên hệ giữa suy nghĩ, cảm xúc và hành vi.</p><h2>Nguyên lý cốt lõi</h2><p>Suy nghĩ của chúng ta ảnh hưởng đến cảm xúc và hành vi. Khi thay đổi được những suy nghĩ tiêu cực không hữu ích, chúng ta có thể thay đổi cảm xúc và hành vi theo hướng tích cực hơn.</p><h2>Các kỹ thuật chính</h2><h3>1. Nhận diện suy nghĩ tự động</h3><p>Ghi chép lại những suy nghĩ xuất hiện trong các tình huống khó khăn, phân tích xem chúng có hợp lý không.</p><h3>2. Tái cấu trúc nhận thức</h3><p>Đặt câu hỏi cho những suy nghĩ tiêu cực, tìm bằng chứng ủng hộ và phản bác, từ đó thay thế bằng suy nghĩ cân bằng hơn.</p><h3>3. Thử nghiệm hành vi</h3><p>Thực hiện các hoạt động từng bước để kiểm tra những dự đoán tiêu cực của bản thân.</p>"
+    },
+    {
+      "id": "art-003",
+      "category": "Lo âu",
+      "title": "10 chiến lược đối phó với lo âu hiệu quả",
+      "excerpt": "Lo âu là phản ứng tự nhiên của cơ thể, nhưng khi nó chi phối cuộc sống, bạn cần những chiến lược cụ thể. Dưới đây là 10 cách được chứng minh hiệu quả.",
+      "author": "TS. Lê Thị Mai Anh",
+      "readTime": 6,
+      "ts": 1727376000000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Lo âu là một phản ứng sinh học tự nhiên giúp chúng ta đối phó với mối đe dọa. Tuy nhiên, khi lo âu trở nên quá mức và kéo dài, nó có thể ảnh hưởng nghiêm trọng đến chất lượng cuộc sống.</p><h2>10 chiến lược đối phó</h2><ol><li><strong>Hít thở sâu 4-7-8</strong>: Hít vào 4 giây, giữ 7 giây, thở ra 8 giây.</li><li><strong>Grounding 5-4-3-2-1</strong>: Nhận biết 5 thứ bạn thấy, 4 thứ bạn chạm, 3 thứ bạn nghe, 2 thứ bạn ngửi, 1 thứ bạn nếm.</li><li><strong>Viết nhật ký lo âu</strong>: Ghi lại những suy nghĩ lo lắng và đối chiếu với thực tế.</li><li><strong>Tập thể dục đều đặn</strong>: 30 phút mỗi ngày giúp giảm cortisol.</li><li><strong>Ngủ đủ giấc</strong>: 7-9 tiếng mỗi đêm.</li><li><strong>Hạn chế caffeine</strong>: Caffeine có thể kích hoạt triệu chứng lo âu.</li><li><strong>Kỹ thuật dừng suy nghĩ</strong>: Khi suy nghĩ tiêu cực xuất hiện, hình dung nút STOP.</li><li><strong>Thiền mindfulness</strong>: 10-15 phút mỗi ngày.</li><li><strong>Kết nối xã hội</strong>: Trò chuyện với người thân, bạn bè.</li><li><strong>Tìm kiếm sự giúp đỡ chuyên môn</strong>: Đừng ngần ngại gặp tham vấn viên.</li></ol>"
+    },
+    {
+      "id": "art-004",
+      "category": "Mindfulness",
+      "title": "Mindfulness cho người mới bắt đầu",
+      "excerpt": "Mindfulness (chánh niệm) không phải là ngồi thiền nhiều giờ. Đây là cách bạn có thể bắt đầu với 5 phút mỗi ngày.",
+      "author": "ThS. Phạm Quốc Đạt",
+      "readTime": 4,
+      "ts": 1727203200000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Mindfulness là trạng thái ý thức hoàn toàn về khoảnh khắc hiện tại, không phán xét. Đây không phải kỹ thuật phức tạp — bạn có thể bắt đầu với vài phút mỗi ngày.</p><h2>Bài tập 5 phút cho người mới</h2><ol><li>Ngồi thoải mái, nhắm mắt.</li><li>Hít thở tự nhiên, để ý hơi thở vào ra.</li><li>Khi ý nghĩ đến, không đuổi theo, chỉ ghi nhận và quay lại hơi thở.</li><li>Tiếp tục 5 phút.</li><li>Mở mắt từ từ, cảm nhận cơ thể.</li></ol><h2>Lợi ích đã được chứng minh</h2><ul><li>Giảm stress và lo âu</li><li>Cải thiện tập trung</li><li>Tăng khả năng tự điều chỉnh cảm xúc</li><li>Cải thiện giấc ngủ</li></ul>"
+    },
+    {
+      "id": "art-005",
+      "category": "Trầm cảm",
+      "title": "Khi nào cần tìm kiếm trợ giúp chuyên môn?",
+      "excerpt": "Không phải lúc nào bạn cũng có thể tự xử lý. Đây là những dấu hiệu cho thấy đã đến lúc cần đến tham vấn viên.",
+      "author": "TS. Trần Thanh Hà",
+      "readTime": 5,
+      "ts": 1727030400000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Nhiều người băn khoăn không biết khi nào nên tìm đến tham vấn viên. Dưới đây là một số dấu hiệu rõ ràng.</p><h2>Dấu hiệu cần trợ giúp</h2><ul><li>Buồn bã kéo dài hơn 2 tuần</li><li>Mất hứng thú với mọi thứ</li><li>Suy nghĩ về cái chết hoặc tự làm hại bản thân</li><li>Không thể thực hiện công việc hàng ngày</li><li>Sử dụng rượu bia/chất kích thích để đối phó</li><li>Mất ngủ hoặc ngủ quá nhiều kéo dài</li></ul><h2>Cách tìm kiếm trợ giúp</h2><p>Tại CBT Portal, bạn có thể dễ dàng kết nối với tham vấn viên phù hợp qua hệ thống matching thông minh. Đội ngũ chuyên gia của chúng tôi sẵn sàng đồng hành.</p>"
+    },
+    {
+      "id": "art-006",
+      "category": "Tuổi teen",
+      "title": "Tự gây thương tích ở thanh thiếu niên — Dấu hiệu và cách hỗ trợ",
+      "excerpt": "Hành vi tự gây thương tích (self-harm) là tín hiệu cầu cứu. Cha mẹ và người thân cần nhận biết sớm để hỗ trợ đúng cách.",
+      "author": "ThS. Đỗ Thị Hồng Vân",
+      "readTime": 6,
+      "ts": 1726857600000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Tự gây thương tích (self-harm) là hành vi cố ý gây tổn thương cơ thể như một cách đối phó với cảm xúc đau đớn. Đây không phải hành vi tự sát nhưng là tín hiệu cảnh báo nghiêm trọng.</p><h2>Dấu hiệu nhận biết</h2><ul><li>Mặc quần áo dài ngay cả trong thời tiết nóng</li><li>Có vết thương, sẹo khó giải thích</li><li>Cô lập bản thân</li><li>Có dao cạo, vật nhọn ở nơi không bình thường</li></ul><h2>Cách hỗ trợ</h2><ol><li>Lắng nghe không phán xét</li><li>Không phản ứng thái quá</li><li>Khuyến khích tìm kiếm trợ giúp chuyên môn</li><li>Theo dõi và đồng hành</li></ol>"
+    },
+    {
+      "id": "art-007",
+      "category": "Sau sinh",
+      "title": "Trầm cảm sau sinh — Không phải chỉ là \"baby blues\"",
+      "excerpt": "Trầm cảm sau sinh ảnh hưởng đến 10-15% bà mẹ mới. Nhận diện sớm để được hỗ trợ kịp thời.",
+      "author": "TS. Lê Thị Mai Anh",
+      "readTime": 5,
+      "ts": 1726598400000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Trầm cảm sau sinh (Postpartum Depression) là rối loạn tâm trạng nghiêm trọng xảy ra sau sinh, khác với \"baby blues\" thông thường.</p><h2>Baby blues vs Trầm cảm sau sinh</h2><p>Baby blues: xuất hiện trong 2 tuần đầu, tự khỏi. Trầm cảm sau sinh: kéo dài hơn 2 tuần, cản trở sinh hoạt hàng ngày.</p><h2>Dấu hiệu cần quan tâm</h2><ul><li>Buồn bã dai dẳng</li><li>Mất hứng thú với em bé</li><li>Mệt mỏi cực độ</li><li>Cảm giác vô dụng</li><li>Suy nghĩ làm hại em bé hoặc bản thân</li></ul>"
+    },
+    {
+      "id": "art-008",
+      "category": "Căng thẳng",
+      "title": "Work-life balance: Cân bằng công việc và cuộc sống",
+      "excerpt": "Làm sao để không bị kiệt sức (burnout)? Dưới đây là những chiến lược cân bằng giữa công việc và cuộc sống.",
+      "author": "ThS. Phạm Quốc Đạt",
+      "readTime": 6,
+      "ts": 1726425600000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Burnout (kiệt sức) ngày càng phổ biến, đặc biệt ở người trẻ. Đây là cách phòng ngừa và phục hồi.</p><h2>Dấu hiệu burnout</h2><ul><li>Mệt mỏi kinh niên</li><li>Giảm hiệu suất công việc</li><li>Thờ ơ với mọi thứ</li><li>Cáu kỉnh thường xuyên</li></ul><h2>Cách cân bằng</h2><ol><li>Đặt ranh giới rõ ràng với công việc</li><li>Dành thời gian cho sở thích cá nhân</li><li>Tập thể dục đều đặn</li><li>Ngủ đủ giấc</li><li>Kết nối với người thân</li><li>Nói không với những gì vượt quá khả năng</li></ol>"
+    },
+    {
+      "id": "art-009",
+      "category": "Hỗ trợ gia đình",
+      "title": "Làm sao để giúp người thân vượt qua trầm cảm?",
+      "excerpt": "Khi người thân của bạn bị trầm cảm, bạn có thể làm gì? Hướng dẫn chi tiết từ các chuyên gia.",
+      "author": "TS. Hoàng Văn Nam",
+      "readTime": 7,
+      "ts": 1726252800000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Khi ai đó bạn yêu thương bị trầm cảm, điều quan trọng là bạn đồng hành đúng cách.</p><h2>Nên làm</h2><ul><li>Lắng nghe tích cực</li><li>Không phán xét</li><li>Khuyến khích tìm kiếm trợ giúp chuyên môn</li><li>Đồng hành đến các buổi trị liệu nếu được phép</li><li>Kiểm tra sức khỏe thường xuyên</li></ul><h2>Không nên</h2><ul><li>Nói \"cố lên\" hoặc \"mọi thứ sẽ ổn thôi\"</li><li>Ép buộc họ làm điều gì đó</li><li>Bỏ qua các tín hiệu nguy hiểm</li></ul>"
+    },
+    {
+      "id": "art-010",
+      "category": "Mất ngủ",
+      "title": "Sleep hygiene — Vệ sinh giấc ngủ đúng cách",
+      "excerpt": "Giấc ngủ chất lượng là nền tảng của sức khỏe tâm thần. Áp dụng 10 nguyên tắc vệ sinh giấc ngủ dưới đây.",
+      "author": "ThS. Phạm Quốc Đạt",
+      "readTime": 5,
+      "ts": 1726070400000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Vệ sinh giấc ngủ (sleep hygiene) là tập hợp các thói quen và điều kiện giúp bạn có giấc ngủ chất lượng.</p><h2>10 nguyên tắc vàng</h2><ol><li>Duy trì lịch ngủ cố định</li><li>Tạo không gian ngủ thoải mái</li><li>Hạn chế ánh sáng xanh trước khi ngủ</li><li>Không dùng caffeine sau 14h</li><li>Tập thể dục đều đặn nhưng không sát giờ ngủ</li><li>Tránh bữa ăn nặng trước khi ngủ</li><li>Hạn chế ngủ trưa quá 30 phút</li><li>Dùng giường chỉ để ngủ</li><li>Thư giãn trước khi ngủ</li><li>Tắt thiết bị điện tử 1 giờ trước khi ngủ</li></ol>"
+    },
+    {
+      "id": "art-011",
+      "category": "Cộng đồng",
+      "title": "Xây dựng cộng đồng hỗ trợ sức khỏe tinh thần",
+      "excerpt": "Một cộng đồng lành mạnh giúp phá bỏ kỳ thị về sức khỏe tinh thần. Cùng chung tay xây dựng vì một Việt Nam khỏe mạnh hơn.",
+      "author": "PGS. Lê Hoàng Yến",
+      "readTime": 4,
+      "ts": 1725811200000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Sức khỏe tinh thần là vấn đề của toàn xã hội. CBT Portal cam kết xây dựng cộng đồng hỗ trợ, nơi mọi người có thể chia sẻ và được giúp đỡ.</p>"
+    },
+    {
+      "id": "art-012",
+      "category": "Khủng hoảng",
+      "title": "Khủng hoảng tâm lý: Khi nào cần gọi đường dây khẩn cấp?",
+      "excerpt": "Trong những khoảnh khắc khó khăn nhất, bạn không đơn độc. Hướng dẫn nhận biết khủng hoảng và các đường dây hỗ trợ 24/7.",
+      "author": "TS. Trần Thanh Hà",
+      "readTime": 4,
+      "ts": 1725648000000,
+      "published": true,
+      "image": "https://res.cloudinary.com/dywxcpl2v/image/upload/f_auto,q_auto/mind-portal/seed/articles/article-placeholder",
+      "body": "<p>Nếu bạn hoặc ai đó đang trong khủng hoảng, đừng ngần ngại gọi ngay các đường dây hỗ trợ.</p><h2>Đường dây khẩn cấp 24/7</h2><ul><li><strong>111</strong> — Tổng đài quốc gia bảo vệ trẻ em</li><li><strong>115</strong> — Cấp cứu y tế</li><li><strong>1900 6868</strong> — Đường dây tư vấn tâm lý</li><li><strong>0984 738 738</strong> — Tổng đài Ngày mai (Hà Nội)</li></ul>"
+    }
+  ]
+}

@@ -59,6 +59,7 @@ import { Testimonial } from './Testimonial.js';
 import { Faq } from './Faq.js';
 import { Partner } from './Partner.js';
 import { HowItWorksStep } from './HowItWorksStep.js';
+import { HomeVideo } from './HomeVideo.js';
 
 // Audit
 import { AuditLog } from './AuditLog.js';
@@ -89,7 +90,7 @@ export {
   Enrollment, TherapySession, RecurringRule,
   HandoutDefinition, HandoutSubmission, Exercise, Quiz, QuizQuestion,
   QuizAssignment, QuizAttempt, Article, CrisisResource, Alert, Course,
-  PlatformStat, Testimonial, Faq, Partner, HowItWorksStep,
+  PlatformStat, Testimonial, Faq, Partner, HowItWorksStep, HomeVideo,
   AuditLog, ConnectionRequest, ChatThread, ChatMessage, CounselorKey,
   ChatSystemEvent, NotificationPreference, NotificationLog,
   DataRetentionPolicy, DeletionRequest,
@@ -154,6 +155,7 @@ export const ENTITIES = [
   Faq,
   Partner,
   HowItWorksStep,
+  HomeVideo,
 
   // Audit
   AuditLog,
