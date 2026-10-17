@@ -5,17 +5,15 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    // File CommonJS/ESM `.cjs`/`.mjs` la cong cu Node chay doc lap, khong thuoc
-    // app nen khong nam trong tsconfig. `scripts/**/*.ts` thi CO trong tsconfig
-    // va duoc lint binh thuong. `eslint.config.js` tu tham chieu nen type-aware
-    // parser khong the resolve no.
+    // File CommonJS/ESM `.cjs`/`.mjs` la cong cu Node chay doc lap, khong
+    // thuoc app nen khong nam trong tsconfig. `eslint.config.js` tu tham
+    // chieu nen type-aware parser khong the resolve no. Thư mục `scripts/`
+    // đã được dọn — không còn file nào để ignore riêng nữa.
     ignores: [
       'dist/**',
       'node_modules/**',
       'coverage/**',
       'docker/**',
-      'scripts/**/*.cjs',
-      'scripts/**/*.mjs',
       'eslint.config.js',
     ],
   },
@@ -84,7 +82,7 @@ export default tseslint.config(
   {
     // Cong cu CLI dung `console.log` de xuat ket qua — day la muc dich cua chung,
     // khong phai con tro khong an.
-    files: ['src/database/seeds/**/*.ts', 'src/database/cli/**/*.ts', 'scripts/**/*.ts'],
+    files: ['src/database/seeds/**/*.ts', 'src/database/cli/**/*.ts'],
     rules: {
       'no-console': 'off',
     },

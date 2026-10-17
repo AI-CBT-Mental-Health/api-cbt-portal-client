@@ -31,10 +31,9 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": false
   },
-  // `scripts/**` va `vitest.config.ts` phai vao day: ESLint dung type-aware
-  // rules, nen bat buoc moi file dang lint deu co trong tsconfig. Thieu thi
-  // project service bao "not found by the project service" — 17 loi parse
-  // gia ma khong phai loi code.
-  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"],
+  // Lưu ý: `scripts/**` đã được dọn — repo chỉ còn `src/`, `tests/`,
+  // `vitest.config.ts`. ESLint type-aware rules scan qua tsconfig này,
+  // nên chỉ include đúng những gì còn lint/build.
+  "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"],
   "exclude": ["node_modules", "dist", "coverage"]
 }

@@ -119,22 +119,6 @@ api-cbt-portal-client/
 │   ├── integration/                    # Supertest + ioredis-mock, dùng MSSQL thật
 │   └── setup/env.ts                    # Load .env.test trước khi run test
 │
-├── scripts/                            # CLI tool chạy độc lập (one-shot maintenance)
-│   ├── gen-vapid.ts                    # Sinh cặp VAPID key (Phase 9)
-│   ├── reset-db.ts                     # Reset DB ngoài Docker
-│   ├── check-enums.mjs                 # So sánh enum TS vs enum DB
-│   ├── check-sql-comments.mjs          # Audit comment SQL
-│   ├── check-cascade-paths.ts          # Audit cascade FK
-│   ├── check-constraint-names.ts       # Đối chiếu tên ràng buộc DB vs code
-│   ├── check-reserved-words.ts         # Phát hiện cột dùng từ khoá SQL
-│   ├── check-migration.ts              # Audit migration so với schema
-│   ├── mark-migrations-applied.ts      # Đánh dấu migration là đã apply (khi cần skip)
-│   ├── drop-orphaned-connection-requests.ts  # Cleanup FK treo
-│   ├── apply-phase4-migration.ts       # One-shot apply migration Phase 4
-│   ├── fix-fk-cascade.mjs              # Vá cascade FK một lần
-│   ├── setup-env.sh                    # Helper sinh .env.development nhanh
-│   └── ...                             # (debug-, demo-, show-, count-, find-)
-│
 ├── docker/
 │   ├── docker-compose.infra.yml        # Stack INFRA: mssql + redis (KHÔNG có API container)
 │   └── .env.fresh.example              # Template cho docker/.env.fresh
@@ -597,30 +581,7 @@ File `src/database/cli/fix-partners-data.ts` chỉ là vá tạm, seed chính
 | `npm run lint` | ESLint |
 | `npm run lint:fix` | ESLint với `--fix` |
 | `npm run typecheck` | `tsc --noEmit` (không build) |
-| `npm run check:enums` | So sánh enum TS vs enum trong DB |
-| `npm run check:sql` | Audit comment SQL |
 | `npm run format` / `format:check` | Prettier |
-
-### Trong `scripts/`
-
-| Script | Mục đích |
-| --- | --- |
-| `gen-vapid.ts` | Sinh cặp VAPID key (chạy qua `tsx`, không có npm script) |
-| `reset-db.ts` | Reset DB ngoài Docker (tương tự `db:reset` nhưng cho môi trường không Docker) |
-| `check-cascade-paths.ts` | Audit cascade FK |
-| `check-constraint-names.ts` | Đối chiếu tên ràng buộc DB vs code |
-| `check-reserved-words.ts` | Phát hiện cột dùng từ khoá SQL |
-| `check-migration.ts` | Audit migration so với schema hiện tại |
-| `mark-migrations-applied.ts` | Đánh dấu migration là đã apply (khi cần skip) |
-| `drop-orphaned-connection-requests.ts` | Cleanup FK treo |
-| `apply-phase4-migration.ts` | One-shot apply migration Phase 4 |
-| `fix-fk-cascade.mjs` | Vá cascade FK một lần |
-| `setup-env.sh` | Helper sinh `.env.development` nhanh |
-| `debug-migration.ts`, `debug-qb.mjs`, `debug-history.mjs`, `debug-profile.ts`, `inspect-db.ts` | Debug TypeORM QueryBuilder / schema |
-| `demo-list-alerts.ts`, `demo-mark-declined.ts`, `reset-demo-data.ts` | Demo thao tác trên dữ liệu seed |
-| `check-syntax.cjs`, `count-braces.cjs`, `find-unbalanced.cjs`, `bisect-paths.cjs`, `show-node.cjs`, `net-per-line.cjs`, `trace-depth.cjs` | Công cụ debug cú pháp / đo lường code |
-| `typeorm-cli.mjs` | Wrapper `typeorm` CLI với tsx loader inject sẵn |
-| `test-fe-integration.mjs` | Smoke test FE↔BE integration |
 
 ---
 
