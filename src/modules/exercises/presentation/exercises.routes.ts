@@ -64,11 +64,41 @@ export function createExercisesRouter(dataSource: DataSource): Router {
       }
       if (q.status) where.status = q.status;
 
-      const exercises = await repo.find({
+      const rows = await repo.find({
         where: where as never,
         order: { createdAt: 'DESC' },
         take: q.limit,
       } as never);
+
+      // Gắn `sessionNumber` (số buổi trong curriculum) để FE hiển thị "Buổi X"
+      // mà không phải tự resolve từ `sessionId`. Query 1 lần tới
+      // `curriculum_sessions` cho tất cả sessionId xuất hiện trong `rows`
+      // thay vì N+1. Trả về `sessionNumber: number | null` — null khi row
+      // không có sessionId hoặc session đã bị soft-delete.
+      const sessionIds = Array.from(
+        new Set(
+          rows
+            .map((r) => (typeof r.sessionId === 'string' ? r.sessionId : null))
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      );
+      const sessionRepo = dataSource.getRepository('curriculum_sessions');
+      const sessionRows = sessionIds.length
+        ? await sessionRepo.find({
+            where: sessionIds.map((id) => ({ id })),
+            withDeleted: false,
+          })
+        : [];
+      const sessionNumberById = new Map<string, number>(
+        sessionRows.map((s) => [s.id as string, s.number as number]),
+      );
+
+      const exercises = rows.map((row) => ({
+        ...row,
+        sessionNumber: row.sessionId
+          ? (sessionNumberById.get(row.sessionId) ?? null)
+          : null,
+      }));
 
       res.json({ exercises });
     }),
