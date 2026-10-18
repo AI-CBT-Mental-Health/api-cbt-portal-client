@@ -18,6 +18,7 @@
     "migration:create": "tsx ./node_modules/typeorm/cli.js migration:create",
     "seed": "tsx --env-file=.env.development src/database/seeds/run-seeds.ts",
     "seed:users": "tsx --env-file=.env.development src/database/seeds/seed-users.ts",
+    "db:clear": "tsx --env-file=.env.development src/database/cli/db-clear.ts",
     "db:reset": "tsx --env-file=.env.development src/database/cli/db-reset.ts",
     "db:fix-partners": "tsx --env-file=.env.development src/database/cli/fix-partners-data.ts",
     "test": "vitest run",

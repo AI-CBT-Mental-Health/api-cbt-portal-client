@@ -529,6 +529,19 @@ npm run seed
 | `demo.supervisor@cbt.vn` | supervisor |
 | `demo.admin@cbt.vn` | admin |
 
+### Xoá sạch data (KHÔNG reseed)
+
+```powershell
+npm run db:clear
+```
+
+Script `src/database/cli/db-clear.ts` chỉ xoá toàn bộ data trong 58
+bảng, KHÔNG spawn `npm run seed`. Dùng khi muốn test edge case với DB
+trống, hoặc tự seed bằng script riêng.
+
+> **Cảnh báo**: lệnh này xoá TOÀN BỘ dữ liệu. **Tuyệt đối không chạy
+> trên production**.
+
 ### Reset toàn bộ & reseed (dev only)
 
 ```powershell
@@ -537,7 +550,7 @@ npm run db:reset
 
 Script `src/database/cli/db-reset.ts`:
 
-1. Tắt FK check trên toàn bộ table (qua `sp_MSforeachtable`).
+1. Tắt FK check trên toàn bộ table.
 2. `DELETE FROM` tất cả bảng.
 3. Bật lại FK check.
 4. Spawn `npm run seed` để nạp lại dữ liệu.
@@ -573,6 +586,7 @@ File `src/database/cli/fix-partners-data.ts` chỉ là vá tạm, seed chính
 | `npm run migration:generate` | Tạo migration từ diff entities ↔ DB (cú pháp: `-- TenFile`) |
 | `npm run migration:create` | Tạo migration rỗng (skeleton) |
 | `npm run seed` | Nạp dữ liệu demo từ JSON |
+| `npm run db:clear` | Xoá sạch data, KHÔNG reseed (DEV ONLY) |
 | `npm run db:reset` | Xoá sạch + reseed (DEV ONLY) |
 | `npm run db:fix-partners` | Vá `logo`/`url` cho bảng `partners` (one-shot) |
 | `npm test` | Vitest 1 lần (CI mode) |
