@@ -4,9 +4,10 @@
 > (CBT) kết nối tham vấn viên với thân chủ, hỗ trợ điều trị trầm cảm
 > cho người Việt.
 
-Service Node.js + Express 5, dùng **MS SQL Server** làm database chính
-và **Redis** làm cache. Cung cấp REST API + Socket.IO realtime cho SPA
-`../cbt-portal-client`.
+Service Node.js + Express 5 + TypeScript, dùng **MS SQL Server** làm
+database chính và **Redis** làm cache. Cung cấp REST API + Socket.IO
+realtime cho SPA [`cbt-portal-client`](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/README.md)
+(repo FE riêng — xem [`docs/REPOSITORY.md`](./docs/REPOSITORY.md)).
 
 ## Mục lục
 
@@ -40,13 +41,14 @@ và **Redis** làm cache. Cung cấp REST API + Socket.IO realtime cho SPA
 | Realtime | Socket.IO | `^4.8.1` (mount tại `/chat`) |
 | Validation | Zod | `4.6.5` (cả schema entity lẫn env) |
 | Logging | Pino + pino-http + pino-pretty | `10.x` / `11.x` / `13.x` |
-| Security | helmet, cors, csrf-csrf, express-rate-limit | — |
+| Security | helmet, cors, csrf-csrf, express-rate-limit | – |
 | Email | nodemailer | `^10.0.16` |
 | Web Push | web-push | `^3.6.7` |
 | Upload | multer + Cloudinary SDK | `^2.4.0` / `^2.11.0` |
 | Background job | node-cron (in-process) | race-timeout / reminder / retention / deletion |
 | Test | Vitest + Supertest | `5.0.3` / `7.3.1` |
 | TS executor | tsx | `4.23.15` |
+| Migrations | 2 file (`1792280024050-migrationV1.ts`, `1792281094127-AddHomeVideoTable.ts`) | – |
 
 > **Môi trường dev chính**: Windows 10/11 + WSL Ubuntu 22+ + Docker Desktop
 > (WSL integration bật). Tất cả lệnh trong tài liệu này giả định bạn mở
@@ -78,29 +80,30 @@ tận dụng hot-reload của `tsx watch` và debug dễ hơn từ IDE.
 api-cbt-portal-client/
 ├── src/
 │   ├── server.ts                       # Bootstrap: dotenv → DataSource → Express → Socket.io → Cron
-│   ├── app.ts                          # Express app: middleware chain + v1 router
+│   ├── app.ts                          # Express app: middleware chain + v1 router + Swagger
 │   ├── config/
 │   │   └── env.ts                      # Zod schema validate env (fail-fast lúc startup)
 │   ├── core/
 │   │   ├── logger/                     # Pino instance + redact rules
-│   │   ├── http/                       # rate-limit, logging, error handler
-│   │   ├── errors/                     # AppError + ERROR_CODES
-│   │   └── cache/                      # Redis client + budget tracking
+│   │   ├── http/                       # rate-limit, logging, Fetch Metadata, error handler
+│   │   ├── errors/                     # AppError + ERROR_CODES + notFoundHandler/errorHandler
+│   │   └── cache/                      # Redis client + budget tracking + periodic log
 │   ├── database/
 │   │   ├── data-source.ts              # TypeORM DataSource duy nhất (glob migrations)
 │   │   ├── database.ts                 # Instance AppDataSource dùng runtime
-│   │   ├── entities/                   # 50 entity — match schema MSSQL
-│   │   ├── migrations/                 # Migration TypeORM (auto-load qua glob)
-│   │   ├── seeds/run-seeds.ts          # Seed JSON mock từ FE + 4 tài khoản demo
+│   │   ├── entities/                   # 58 entity — match schema MSSQL
+│   │   ├── migrations/                 # 2 migration TypeORM (auto-load qua glob)
+│   │   ├── seeds/                      # run-seeds.ts + seed-users.ts
 │   │   ├── naming-strategy.ts          # SnakeNamingStrategy
 │   │   ├── utils/                      # relationRef, helpers
 │   │   └── cli/                        # CLI scripts (xem scripts dưới)
-│   ├── modules/                        # 27 module — mỗi module = domain + application + infrastructure + presentation
+│   ├── modules/                        # 24 module — mỗi module = domain + application + infrastructure + presentation
 │   │   ├── auth/                       # Login / register / cookie session / CSRF
 │   │   ├── matching/                   # AI therapist matching (PHQ-9 scoring)
 │   │   ├── connection-requests/        # Race-request flow + cron timeout
 │   │   ├── chat/                       # Socket.io realtime + persistence (E2E crypto)
-│   │   ├── session-room/               # REST + WS cho phòng trị liệu
+│   │   ├── session-room/               # REST cho phòng trị liệu
+│   │   ├── therapy-sessions/           # CRUD phiên trị liệu (mount /schedule)
 │   │   ├── notifications/              # In-app + email + web-push + reminder cron
 │   │   ├── crypto/                     # E2E chat key exchange (Phase 8)
 │   │   ├── retention/                  # Cron retention + archive (Phase 10)
@@ -109,8 +112,12 @@ api-cbt-portal-client/
 │   │   ├── dashboard/                  # Role-based dashboard metrics
 │   │   ├── ai/                         # AI chat / Vilao LLM proxy
 │   │   ├── uploads/                    # Cloudinary media upload
-│   │   ├── handouts, treatment, exercises, ... (xem danh sách đầy đủ trong `src/modules/`)
-│   ├── routes/index.ts                 # Gom 23 router → /api/v1/*
+│   │   ├── home-videos/                # Video trang chủ (public + admin CRUD)
+│   │   ├── handout-catalog/            # Catalog handout cho therapist
+│   │   ├── content/, content-admin/, counselors/, clients/
+│   │   ├── treatment/, exercises/, quizzes/, crisis/, alerts/
+│   │   └── admin/                      # admins + admin/sessions + admin/reports + admin/users
+│   ├── routes/index.ts                 # Gom 27 mount point → /api/v1/*
 │   ├── types/                          # Shared TypeScript types
 │   └── docs/openapi.ts                 # Spec OpenAPI phục vụ Swagger UI
 │
@@ -214,7 +221,7 @@ Get-Content .env.development | ForEach-Object {
 sqlcmd -S localhost,1434 -U sa -P "$env:__DB_PWD" -C -Q "CREATE DATABASE cbt_portal"
 Remove-Item Env:__DB_PWD -ErrorAction SilentlyContinue
 
-npm run migration:run                  # apply migration
+npm run migration:run                  # apply migration (2 file)
 npm run seed                           # nạp dữ liệu demo (idempotent)
 ```
 
@@ -222,15 +229,22 @@ npm run seed                           # nạp dữ liệu demo (idempotent)
 
 ```powershell
 npm run dev
-# tsx watch — auto-restart khi sửa file .ts
+# tsx watch --env-file=.env.development — auto-restart khi sửa file .ts
 # API:    http://localhost:3000/api/v1
 # Health: http://localhost:3000/api/v1/health
+# Ready:  http://localhost:3000/api/v1/health/ready
 # Docs:   http://localhost:3000/api/docs
 # WS:     ws://localhost:3000/chat
 ```
 
 > Lệnh `npm run dev` đã setup `tsx watch --env-file=.env.development` nên
 > không cần load env thủ công. Sửa bất kỳ file `.ts` nào → tsx tự restart.
+
+Để bật verbose log cho AI chat use-case:
+
+```powershell
+npm run dev:debug       # = AI_DEBUG=1 tsx watch ...
+```
 
 #### Bước 6 — Tắt / dọn stack
 
@@ -279,6 +293,8 @@ exit code `1`). File `.env.development.example` chứa toàn bộ placeholder
 - **Cookie**: nếu `COOKIE_SAME_SITE=none` mà `COOKIE_SECURE=false` →
   fail ngay (browser sẽ chặn cookie non-secure → triệu chứng khó debug
   là "login xong nhưng request sau 401").
+- **DB password**: KHÔNG chứa `#` hoặc `$` (dotenv cắt `#` thành comment).
+  MSSQL cũng từ chối password trùng tên đăng nhập (vd `Sa123!`).
 
 ### Sinh secret
 
@@ -308,112 +324,59 @@ npx web-push generate-vapid-keys
 > **Cảnh báo**: secret tạo ra ghi thẳng vào `.env.development` (gitignored),
 > **không** log ra terminal, **không** commit, **không** paste vào chat.
 
-### Bảng biến — nhóm `Server`
+### Bảng biến
 
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `NODE_ENV` | `development` | `development` / `test` / `production` |
-| `PORT` | `3000` | Cổng HTTP |
-| `API_PREFIX` | `/api/v1` | Prefix mọi route v1 |
-| `CORS_ORIGINS` | `http://localhost:5173` | Danh sách origin, phân cách dấu phẩy |
-
-### Nhóm `Database`
-
-> **`DB_PASSWORD` KHÔNG chứa `#` hoặc `$`** (dotenv cắt `#` thành
-> comment). MSSQL cũng từ chối password trùng tên đăng nhập (vd `Sa123!`).
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `DB_HOST` | `localhost` | Trong container BE đặt = `mssql`. Ngoài Docker để `localhost` |
-| `DB_PORT` | `1433` | Khi dùng docker-compose.infra.yml: `1434` (host port) |
-| `DB_USER` | `sa` | – |
-| `DB_PASSWORD` | – | **Bắt buộc**. Không chứa `#` / `$` |
-| `DB_NAME` | `cbt_portal` | Tên database. Tự tạo qua `CREATE DATABASE` ở bước setup |
-| `DB_LOGGING` | `false` | Bật log SQL query (verbose) |
-| `DB_HOST_DOCKER` | `mssql` | Service name trong docker network (chỉ dùng khi BE chạy trong Docker) |
-
-### Nhóm `Auth` (JWT + cookie + CSRF)
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `JWT_ACCESS_SECRET` | – | **Bắt buộc** >= 32 ký tự |
-| `JWT_ACCESS_EXPIRES_IN` | `15m` | – |
-| `JWT_REFRESH_SECRET` | – | **Bắt buộc** >= 32, ở production phải khác `JWT_ACCESS_SECRET` |
-| `JWT_REFRESH_EXPIRES_IN` | `7d` | – |
-| `BCRYPT_ROUNDS` | `10` | 4-15, càng cao càng chậm |
-| `CSRF_SECRET` | – | **Bắt buộc** >= 32, phải khác 2 secret JWT |
-| `COOKIE_SECURE` | `false` | **BẮT BUỘC `true` ở production** |
-| `COOKIE_SAME_SITE` | `lax` | `lax` (dev) / `strict` / `none` (chỉ khi `COOKIE_SECURE=true`) |
-| `COOKIE_DOMAIN` | (rỗng) | Chỉ khi FE/BE khác subdomain |
-
-### Nhóm `Security & Rate-limit`
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `MAX_LOGIN_ATTEMPTS` | `5` | Khoá tài khoản sau N lần login sai |
-| `LOCK_DURATION_MINUTES` | `15` | – |
-| `RATE_LIMIT_WINDOW_MINUTES` | `15` | – |
-| `RATE_LIMIT_MAX` | `100` | Tổng request/IP/window |
-| `AUTH_RATE_LIMIT_MAX` | `10` | Áp dụng riêng cho `/auth/*` |
-| `CLINICAL_RATE_LIMIT_MAX` | `30` | Áp dụng cho endpoint lâm sàng |
-
-### Nhóm `Seed`
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `SEED_DEMO_PASSWORD` | `123456` | Mật khẩu chung cho 4 tài khoản demo |
-
-### Nhóm `AI / Vilao LLM`
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `VILAO_API_KEY` | `placeholder-dev-key` | Bearer từ Vilao console (dạng `pat-xxx...`) |
-| `VILAO_API_URL` | `https://api.vilao.ai/v1` | OpenAI-compatible base URL |
-| `VILAO_MODEL` | `kimi-k3` | Model mặc định |
-| `AI_MONTHLY_BUDGET_VND` | `5_000_000` | Ngân sách/tháng. `0` = unlimited |
-
-### Nhóm `E2E chat (Phase 8)`
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `CHAT_ENCRYPTION_MODE` | `opportunistic` | `off` / `opportunistic` / `forced` |
-| `KEY_SERVER_SECRET` | – | **Bắt buộc** >= 32 byte, dùng cho HMAC ký challenge + audit. **KHÔNG** dùng để derive user key (chỉ counselor giữ private key) |
-
-### Nhóm `Notifications (Phase 9)`
-
-> Gmail `SMTP_PASS` phải là **App Password** (16 ký tự), tạo tại
-> <https://myaccount.google.com/apppasswords> (cần bật 2FA trước).
-> **VAPID keys** sinh cùng lúc bằng
-> `npx web-push generate-vapid-keys`. Cặp public/private PHẢI khớp.
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `SMTP_HOST` | `smtp.gmail.com` | – |
-| `SMTP_PORT` | `587` | – |
-| `SMTP_USER` / `SMTP_PASS` | – | Gmail: user + App Password |
-| `SMTP_FROM` | – | Địa chỉ gửi |
-| `SMTP_FROM_NAME` | `MIND` | Tên hiển thị |
-| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | – | Sinh bằng `npx web-push generate-vapid-keys` |
-| `VAPID_SUBJECT` | `mailto:admin@cbt.vn` | – |
-
-### Nhóm `Cloudinary`
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `CLOUDINARY_CLOUD_NAME` | `placeholder-cloud` | Từ dashboard Cloudinary |
-| `CLOUDINARY_API_KEY` | `placeholder-key` | – |
-| `CLOUDINARY_API_SECRET` | `placeholder-secret` | – |
-| `CLOUDINARY_UPLOAD_FOLDER` | `mind-portal` | Folder gốc mọi upload |
-
-### Nhóm `Redis`
-
-| Biến | Mặc định | Mô tả |
-| --- | --- | --- |
-| `REDIS_URL` | `redis://localhost:6380` | Trong Docker network: `redis://redis:6379`. Có AUTH: `redis://:<password>@host:port` |
-| `REDIS_ENABLED` | `true` | `false` = tắt cache (debug) |
-| `REDIS_DEFAULT_TTL_SECONDS` | `300` | TTL mặc định |
-| `REDIS_MONTHLY_BUDGET_VND` | `500_000` | `0` = unlimited |
-| `REDIS_INSTANCE_COUNT` | `1` | 1 cho standalone, 3/6 cho Sentinel/Cluster |
+| Nhóm | Biến | Mặc định | Mô tả |
+| --- | --- | --- | --- |
+| Server | `NODE_ENV` | `development` | `development` / `test` / `production` |
+| Server | `PORT` | `3000` | Cổng HTTP |
+| Server | `API_PREFIX` | `/api/v1` | Prefix mọi route v1 |
+| Server | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:5174` | Danh sách origin, phân cách dấu phẩy |
+| Database | `DB_HOST` | `localhost` | Trong container BE đặt = `mssql`. Ngoài Docker để `localhost` |
+| Database | `DB_PORT` | `1434` | Khi dùng docker-compose.infra.yml: `1434` (host port) |
+| Database | `DB_USER` | `sa` | – |
+| Database | `DB_PASSWORD` | – | **Bắt buộc**. Không chứa `#` / `$` |
+| Database | `DB_NAME` | `cbt_portal` | Tên database. Tự tạo qua `CREATE DATABASE` ở bước setup |
+| Database | `DB_LOGGING` | `false` | Bật log SQL query (verbose) |
+| Database | `DB_HOST_DOCKER` | `mssql` | Service name trong docker network (chỉ dùng khi BE chạy trong Docker) |
+| Auth | `JWT_ACCESS_SECRET` | – | **Bắt buộc** >= 32 ký tự |
+| Auth | `JWT_ACCESS_EXPIRES_IN` | `15m` | – |
+| Auth | `JWT_REFRESH_SECRET` | – | **Bắt buộc** >= 32, ở production phải khác `JWT_ACCESS_SECRET` |
+| Auth | `JWT_REFRESH_EXPIRES_IN` | `7d` | – |
+| Auth | `BCRYPT_ROUNDS` | `10` | 4-15, càng cao càng chậm |
+| Auth | `CSRF_SECRET` | – | **Bắt buộc** >= 32, phải khác 2 secret JWT |
+| Auth | `COOKIE_SECURE` | `false` | **BẮT BUỘC `true` ở production** |
+| Auth | `COOKIE_SAME_SITE` | `lax` | `lax` (dev) / `strict` / `none` (chỉ khi `COOKIE_SECURE=true`) |
+| Auth | `COOKIE_DOMAIN` | (rỗng) | Chỉ khi FE/BE khác subdomain |
+| Security | `MAX_LOGIN_ATTEMPTS` | `5` | Khoá tài khoản sau N lần login sai |
+| Security | `LOCK_DURATION_MINUTES` | `15` | – |
+| Rate-limit | `RATE_LIMIT_WINDOW_MINUTES` | `15` | – |
+| Rate-limit | `RATE_LIMIT_MAX` | `100` | Tổng request/IP/window (generalLimiter) |
+| Rate-limit | `AUTH_RATE_LIMIT_MAX` | `10` | Áp dụng riêng cho `/auth/*` |
+| Rate-limit | `CLINICAL_RATE_LIMIT_MAX` | `30` | Áp dụng cho endpoint lâm sàng |
+| Seed | `SEED_DEMO_PASSWORD` | `123456` | Mật khẩu chung cho 4 tài khoản demo |
+| AI | `VILAO_API_KEY` | – | Bearer từ Vilao console (dạng `pat-xxx...`) |
+| AI | `VILAO_API_URL` | `https://api.vilao.ai/v1` | OpenAI-compatible base URL |
+| AI | `VILAO_MODEL` | `kimi-k3` | Model mặc định |
+| AI | `AI_MONTHLY_BUDGET_VND` | `100000` | Ngân sách/tháng. `0` = unlimited |
+| E2E (Phase 8) | `KEY_SERVER_SECRET` | – | **Bắt buộc** >= 32 byte, dùng cho HMAC ký challenge + audit. **KHÔNG** dùng để derive user key |
+| Notification (Phase 9) | `SMTP_HOST` | `smtp.gmail.com` | – |
+| Notification | `SMTP_PORT` | `587` | – |
+| Notification | `SMTP_USER` / `SMTP_PASS` | – | Gmail: user + App Password (16 ký tự, cần bật 2FA trước) |
+| Notification | `SMTP_FROM` | – | Địa chỉ gửi |
+| Notification | `SMTP_FROM_NAME` | `MIND` | Tên hiển thị |
+| Notification | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | – | Sinh bằng `npx web-push generate-vapid-keys` |
+| Notification | `VAPID_SUBJECT` | `mailto:admin@cbt.vn` | – |
+| Cloudinary | `CLOUDINARY_CLOUD_NAME` | – | Từ dashboard Cloudinary |
+| Cloudinary | `CLOUDINARY_API_KEY` | – | – |
+| Cloudinary | `CLOUDINARY_API_SECRET` | – | – |
+| Cloudinary | `CLOUDINARY_UPLOAD_FOLDER` | `mind-portal` | Folder gốc mọi upload |
+| Redis | `REDIS_URL` | `redis://localhost:6380` | Trong Docker network: `redis://redis:6379`. Có AUTH: `redis://:<password>@host:port` |
+| Redis | `REDIS_ENABLED` | `true` | `false` = tắt cache (debug) |
+| Redis | `REDIS_DEFAULT_TTL_SECONDS` | `300` | TTL mặc định |
+| Redis | `REDIS_MONTHLY_BUDGET_VND` | `500000` | `0` = unlimited |
+| Redis | `REDIS_INSTANCE_COUNT` | `1` | 1 cho standalone, 3/6 cho Sentinel/Cluster |
+| Redis | `REDIS_HOST_PORT` | `6380` | Host port cho Redis container (tránh 6379) |
 
 ---
 
@@ -452,12 +415,21 @@ Script `src/database/cli/run-migrations.ts`:
    timestamp.
 3. Log danh sách migration đã apply + cảnh báo nếu còn pending.
 
+Hiện có **2 migration** trong `src/database/migrations/`:
+
+- `1792280024050-migrationV1.ts` — schema ban đầu (58 entity).
+- `1792281094127-AddHomeVideoTable.ts` — thêm bảng `home_videos` cho
+  video trang chủ (public + admin CRUD).
+
 ### Revert migration
 
 ```powershell
 # Revert file migration MỚI NHẤT đã apply
 npm run migration:revert
 ```
+
+Script `src/database/cli/revert-migration.ts` (wrapper quanh TypeORM API
+vì CLI gốc của TypeORM khó chạy ổn trong ESM).
 
 > TypeORM 1.x **không** hỗ trợ revert nhiều file một lúc. Muốn xoá sạch
 > → dùng `db:reset`.
@@ -504,12 +476,14 @@ Truyền tên khác làm argv[2] nếu cần.
 
 ## Seed dữ liệu
 
-`src/database/seeds/run-seeds.ts` đọc 20 file JSON từ FE
-(`../cbt-portal-client/public/_legacy/data/` hoặc fallback `public/data/`)
+`src/database/seeds/run-seeds.ts` đọc 20 file JSON từ repo FE
+(`../cbt-portal-client/public/_legacy/data/` — đường dẫn filesystem
+local; phải clone 2 repo cạnh nhau, xem [`docs/REPOSITORY.md`](./docs/REPOSITORY.md))
 rồi nạp vào DB, kèm 4 tài khoản demo.
 
 ```powershell
-npm run seed
+npm run seed           # seed toàn bộ (mock data + 4 user demo)
+npm run seed:users     # chỉ seed lại 4 tài khoản demo (dùng khi cần reset password)
 ```
 
 Đặc điểm:
@@ -555,7 +529,7 @@ Script `src/database/cli/db-reset.ts`:
 3. Bật lại FK check.
 4. Spawn `npm run seed` để nạp lại dữ liệu.
 
-> **Cảnh báo**: lệnh này xoá TOÀN BỘ dữ liệu. **Tuyệt đối không chạy
+> **Cảnh báo**: lệnh này xoà TOÀN BỘ dữ liệu. **Tuyệt đối không chạy
 > trên production**.
 
 ### Vá nhanh dữ liệu partners (one-shot)
@@ -569,6 +543,15 @@ tiếng Việt (bug seed cũ) → set `logo=NULL`, `url=<URL parse được>`.
 File `src/database/cli/fix-partners-data.ts` chỉ là vá tạm, seed chính
 đã sửa cho lần `db:reset` kế tiếp.
 
+### Reset ảnh khoá học (one-shot)
+
+```powershell
+npx tsx --env-file=.env.development src/database/cli/reset-course-images.ts
+```
+
+Hoặc nếu script này được wrap thành npm script trong tương lai → sẽ là
+`npm run db:reset-course-images`. Hiện chưa có trong `package.json`.
+
 ---
 
 ## Scripts tiện ích
@@ -577,25 +560,33 @@ File `src/database/cli/fix-partners-data.ts` chỉ là vá tạm, seed chính
 
 | Lệnh | Mục đích |
 | --- | --- |
-| `npm run dev` | `tsx watch` auto-restart khi sửa `.ts` |
+| `npm run dev` | `tsx watch --env-file=.env.development` auto-restart khi sửa `.ts` |
 | `npm run dev:debug` | Như trên + `AI_DEBUG=1` (verbose cho AI chat use-case) |
 | `npm run build` | `tsc -p tsconfig.build.json` → `dist/` |
 | `npm start` | Chạy production từ `dist/server.js` (cũng dùng `--env-file=.env.development`) |
 | `npm run migration:run` | Apply toàn bộ migration chưa apply |
-| `npm run migration:revert` | Revert migration mới nhất |
+| `npm run migration:revert` | Revert migration mới nhất (wrapper ESM) |
 | `npm run migration:generate` | Tạo migration từ diff entities ↔ DB (cú pháp: `-- TenFile`) |
 | `npm run migration:create` | Tạo migration rỗng (skeleton) |
-| `npm run seed` | Nạp dữ liệu demo từ JSON |
+| `npm run seed` | Nạp dữ liệu demo từ JSON + 4 user demo |
+| `npm run seed:users` | Chỉ nạp 4 tài khoản demo (reset password) |
 | `npm run db:clear` | Xoá sạch data, KHÔNG reseed (DEV ONLY) |
 | `npm run db:reset` | Xoá sạch + reseed (DEV ONLY) |
 | `npm run db:fix-partners` | Vá `logo`/`url` cho bảng `partners` (one-shot) |
 | `npm test` | Vitest 1 lần (CI mode) |
-| `npm run test:watch` | Watch mode (TDD) |
+| `npm run test:watch` | Watch mode cho TDD |
 | `npm run test:coverage` | Có coverage (ngưỡng 80% trên domain/core/config) |
 | `npm run lint` | ESLint |
 | `npm run lint:fix` | ESLint với `--fix` |
 | `npm run typecheck` | `tsc --noEmit` (không build) |
 | `npm run format` / `format:check` | Prettier |
+
+### CLI scripts ngoài (không có npm wrapper)
+
+| Lệnh | Mục đích |
+| --- | --- |
+| `tsx --env-file=.env.development src/database/cli/force-rerun-migration.ts <Name>` | Force re-apply 1 migration đã mark applied |
+| `tsx --env-file=.env.development src/database/cli/reset-course-images.ts` | Reset ảnh khoá học (one-shot) |
 
 ---
 
@@ -611,9 +602,13 @@ nhận `SIGTERM` / `SIGINT`):
 | `retentionCron` | `retention/application` | Archive dữ liệu cũ (Phase 10) |
 | `deletionCron` | `account/application` | Xoá account đã đánh dấu xoá sau grace period (Phase 10) |
 
-Ngoài ra `core/cache/index.js` có `startPeriodicLog()` — log 1 dòng
+Ngoài ra `core/cache/index.ts` có `startPeriodicLog()` — log 1 dòng
 JSON/giờ gồm `hitRate`, `vndSpentMonth`, `opCountMonth` để monitoring
 tool (Datadog/Loki) scrape từ log stream.
+
+Thứ tự shutdown (trong `shutdown()` của `server.ts`): dừng cron →
+đóng socket.io → đóng Redis → đóng HTTP server → đóng DB. Có timeout
+10s ép `process.exit(1)` nếu có request treo.
 
 ---
 
@@ -641,49 +636,67 @@ DB riêng (vd `cbt_portal_test`) để không ảnh hưởng dữ liệu dev.
 
 ### E2E end-to-end (Playwright)
 
-E2E test thuộc FE repo: xem `../cbt-portal-client/tests/e2e-full-flow/`
-(bộ full-flow có globalSetup reset DB qua `sqlcmd`).
+E2E test thuộc repo FE: xem
+[bộ E2E full-flow](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/tests/e2e-full-flow/README.md)
+(có globalSetup reset DB qua `sqlcmd`).
 
 ---
 
 ## API & WebSocket
 
-### Public endpoints
+### Mount point (27 route, 24 module)
 
-| Method | Path | Mô tả |
+Tất cả route mount dưới prefix `/api/v1` (xem `src/routes/index.ts`).
+Một số module có 2 router tách biệt (public/admin) → tổng mount point
+nhiều hơn số module.
+
+| Method/Path | Module | Mô tả |
 | --- | --- | --- |
-| `GET` | `/api/v1/health` | Liveness — không auth |
-| `GET` | `/api/v1/health/ready` | Readiness — kiểm tra DB + Redis (503 nếu DB down) |
-| `GET` | `/api/docs` | Swagger UI (HTML) |
-| `GET` | `/api/docs.json` | OpenAPI spec (JSON) |
-| `WS` | `/chat` | Socket.IO realtime chat |
-
-### Resource endpoints (mount tại `/api/v1`)
-
-23 router, mỗi resource 1 module — xem chi tiết tại Swagger UI:
-
-`auth`, `content`, `content-admin`, `counselors`, `clients`,
-`curricula`, `schedule`, `quizzes`, `crisis`, `alerts`, `dashboard`,
-`audit`, `admins`, `exercises`, `ai`, `sessions`, `connection-requests`,
-`chat`, `crypto`, `notifications`, `account`, `uploads`, `handout-catalog`.
+| `GET /api/v1/health` | (inline) | Liveness — không auth |
+| `GET /api/v1/health/ready` | (inline) | Readiness — kiểm tra DB + Redis (503 nếu DB down) |
+| `GET /api/docs` | (inline) | Swagger UI (HTML) |
+| `GET /api/docs.json` | (inline) | OpenAPI spec (JSON) |
+| `WS /chat` | `chat/infrastructure/chatSocket.ts` | Socket.IO realtime chat |
+| `* /content` | `content` | 11 resource GET public (khoá học, article, FAQ, ...) |
+| `* /content-admin` | `content-admin` | Ghi nội dung (Express 5 tách riêng tránh merge) |
+| `* /counselors` | `counselors` | – |
+| `* /clients` | `clients` | – |
+| `* /curricula` | `treatment` | Mount `/curricula` cho therapist giao chương trình |
+| `* /schedule` | `therapy-sessions` | CRUD phiên trị liệu |
+| `* /quizzes` | `quiz` | – |
+| `* /crisis` | `crisis` | – |
+| `* /alerts` | `alerts` | – |
+| `* /dashboard` | `dashboard` | – |
+| `* /audit` | `audit` | – |
+| `* /admins` | `admin` | – |
+| `* /admin/sessions` | `admin` | Thống kê + danh sách phiên trị liệu (Phase 6) |
+| `* /admin/reports` | `admin` | Báo cáo tổng hợp (Phase 6) |
+| `* /admin/users` | `admin` | Quản lý user (Phase 6) |
+| `* /exercises` | `exercises` | – |
+| `* /ai` | `ai` | – |
+| `* /sessions` | `session-room` | REST phòng trị liệu (khác `/schedule`) |
+| `* /auth` | `auth` | – |
+| `* /connection-requests` | `connection-requests` | Race request flow |
+| `* /chat` | `chat` | REST cho chat (kèm WS ở trên) |
+| `* /crypto` | `crypto` | E2E chat key exchange (Phase 8) |
+| `* /notifications` | `notifications` | – |
+| `* /account` | `account` | – |
+| `* /uploads` | `uploads` | – |
+| `* /handout-catalog` | `handout-catalog` | – |
+| `GET /home-videos` | `home-videos` | Public: video trên landing |
+| `* /content-admin/home-videos` | `home-videos` | Admin: CRUD video |
 
 ### Middleware chain (thứ tự rất quan trọng — xem `src/app.ts`)
 
-1. **`helmet`** — header security (CSP tắt để Swagger UI inline được).
-2. **`cors`** — check `CORS_ORIGINS` whitelist, `credentials: true`,
-   expose `RateLimit` / `RateLimit-Policy` header.
-3. **`compression`** — gzip response.
-4. **`cookieParser`** — đọc session cookie.
-5. **`express.json({ limit: '2mb' })` + `urlencoded({ limit: '2mb' })`** —
-   giới hạn payload.
-6. **`pinoHttp`** — log request (đã redact password/token trong
-   `core/logger/logger.ts`).
-7. **`generalLimiter`** — rate limit chung (100 req/15min/IP).
-8. **Fetch Metadata check** — chặn CSRF cơ bản qua header
-   `Sec-Fetch-Site`.
-9. **`/api/v1` router** — trong đó có `csrfProtection` (double-submit
-   cookie, bỏ qua safe methods).
-10. **`notFoundHandler`** → **`errorHandler`** — chuẩn hoá response lỗi.
+1. `helmet` (CSP off để Swagger UI inline chạy) + `cors` (whitelist, `credentials: true`, expose `RateLimit` / `RateLimit-Policy`) + `compression`.
+2. `cookieParser` (phải trước mọi middleware đọc cookie).
+3. `express.json({ limit: '2mb' })` + `urlencoded({ limit: '2mb' })`.
+4. `pinoHttp` (KHÔNG log body, đã redact token/password trong `core/logger/logger.ts`).
+5. `generalLimiter` (rate limit chung 100 req/15min/IP).
+6. **Fetch Metadata check** — lớp chặn CSRF rẻ tiền, đọc `Sec-Fetch-Site`: `same-origin` / `same-site` / `none` pass; `cross-site` chỉ pass khi `Origin` thuộc `CORS_ORIGINS`; không có header (curl/test) → pass (CSRF token là lớp bảo vệ thật sự). Áp dụng cho mọi non-safe method.
+7. Swagger UI: `GET /api/docs` + `GET /api/docs.json`.
+8. **Router v1**: `app.use('/api/v1', createV1Router(dataSource))`. Trong v1 router: `csrfProtection` (double-submit cookie, bỏ qua safe methods) **mount trước tất cả resource router**, sau đó `GET /health` + `GET /health/ready` + 24 resource router.
+9. `notFoundHandler` → `errorHandler` (LUÔN cuối cùng).
 
 Auth flow chi tiết xem `src/docs/openapi.ts` + Swagger UI.
 
@@ -746,11 +759,20 @@ WSL có thể mount chậm qua `/mnt/d`. Nếu dev trên WSL: copy
 
 ## Tài liệu liên quan
 
-- [`src/docs/openapi.ts`](./src/docs/openapi.ts) — OpenAPI spec (Swagger).
-- [`../cbt-portal-client/README.md`](../cbt-portal-client/README.md) —
-  Frontend SPA.
-- [`../cbt-portal-client/tests/e2e-full-flow/README.md`](../cbt-portal-client/tests/e2e-full-flow/README.md)
-  — E2E full-flow test (dùng BE này).
-- `.cursor/rules/sql-server-sqlcmd.mdc` — rule bắt buộc dùng `sqlcmd`
-  cho mọi thao tác MSSQL.
-- `.cursor/rules/ps-tools.mdc` — rule dùng CLI tool trên PowerShell.
+- **Repo liên quan**:
+  - [Frontend SPA (cbt-portal-client)](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/README.md)
+    → repo này chứa SPA React 19 + Vite, mount 4 layout, kết nối vào BE này.
+- **Tài liệu nội bộ repo này**:
+  - [`src/docs/openapi.ts`](./src/docs/openapi.ts) — OpenAPI spec (Swagger).
+- **E2E test** (nằm ở repo FE):
+  - [Bộ E2E full-flow (Playwright)](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/tests/e2e-full-flow/README.md)
+    → dùng BE này + `sqlcmd` qua WSL để reset DB trước mỗi run.
+- **Rule workspace** (chỉ có ở local, không push GitHub):
+  - `.cursor/rules/sql-server-sqlcmd.mdc` — rule bắt buộc dùng `sqlcmd`
+    cho mọi thao tác MSSQL.
+  - `.cursor/rules/ps-tools.mdc` — rule dùng CLI tool trên PowerShell.
+
+> **Mỗi sub-folder là 1 repo Git riêng biệt** (xem
+> [`docs/REPOSITORY.md`](./docs/REPOSITORY.md) để biết cấu trúc mono-repo
+> và cách trỏ link giữa các repo). Vì vậy mọi link tới repo khác dùng
+> URL GitHub tuyệt đối, không dùng `../...` (sẽ vỡ trên GitHub UI).
