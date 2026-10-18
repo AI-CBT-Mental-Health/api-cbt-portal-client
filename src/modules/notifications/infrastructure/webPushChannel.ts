@@ -24,7 +24,7 @@ export function initWebPushChannel(): void {
   // Skip neu VAPID chua duoc config (placeholder) — cho phep dev start BE
   // ma khong can generate keys that. Production fail-fast qua env validation.
   if (env.VAPID_PUBLIC_KEY.includes('placeholder') || env.VAPID_PRIVATE_KEY.includes('placeholder')) {
-    logger.warn('VAPID keys chua duoc cau hinh (placeholder), web-push channel bi skip');
+    logger.warn('VAPID keys are not configured (placeholder); web-push channel skipped');
     return;
   }
 

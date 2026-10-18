@@ -233,7 +233,7 @@ function loadEnv(): Env {
     const details = result.error.issues
       .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('\n');
-    throw new Error(`Cấu hình môi trường không hợp lệ:\n${details}`);
+    throw new Error(`Invalid environment configuration:\n${details}`);
   }
 
   return result.data;

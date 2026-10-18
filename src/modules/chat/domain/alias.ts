@@ -21,7 +21,7 @@ const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export function generateAlias(seed: string): string {
   const secret = process.env.ALIAS_SECRET;
   if (!secret) {
-    throw new Error('ALIAS_SECRET env var chua duoc set. Hay tao 1 secret ngau nhien (32+ bytes) va them vao .env');
+    throw new Error('ALIAS_SECRET env var is not set. Generate a random 32+ byte secret and add it to .env');
   }
   const mac = createHmac('sha256', secret).update(seed).digest();
   // 4 bytes dau -> 4 chars

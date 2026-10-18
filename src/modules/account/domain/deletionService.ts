@@ -112,7 +112,7 @@ export class DeletionService {
   ): Promise<{ userId: string; scheduledDeletionAt: Date }> {
     const req = await this.reqRepo.findOne({ where: { confirmToken, status: 'pending' } });
     if (!req) {
-      throw new Error('Confirm token khong hop le hoac da duoc su dung');
+      throw new Error('Confirm token is invalid or has already been used');
     }
 
     req.status = 'confirmed';

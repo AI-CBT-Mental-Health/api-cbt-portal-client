@@ -186,7 +186,7 @@ export function createCrisisRouter(dataSource: DataSource): Router {
         });
         logger.warn(
           { severity: result.severity, actorId: req.user?.id },
-          'Crisis detected trong noi dung nguoi dung',
+          'Crisis detected in user content',
         );
 
         // Tao Alert de co nguoi chiu trach nhiem xu ly. Khong tao thi phat hien

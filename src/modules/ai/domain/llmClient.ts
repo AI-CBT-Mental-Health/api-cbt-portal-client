@@ -379,6 +379,6 @@ export function estimateCostVnd(tokensIn: number, tokensOut: number): number {
  */
 export function assertAiEnabled(): void {
   if (isProduction && env.VILAO_API_KEY.startsWith('placeholder')) {
-    throw new Error('VILAO_API_KEY là placeholder ở production — phải rotate key');
+    throw new Error('VILAO_API_KEY is a placeholder in production — must rotate the key');
   }
 }

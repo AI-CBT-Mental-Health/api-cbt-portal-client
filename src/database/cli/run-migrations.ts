@@ -17,7 +17,7 @@ async function main(): Promise<void> {
   logger.info({ applied: applied.map((m) => m.name) }, 'Migrations complete');
 
   if (await dataSource.showMigrations()) {
-    logger.warn('Van con migration chua duoc ap dung');
+    logger.warn('There are still pending migrations');
   } else {
     logger.info('Schema da dung moi nhat');
   }

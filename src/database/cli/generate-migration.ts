@@ -9,9 +9,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const fileName = process.argv[2];
 
 if (!fileName) {
-  console.error('Thiếu tên migration. Cú pháp:');
-  console.error('  npm run migration:generate -- TenFileMoi');
-  console.error('Ví dụ:');
+  console.error('Missing migration name. Usage:');
+  console.error('  npm run migration:generate -- NewFileName');
+  console.error('Example:');
   console.error('  npm run migration:generate -- AddUserAvatarColumn');
   process.exit(1);
 }
@@ -20,7 +20,7 @@ if (!fileName) {
 const migrationsDir = resolve(__dirname, '..', 'migrations');
 if (!existsSync(migrationsDir)) {
   mkdirSync(migrationsDir, { recursive: true });
-  console.log(`Đã tạo thư mục: ${migrationsDir}`);
+  console.log(`Created directory: ${migrationsDir}`);
 }
 
 // File đích: <migrations>/<fileName>.ts (TypeORM tự thêm timestamp phía trước)

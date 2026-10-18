@@ -50,7 +50,7 @@ async function main() {
     ? FE_PARTNERS_PRIMARY
     : FE_PARTNERS_FALLBACK;
   if (!existsSync(jsonPath)) {
-    logger.error({ path: jsonPath }, 'Không tìm thấy partners.json');
+    logger.error({ path: jsonPath }, 'partners.json not found');
     process.exit(1);
   }
 
@@ -92,11 +92,11 @@ async function main() {
     if (result.affected) updated += result.affected;
   }
 
-  logger.info({ updated, total: json.partners.length }, '✅ Đã vá logo/url/type cho partners');
+  logger.info({ updated, total: json.partners.length }, '✅ Patched logo/url/type for partners');
   await dataSource.destroy();
 }
 
 main().catch((err) => {
-  logger.error({ err }, 'Vá partners thất bại');
+  logger.error({ err }, 'Patch partners failed');
   process.exit(1);
 });

@@ -273,7 +273,7 @@ export async function createProposedSessionTool(
 
   const startsAt = new Date(draft.startsAt);
   if (isNaN(startsAt.getTime())) {
-    throw new Error('startsAt khong hop le');
+    throw new Error('startsAt is invalid');
   }
   const durationMin = Math.max(5, Math.min(480, draft.durationMin || 50));
   const endAt = new Date(startsAt.getTime() + durationMin * 60_000);

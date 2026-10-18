@@ -29,12 +29,12 @@ async function main(): Promise<void> {
     }
   }
 
-  logger.info('Bắt đầu reseed...');
+  logger.info('Starting reseed...');
   await new Promise<void>((resolve, reject) => {
     const seed = spawn('npm', ['run', 'seed'], { stdio: 'inherit', shell: true });
     seed.on('close', (code) => {
       if (code === 0) {
-        logger.info('✅ db:reset hoàn tất!');
+        logger.info('✅ db:reset completed!');
         resolve();
       } else {
         reject(new Error(`seed exited with code ${code}`));
@@ -44,6 +44,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  logger.error({ err: error }, 'db:reset thất bại');
+  logger.error({ err: error }, 'db:reset failed');
   process.exit(1);
 });

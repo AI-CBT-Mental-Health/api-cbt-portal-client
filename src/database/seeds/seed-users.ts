@@ -84,11 +84,11 @@ if (process.argv[1] && process.argv[1].endsWith('seed-users.ts')) {
   AppDataSource.initialize()
     .then(seedUsers)
     .then(async (result) => {
-      logger.info(result, 'Seed users hoan tat');
-      console.log('\n=== KET QUA SEED USERS ===');
+      logger.info(result, 'Seed users completed');
+      console.log('\n=== SEED USERS RESULT ===');
       console.log(`  created: ${result.created}`);
       console.log(`  existing: ${result.existing}`);
-      console.log(`\n  4 demo account (mat khau: ${env.SEED_DEMO_PASSWORD}):`);
+      console.log(`\n  4 demo accounts (password: ${env.SEED_DEMO_PASSWORD}):`);
       for (const account of DEMO_ACCOUNTS) {
         console.log(`    ${account.role.padEnd(11)} ${account.email}`);
       }
@@ -97,7 +97,7 @@ if (process.argv[1] && process.argv[1].endsWith('seed-users.ts')) {
       process.exit(0);
     })
     .catch(async (error) => {
-      console.error('Seed users that bai:', error);
+      console.error('Seed users failed:', error);
       await AppDataSource.destroy().catch(() => undefined);
       process.exit(1);
     });

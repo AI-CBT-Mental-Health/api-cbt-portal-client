@@ -148,7 +148,7 @@ class IdResolver {
     if (!dbId) {
       logger.warn(
         { mockId, table, column },
-        'FK tro khong ton tai trong mock — de NULL thay vi lam that bai INSERT',
+        'FK points to a non-existent mock record — leaving NULL instead of failing INSERT',
       );
       return null;
     }
@@ -970,12 +970,12 @@ export async function runSeeds(): Promise<void> {
   }
   counts.moodLogs = feMoods.length;
 
-  logger.info({ counts, demoPassword: password }, 'Seed hoan tat');
-  console.log('\n=== KET QUA SEED ===');
+  logger.info({ counts, demoPassword: password }, 'Seed completed');
+  console.log('\n=== SEED RESULT ===');
   for (const [key, value] of Object.entries(counts)) {
     console.log(`  ${key.padEnd(22)} ${value}`);
   }
-  console.log(`\n  4 demo account (mat khau: ${password}):`);
+  console.log(`\n  4 demo accounts (password: ${password}):`);
   for (const account of demoAccounts) {
     console.log(`    ${account.role.padEnd(11)} ${account.email}`);
   }
@@ -1083,7 +1083,7 @@ if (process.argv[1] && process.argv[1].endsWith('run-seeds.ts')) {
       process.exit(0);
     })
     .catch(async (error) => {
-      console.error('Seed that bai:', error);
+      console.error('Seed failed:', error);
       await AppDataSource.destroy().catch(() => undefined);
       process.exit(1);
     });

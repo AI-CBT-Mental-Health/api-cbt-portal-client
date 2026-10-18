@@ -32,14 +32,14 @@ async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
   logger.info(
     { env: env.NODE_ENV, port: env.PORT, prefix: env.API_PREFIX, db: `${env.DB_HOST}/${env.DB_NAME}` },
-    'Khoi dong MIND API',
+    'Starting MIND API',
   );
 
   try {
     await AppDataSource.initialize();
-    logger.info('Ket noi co so du lieu thanh cong');
+    logger.info('Database connected successfully');
   } catch (error) {
-    logger.error({ err: error }, 'Khong ket noi duoc co so du lieu');
+    logger.error({ err: error }, 'Database connection failed');
     process.exit(1);
   }
 
@@ -49,9 +49,9 @@ async function bootstrap(): Promise<void> {
   const httpServer: HttpServer = createServer(app);
 
   httpServer.listen(env.PORT, () => {
-    logger.info(`API san sang tai http://localhost:${env.PORT}${env.API_PREFIX}`);
-    logger.info(`Swagger tai http://localhost:${env.PORT}/api/docs`);
-    logger.info(`WebSocket tai ws://localhost:${env.PORT}/chat`);
+    logger.info(`API ready at http://localhost:${env.PORT}${env.API_PREFIX}`);
+    logger.info(`Swagger at http://localhost:${env.PORT}/api/docs`);
+    logger.info(`WebSocket at ws://localhost:${env.PORT}/chat`);
   });
 
   // ─── Socket.io ──────────────────────────────────────────────────────────────
@@ -62,7 +62,7 @@ async function bootstrap(): Promise<void> {
     chatService,
     corsOrigins,
   });
-  logger.info('Socket.io da khoi dong tai /chat');
+  logger.info('Socket.io started at /chat');
 
   // ─── Notification channels (Phase 9) ────────────────────────────────────
   bindInAppChannel(chatIo);
@@ -72,7 +72,7 @@ async function bootstrap(): Promise<void> {
   } catch (err) {
     logger.error({ err }, 'Web-push channel init failed, continuing without push');
   }
-  logger.info('Notification channels da khoi dong (in-app + email + web-push if configured)');
+  logger.info('Notification channels started (in-app + email + web-push if configured)');
 
   // ─── Race timeout cron ──────────────────────────────────────────────────────
   startRaceTimeoutCron(AppDataSource);
@@ -90,7 +90,7 @@ async function bootstrap(): Promise<void> {
   startPeriodicLog();
 
   const shutdown = (signal: string): void => {
-    logger.info({ signal }, 'Dang tat server...');
+    logger.info({ signal }, 'Shutting down server...');
 
     // Dung cron truoc
     stopDeletionCron();
@@ -108,7 +108,7 @@ async function bootstrap(): Promise<void> {
       // Dong HTTP server
       void httpServer.close(() => {
         void AppDataSource.destroy().finally(() => {
-          logger.info('Da dong ket noi database');
+          logger.info('Database connection closed');
           process.exit(0);
         });
       });

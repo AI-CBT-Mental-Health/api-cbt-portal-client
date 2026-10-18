@@ -532,7 +532,7 @@ export function createClientsRouter(dataSource: DataSource): Router {
           // update-only de khong block user. Log de trace.
           logger.warn(
             { err: upsertErr, clientId },
-            'Tao client_profiles row moi that bai, thu update-only',
+            'Failed to insert new client_profiles row, falling back to update-only',
           );
           await clientProfileRepo
             .createQueryBuilder()

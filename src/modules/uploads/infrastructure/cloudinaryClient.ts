@@ -29,8 +29,8 @@ function ensureConfigured(): void {
   if (isPlaceholderCredentials()) {
     // Cho phép app khởi động bình thường. Upload endpoint sẽ tự trả 503.
     logger.warn(
-      'Cloudinary credentials chưa được cấu hình (đang dùng placeholder). ' +
-        'Endpoint upload sẽ trả lỗi 503 cho đến khi set CLOUDINARY_* trong .env.',
+      'Cloudinary credentials are not configured (using placeholders). ' +
+        'Upload endpoints will return 503 until CLOUDINARY_* are set in .env.',
     );
     return;
   }
@@ -147,7 +147,7 @@ export function uploadBuffer(
 export async function deleteAsset(publicId: string, resourceType = 'image'): Promise<boolean> {
   ensureConfigured();
   if (!configured) {
-    logger.warn({ publicId }, 'Skip delete: Cloudinary chưa configured');
+    logger.warn({ publicId }, 'Skip delete: Cloudinary not configured');
     return false;
   }
   try {

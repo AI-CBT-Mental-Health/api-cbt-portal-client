@@ -37,7 +37,7 @@ export class RetentionArchiver {
       const entities = await repo.find();
       return entities.map(fromEntity);
     } catch (err) {
-      logger.warn({ err }, 'RetentionArchiver.loadRules: doc data_retention_policies that bai, dung fallback');
+      logger.warn({ err }, 'RetentionArchiver.loadRules: failed to read data_retention_policies, using fallback');
       return DEFAULT_RETENTION_RULES;
     }
   }
@@ -75,7 +75,7 @@ export class RetentionArchiver {
           rowCount = rule.action === 'purge' ? await this.purgeRefreshTokens(cutoff) : 0;
           break;
         default:
-          logger.warn({ entity: rule.entity }, 'RetentionArchiver: entity chua duoc implement');
+          logger.warn({ entity: rule.entity }, 'RetentionArchiver: entity not yet implemented');
       }
     } catch (err) {
       logger.error({ err, rule }, 'RetentionArchiver.applyPolicy failed');

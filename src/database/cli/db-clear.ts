@@ -47,13 +47,13 @@ interface TableRow {
 export async function clearAllTables(): Promise<void> {
   const dataSource = await AppDataSource.initialize();
 
-  logger.info('Bật SET QUOTED_IDENTIFIER ON...');
+  logger.info('Enabling SET QUOTED_IDENTIFIER ON...');
   // Ép session hiện tại dùng QUOTED_IDENTIFIER ON trước khi chạy DML.
   // Driver custom không tự set option này; nếu thiếu, mọi DELETE trên
   // bảng có indexed view / computed col sẽ fail với error 1934.
   await dataSource.query('SET QUOTED_IDENTIFIER ON');
 
-  logger.info('Tắt FK constraint để xoá tự do thứ tự bảng...');
+  logger.info('Disabling FK constraints to allow free-order table deletion...');
   // Tắt toàn bộ FK + CHECK constraint trên mọi bảng — chạy statement
   // trực tiếp trên connection hiện tại (KHÔNG qua sp_MSforeachtable).
   // `information_schema.tables` trả cột UPPERCASE theo chuẩn SQL
@@ -74,7 +74,7 @@ export async function clearAllTables(): Promise<void> {
     );
   }
 
-  logger.info(`Xoá data trong ${allTables.length} bảng...`);
+  logger.info(`Deleting data in ${allTables.length} tables...`);
   let cleared = 0;
   for (const { TABLE_SCHEMA, TABLE_NAME } of allTables) {
     const fqn = `[${TABLE_SCHEMA}].[${TABLE_NAME}]`;
@@ -86,13 +86,13 @@ export async function clearAllTables(): Promise<void> {
       // composite PK và đã trống) — log warning rồi tiếp tục.
       logger.warn(
         { table: fqn, err: (error as Error).message },
-        'Bỏ qua bảng không xoá được',
+        'Skipped table that could not be cleared',
       );
     }
   }
-  logger.info({ cleared, total: allTables.length }, 'Đã xoá seed data.');
+  logger.info({ cleared, total: allTables.length }, 'Seed data cleared.');
 
-  logger.info('Bật lại FK constraint...');
+  logger.info('Re-enabling FK constraints...');
   for (const { TABLE_SCHEMA, TABLE_NAME } of allTables) {
     const fqn = `[${TABLE_SCHEMA}].[${TABLE_NAME}]`;
     await dataSource.query(
@@ -104,7 +104,7 @@ export async function clearAllTables(): Promise<void> {
 async function main(): Promise<void> {
   try {
     await clearAllTables();
-    logger.info('✅ db:clear hoàn tất!');
+    logger.info('✅ db:clear completed!');
   } finally {
     // Đảm bảo DataSource được đóng dù clear có fail hay không.
     if (AppDataSource.isInitialized) {
@@ -122,7 +122,7 @@ const isDirectRun =
   import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}`;
 if (isDirectRun) {
   main().catch((error: unknown) => {
-    logger.error({ err: error }, 'db:clear thất bại');
+    logger.error({ err: error }, 'db:clear failed');
     process.exit(1);
   });
 }
