@@ -54,6 +54,19 @@ interface ContentTableSpec {
   writer?: ReturnType<typeof roleGuard>;
 }
 
+/**
+ * Schema 1 field trong handout: FE trao đổi với dạng array of
+ * {key, label, type, required?, placeholder?}. Schema cu (z.record) không
+ * khớp dữ liệu thật trong DB — fix ngày 19/10/2026 khi smoke test Part 4.
+ */
+const handoutFieldSchema = z.object({
+  key: z.string().min(1).max(100),
+  label: z.string().min(1).max(255),
+  type: z.string().min(1).max(50),
+  required: z.boolean().optional(),
+  placeholder: z.string().max(500).optional(),
+}).strict();
+
 const CONTENT_TABLES: Record<string, ContentTableSpec> = {
   articles: {
     table: 'articles',
@@ -138,7 +151,7 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
         duration: z.string().max(100).nullable().optional(),
         source: z.string().max(500).nullable().optional(),
         description: z.string().max(2000).nullable().optional(),
-        fields: z.record(z.string(), z.unknown()).nullable().optional(),
+        fields: z.array(handoutFieldSchema).max(50).optional(),
       })
       .strict(),
     update: z
@@ -148,7 +161,7 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
         duration: z.string().max(100).nullable().optional(),
         source: z.string().max(500).nullable().optional(),
         description: z.string().max(2000).nullable().optional(),
-        fields: z.record(z.string(), z.unknown()).nullable().optional(),
+        fields: z.array(handoutFieldSchema).max(50).optional(),
       })
       .strict(),
   },
