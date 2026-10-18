@@ -65,10 +65,14 @@ function resolveScope(raw: unknown): UploadScope {
 
 /**
  * Sinh publicId từ originalname + timestamp + random.
- * Format: `<scope>/<timestamp>-<rand>-<slug>` (vd `avatars/1739293-abc1-ts-ha`).
+ * Format: `<timestamp>-<rand>-<slug>` (vd `1739293-abc1-ts-ha`).
+ * Scope KHÔNG đính kèm — `cloudinaryClient` tự build `folder` riêng.
  * Đảm bảo unique và dễ debug.
  */
 function generatePublicId(scope: UploadScope, originalname: string): string {
+  // `scope` được truyền vào để tương thích ngược, nhưng KHÔNG dùng trong output
+  // nữa — Cloudinary sẽ tự ghép `folder/scope` + `public_id` khi lưu.
+  void scope;
   const timestamp = Date.now().toString(36);
   const rand = Math.random().toString(36).slice(2, 6);
   const slug = originalname
@@ -77,7 +81,7 @@ function generatePublicId(scope: UploadScope, originalname: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 30);
-  return `${scope}/${timestamp}-${rand}-${slug || 'file'}`;
+  return `${timestamp}-${rand}-${slug || 'file'}`;
 }
 
 /** Xác định resource_type từ mime. */
@@ -103,10 +107,16 @@ export interface UploadInput {
 export async function uploadOne(input: UploadInput): Promise<UploadResult> {
   const { file } = input;
   const scope = resolveScope(input.scope);
-  const publicId =
+  // CHÚ Ý — `publicId` trong UploadOptions chỉ là phần "tên file", KHÔNG
+  // bao gồm scope. `cloudinaryClient.uploadStream` đã tự build
+  // `folder = ${CLOUDINARY_UPLOAD_FOLDER}/${scope}` rồi; nếu thêm scope
+  // vào public_id thì Cloudinary sẽ gộp thành double-folder path →
+  // signature mismatch. Xem git log bug 2026-10-19.
+  const userPublicId =
     typeof input.publicId === 'string' && input.publicId.length > 0
-      ? `${scope}/${input.publicId}`
-      : generatePublicId(scope, file.originalname);
+      ? input.publicId
+      : null;
+  const publicId = userPublicId ?? generatePublicId(scope, file.originalname);
 
   // 1. Validate mime
   const isAllowed =
