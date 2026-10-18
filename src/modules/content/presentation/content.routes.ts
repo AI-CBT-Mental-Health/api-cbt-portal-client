@@ -3,6 +3,8 @@ import type { DataSource } from 'typeorm';
 import { asyncHandler } from '../../../core/http/validate.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
 import { ContentService } from '../application/ContentService.js';
+import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+import { QuizQuestion } from '../../../database/entities/index.js';
 
 /** Shape of a how-it-works step returned to the client. */
 interface HowItWorksStepDto {
@@ -93,6 +95,51 @@ export function createContentRouter(dataSource: DataSource): Router {
   resource('/stats', 'platform_stats', 'stats');
   // Lưu ý: '/testimonials' đã được khai báo riêng phía trên để mask tên/avatar.
   resource('/curriculum-templates', 'curriculum_templates', 'templates');
+
+  // Question bank — chỉ đọc. Counselor cần xem câu hỏi trong kho chung +
+  // câu cá nhân để dùng khi soạn quiz (BankPicker gọi endpoint này).
+  // Ghi (POST/PUT/DELETE) vẫn qua /content-admin/question-bank để giữ
+  // ownership guard chặt hơn. Đây là pattern giống các resource GET khác
+  // trong router này (articles, faq, ...) — mount chung `/` cho public read.
+  router.get(
+    '/question-bank',
+    requireAuth,
+    roleGuard('therapist', 'supervisor', 'admin'),
+    asyncHandler(async (req, res) => {
+      const actorId = req.user!.id;
+      const repo = dataSource.getRepository(QuizQuestion);
+      const rows = await repo
+        .createQueryBuilder('q')
+        .where('q.quiz_id IS NULL')
+        .andWhere('(q.scope = :global OR q.createdById = :actorId)', {
+          global: 'global',
+          actorId,
+        })
+        .orderBy('q.created_at', 'DESC')
+        .getMany();
+
+      // Map sang shape mà FE `useQuestionBank` đang expect — giống hàm
+      // `toBankQuestion` trong contentAdmin.routes.ts. Inline ở đây thay vì
+      // import để tránh coupling giữa 2 router.
+      const questions = rows.map((q) => {
+        const payload = q.payload ?? {};
+        return {
+          id: q.id,
+          type: q.type,
+          prompt: q.prompt,
+          points: q.points,
+          explanation: q.explanation,
+          topic: q.topic,
+          scope: q.scope,
+          createdBy: q.createdById ?? null,
+          status: (payload.status as string) ?? 'published',
+          clonedFrom: (payload.clonedFrom as string) ?? null,
+          ...payload,
+        };
+      });
+      res.json({ questions });
+    }),
+  );
 
   return router;
 }
