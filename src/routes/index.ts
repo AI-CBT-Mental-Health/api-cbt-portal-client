@@ -14,6 +14,9 @@ import { createAlertsRouter } from '../modules/alerts/presentation/alerts.routes
 import { createAuditRouter } from '../modules/audit/presentation/audit.routes.js';
 import { createDashboardRouter } from '../modules/dashboard/presentation/dashboard.routes.js';
 import { createAdminsRouter } from '../modules/admin/presentation/admins.routes.js';
+import { createAdminSessionsRouter } from '../modules/admin/presentation/adminSessions.routes.js';
+import { createAdminReportsRouter } from '../modules/admin/presentation/adminReports.routes.js';
+import { createAdminUsersRouter } from '../modules/admin/presentation/users.routes.js';
 import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
 import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
 import { createConnectionRequestsRouter } from '../modules/connection-requests/presentation/connectionRequests.routes.js';
@@ -95,6 +98,10 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/dashboard', createDashboardRouter(dataSource));
   router.use('/audit', createAuditRouter(dataSource));
   router.use('/admins', createAdminsRouter(dataSource));
+  // Admin — thong ke + danh sach phien dieu tri (Phase 6).
+  router.use('/admin/sessions', createAdminSessionsRouter(dataSource));
+  router.use('/admin/reports', createAdminReportsRouter(dataSource));
+  router.use('/admin/users', createAdminUsersRouter(dataSource));
   router.use('/exercises', createExercisesRouter(dataSource));
   router.use('/ai', createAiRouter());
   router.use('/sessions', createSessionRoomRouter(dataSource));
