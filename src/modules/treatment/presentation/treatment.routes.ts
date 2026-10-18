@@ -503,7 +503,9 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
         relations: { sessions: true },
       });
       if (!existing) throw AppError.notFound('curriculum');
-      if (existing.authorCounselorId !== req.user!.id) {
+      // Admin được sửa mọi curriculum (kể cả curriculum seed do không có author),
+      // counselor chỉ được sửa curriculum do chính mình tạo.
+      if (req.user!.role !== 'admin' && existing.authorCounselorId !== req.user!.id) {
         throw AppError.forbidden('Chi tac gia curriculum moi sua duoc ban nay');
       }
 
@@ -571,7 +573,9 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const id = req.params.id as string;
       const existing = await curriculumRepo.findOneBy({ id });
       if (!existing) throw AppError.notFound('curriculum');
-      if (existing.authorCounselorId !== req.user!.id) {
+      // Admin được xoá mọi curriculum (kể cả curriculum seed), counselor chỉ
+      // được xoá curriculum do chính mình tạo.
+      if (req.user!.role !== 'admin' && existing.authorCounselorId !== req.user!.id) {
         throw AppError.forbidden('Chi tac gia curriculum moi xoa duoc ban nay');
       }
 
