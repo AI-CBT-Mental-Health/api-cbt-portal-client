@@ -476,10 +476,10 @@ Truyền tên khác làm argv[2] nếu cần.
 
 ## Seed dữ liệu
 
-`src/database/seeds/run-seeds.ts` đọc 20 file JSON từ repo FE
-(`../cbt-portal-client/public/_legacy/data/` — đường dẫn filesystem
-local; phải clone 2 repo cạnh nhau, xem [`docs/REPOSITORY.md`](./docs/REPOSITORY.md))
-rồi nạp vào DB, kèm 4 tài khoản demo.
+`src/database/seeds/run-seeds.ts` đọc 20 file JSON từ
+`src/database/seeds/fixtures/data/` (nằm ngay trong repo BE — không đọc
+chéo sang repo FE, nên không cần clone 2 repo cạnh nhau) rồi nạp vào DB,
+kèm 4 tài khoản demo.
 
 ```powershell
 npm run seed           # seed toàn bộ (mock data + 4 user demo)
@@ -532,17 +532,6 @@ Script `src/database/cli/db-reset.ts`:
 > **Cảnh báo**: lệnh này xoà TOÀN BỘ dữ liệu. **Tuyệt đối không chạy
 > trên production**.
 
-### Vá nhanh dữ liệu partners (one-shot)
-
-```powershell
-npm run db:fix-partners
-```
-
-Đọc lại `partners.json` từ FE và vá các row đang có `logo` chứa label
-tiếng Việt (bug seed cũ) → set `logo=NULL`, `url=<URL parse được>`.
-File `src/database/cli/fix-partners-data.ts` chỉ là vá tạm, seed chính
-đã sửa cho lần `db:reset` kế tiếp.
-
 ### Reset ảnh khoá học (one-shot)
 
 ```powershell
@@ -572,7 +561,6 @@ Hoặc nếu script này được wrap thành npm script trong tương lai → s
 | `npm run seed:users` | Chỉ nạp 4 tài khoản demo (reset password) |
 | `npm run db:clear` | Xoá sạch data, KHÔNG reseed (DEV ONLY) |
 | `npm run db:reset` | Xoá sạch + reseed (DEV ONLY) |
-| `npm run db:fix-partners` | Vá `logo`/`url` cho bảng `partners` (one-shot) |
 | `npm test` | Vitest 1 lần (CI mode) |
 | `npm run test:watch` | Watch mode cho TDD |
 | `npm run test:coverage` | Có coverage (ngưỡng 80% trên domain/core/config) |

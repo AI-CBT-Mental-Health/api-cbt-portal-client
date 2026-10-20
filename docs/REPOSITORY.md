@@ -43,7 +43,7 @@ tuyệt đối** với branch cụ thể.
 | **Cùng repo (file nội bộ)** | Đường dẫn tương đối `./` hoặc tuyệt đối `/` | `[`./src/app.ts`](./src/app.ts)` |
 | **Repo khác (README, docs)** | URL GitHub tuyệt đối + branch | `[`cbt-portal-client`]`(https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/README.md)` |
 | **Repo khác (file code cụ thể)** | URL GitHub + `/blob/<branch>/<path>` | `[`openapi.ts`](https://github.com/ai-cbt-mental-health/api-cbt-portal-client/blob/develop-v2/src/docs/openapi.ts)` |
-| **Filesystem local (code đọc file)** | Đường dẫn tương đối OS — KHÔNG phải link | `const path = '../cbt-portal-client/public/_legacy/data/'` |
+| **Filesystem local (code đọc file)** | Đường dẫn tương đối OS — KHÔNG phải link | `const path = './seeds/fixtures/data/'` |
 
 ### Quy ước đặt tên branch
 
@@ -64,9 +64,9 @@ update link trong README của cả 2 repo.
 ## Workflow dev khi cần cả 2 repo cùng lúc
 
 1. **Clone 2 repo cạnh nhau** (xem layout ở trên).
-2. Một số script trong BE (như `npm run seed`) đọc file JSON từ repo FE
-   qua đường dẫn filesystem local `../cbt-portal-client/public/_legacy/data/`.
-   → Nếu đổi tên folder, phải update script BE tương ứng.
+2. Seed data (`npm run seed`) của BE đọc JSON từ `seeds/fixtures/data/`
+   ngay trong repo BE — **không** đọc chéo sang repo FE. Nên việc seed
+   không cần FE nằm cạnh nhau (chỉ cần cho `npm install`).
 3. Khi build production, FE và BE deploy độc lập — không cần layout cạnh
    nhau.
 
