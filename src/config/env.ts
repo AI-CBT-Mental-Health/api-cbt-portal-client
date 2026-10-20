@@ -122,7 +122,10 @@ const envSchema = z
      * Ngoài Docker (WSL/host): `redis://localhost:6380` (port 6380 để tránh
      * xung đột với service có sẵn trên 6379).
      */
-    REDIS_URL: z.string().url().default('redis://localhost:6380'),
+    REDIS_URL: z.string().url().refine(
+      (u) => !u.includes('localhost') || u.includes('@'),
+      { message: 'REDIS_URL pointed to localhost but has no password — set redis://:<pw>@host:port' },
+    ),
     /** Flag tắt cache khi debug — `false` = tất cả cacheGet/Set thành no-op. */
     REDIS_ENABLED: z
       .enum(['true', 'false'])

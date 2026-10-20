@@ -19,6 +19,15 @@ const PHI_FIELDS = [
   'authorization',
   'cookie',
 
+  // Secrets and URLs (password/query-params leak if logged)
+  'REDIS_URL',
+  'REDIS_PASSWORD',
+  'DATABASE_URL',
+  'DB_PASSWORD',
+  'SMTP_PASS',
+  'CLOUDINARY_API_SECRET',
+  'demoPassword',
+
   // Noi dung lam sang
   'notes',
   'answer',

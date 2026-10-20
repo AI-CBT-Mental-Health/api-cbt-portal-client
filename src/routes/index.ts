@@ -17,6 +17,7 @@ import { createAdminsRouter } from '../modules/admin/presentation/admins.routes.
 import { createAdminSessionsRouter } from '../modules/admin/presentation/adminSessions.routes.js';
 import { createAdminReportsRouter } from '../modules/admin/presentation/adminReports.routes.js';
 import { createAdminUsersRouter } from '../modules/admin/presentation/users.routes.js';
+import { createAdminUserDetailRouter } from '../modules/admin/presentation/userDetail.routes.js';
 import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
 import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
 import { createConnectionRequestsRouter } from '../modules/connection-requests/presentation/connectionRequests.routes.js';
@@ -102,6 +103,10 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/admin/sessions', createAdminSessionsRouter(dataSource));
   router.use('/admin/reports', createAdminReportsRouter(dataSource));
   router.use('/admin/users', createAdminUsersRouter(dataSource));
+  // User detail + PATCH + audit (Phase 5 — Admin Users Detail).
+  // Cùng prefix `/admin/users` với list router phía trên — Express hợp nhất
+  // path `:id` vào cùng router cha, không cần mount lại.
+  router.use('/admin/users', createAdminUserDetailRouter(dataSource));
   router.use('/exercises', createExercisesRouter(dataSource));
   router.use('/ai', createAiRouter());
   router.use('/sessions', createSessionRoomRouter(dataSource));

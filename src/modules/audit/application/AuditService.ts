@@ -39,11 +39,19 @@ export class AuditService {
     await this.repo.save(row);
   }
 
-  async list(filters: { entity?: string; entityId?: string; actorId?: string; limit?: number }): Promise<AuditLog[]> {
+  async list(filters: { entity?: string; entityId?: string; actorId?: string; userId?: string; limit?: number }): Promise<AuditLog[]> {
     const qb = this.repo.createQueryBuilder('a');
     if (filters.entity) qb.andWhere('a.entity = :entity', { entity: filters.entity });
     if (filters.entityId) qb.andWhere('a.entityId = :entityId', { entityId: filters.entityId });
     if (filters.actorId) qb.andWhere('a.actorId = :actorId', { actorId: filters.actorId });
+    if (filters.userId) {
+      // Audit "liên quan tới user": vừa là actor (người thực hiện), vừa là
+      // entity_id (đối tượng bị tác động). Dùng cho tab "Hành vi" trên trang
+      // detail người dùng.
+      qb.andWhere('(a.actorId = :userId OR a.entityId = :userId)', {
+        userId: filters.userId,
+      });
+    }
 
     return qb
       .orderBy('a.createdAt', 'DESC')

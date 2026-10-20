@@ -428,7 +428,7 @@ export async function runSeeds(): Promise<void> {
   for (const [key, value] of Object.entries(counts)) {
     console.log(`  ${key.padEnd(22)} ${value}`);
   }
-  console.log(`\n  4 demo accounts (password: ${password}):`);
+  console.log(`\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`);
   for (const account of DEMO_ACCOUNTS) {
     console.log(`    ${account.role.padEnd(11)} ${account.email}`);
   }

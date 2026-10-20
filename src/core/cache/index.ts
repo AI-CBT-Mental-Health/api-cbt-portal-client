@@ -4,7 +4,7 @@
  * Dung di:
  *   import { cachedRead, cacheInvalidate, getCacheStats } from '@/core/cache';
  */
-export { getRedis, closeRedis } from './redisClient.js';
+export { getRedis, closeRedis, waitUntilRedisConnected } from './redisClient.js';
 export {
   cacheGet,
   cacheSet,

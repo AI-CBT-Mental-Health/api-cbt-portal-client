@@ -23,6 +23,7 @@ import { startRaceTimeoutCron, stopRaceTimeoutCron } from './modules/connection-
 import { bindInAppChannel } from './modules/notifications/infrastructure/inAppChannel.js';
 import { initEmailChannel } from './modules/notifications/infrastructure/emailChannel.js';
 import { initWebPushChannel } from './modules/notifications/infrastructure/webPushChannel.js';
+import { waitUntilRedisConnected } from './core/cache/index.js';
 import { startReminderCron, stopReminderCron } from './modules/notifications/application/reminderCron.js';
 import { startRetentionCron, stopRetentionCron } from './modules/retention/application/retentionCron.js';
 import { startDeletionCron, stopDeletionCron } from './modules/account/application/deletionCron.js';
@@ -47,6 +48,13 @@ async function bootstrap(): Promise<void> {
 
   // Tao HTTP server de socket.io co the lang nghe cung port
   const httpServer: HttpServer = createServer(app);
+
+  // ─── Redis (wait until connected before accepting requests) ─────────────────
+  try {
+    await waitUntilRedisConnected(10_000);
+  } catch (err) {
+    logger.warn({ err }, 'Redis did not connect in time; starting anyway (best-effort)');
+  }
 
   httpServer.listen(env.PORT, () => {
     logger.info(`API ready at http://localhost:${env.PORT}${env.API_PREFIX}`);

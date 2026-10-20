@@ -88,7 +88,7 @@ if (process.argv[1] && process.argv[1].endsWith('seed-users.ts')) {
       console.log('\n=== SEED USERS RESULT ===');
       console.log(`  created: ${result.created}`);
       console.log(`  existing: ${result.existing}`);
-      console.log(`\n  4 demo accounts (password: ${env.SEED_DEMO_PASSWORD}):`);
+      console.log(`\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`);
       for (const account of DEMO_ACCOUNTS) {
         console.log(`    ${account.role.padEnd(11)} ${account.email}`);
       }
