@@ -12,6 +12,15 @@ export interface AuditInput {
   userAgent?: string | null;
 }
 
+export interface AuditStats {
+  totalLogs: number;
+  last24h: number;
+  byAction: Record<string, number>;
+  byEntity: Record<string, number>;
+  topActors: { actorId: string; count: number }[];
+  byDay: { date: string; count: number }[];
+}
+
 /**
  * Audit trail — bat buoc cho app suc khoe tam than.
  *
@@ -39,7 +48,7 @@ export class AuditService {
     await this.repo.save(row);
   }
 
-  async list(filters: { entity?: string; entityId?: string; actorId?: string; userId?: string; limit?: number }): Promise<AuditLog[]> {
+  async list(filters: { entity?: string; entityId?: string; actorId?: string; userId?: string; from?: string; to?: string; limit?: number }): Promise<AuditLog[]> {
     const qb = this.repo.createQueryBuilder('a');
     if (filters.entity) qb.andWhere('a.entity = :entity', { entity: filters.entity });
     if (filters.entityId) qb.andWhere('a.entityId = :entityId', { entityId: filters.entityId });
@@ -52,10 +61,99 @@ export class AuditService {
         userId: filters.userId,
       });
     }
+    if (filters.from) qb.andWhere('a.createdAt >= :from', { from: new Date(filters.from) });
+    if (filters.to) qb.andWhere('a.createdAt <= :to', { to: new Date(filters.to + 'T23:59:59.999Z') });
 
     return qb
       .orderBy('a.createdAt', 'DESC')
       .take(Math.min(filters.limit ?? 100, 500))
+      .getMany();
+  }
+
+  /** Stats dashboard — admin only. */
+  async stats(): Promise<AuditStats> {
+    const dayAgo = new Date(Date.now() - 86_400_000);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000);
+
+    const total = await this.repo.count();
+    const last24h = await this.repo
+      .createQueryBuilder('a')
+      .where('a.createdAt >= :day', { day: dayAgo })
+      .getCount();
+
+    const byActionRows = await this.repo
+      .createQueryBuilder('a')
+      .select('a.action', 'action')
+      .addSelect('COUNT(*)', 'cnt')
+      .groupBy('a.action')
+      .orderBy('cnt', 'DESC')
+      .limit(20)
+      .getRawMany<{ action: string; cnt: string }>();
+
+    const byEntityRows = await this.repo
+      .createQueryBuilder('a')
+      .select('a.entity', 'entity')
+      .addSelect('COUNT(*)', 'cnt')
+      .groupBy('a.entity')
+      .orderBy('cnt', 'DESC')
+      .limit(20)
+      .getRawMany<{ entity: string; cnt: string }>();
+
+    const topActorsRows = await this.repo
+      .createQueryBuilder('a')
+      .select('a.actorId', 'actorId')
+      .addSelect('COUNT(*)', 'cnt')
+      .where('a.actorId IS NOT NULL')
+      .groupBy('a.actorId')
+      .orderBy('cnt', 'DESC')
+      .limit(10)
+      .getRawMany<{ actorId: string; cnt: string }>();
+
+    const byDayRows = await this.repo
+      .createQueryBuilder('a')
+      .select("FORMAT(a.createdAt, 'yyyy-MM-dd')", 'date')
+      .addSelect('COUNT(*)', 'cnt')
+      .where('a.createdAt >= :since', { since: thirtyDaysAgo })
+      .groupBy("FORMAT(a.createdAt, 'yyyy-MM-dd')")
+      .orderBy('date', 'ASC')
+      .getRawMany<{ date: string; cnt: string }>();
+
+    return {
+      totalLogs: total,
+      last24h,
+      byAction: Object.fromEntries(byActionRows.map((r) => [r.action, parseInt(r.cnt, 10)])),
+      byEntity: Object.fromEntries(byEntityRows.map((r) => [r.entity, parseInt(r.cnt, 10)])),
+      topActors: topActorsRows.map((r) => ({ actorId: r.actorId, count: parseInt(r.cnt, 10) })),
+      byDay: byDayRows.map((r) => ({ date: r.date, count: parseInt(r.cnt, 10) })),
+    };
+  }
+
+  /** Xoá audit log cũ hơn ngày chỉ định. Trả về số row đã xoá. */
+  async purgeOlderThan(beforeDate: Date): Promise<number> {
+    const result = await this.repo
+      .createQueryBuilder()
+      .delete()
+      .from(AuditLog, 'a')
+      .where('a.createdAt < :before', { before: beforeDate })
+      .execute()
+    return result.affected ?? 0
+  }
+
+  /**
+   * List có date range — dùng cho CSV export.
+   * KHÔNG limit ở đây, caller tự truyền limit (max 50,000).
+   */
+  async listWithDateRange(opts: {
+    from: Date;
+    to: Date;
+    limit: number;
+  }): Promise<AuditLog[]> {
+    return this.repo
+      .createQueryBuilder('a')
+      .where('a.createdAt >= :from', { from: opts.from })
+      .andWhere('a.createdAt <= :to', { to: opts.to })
+      .orderBy('a.createdAt', 'ASC')
+      .take(opts.limit)
       .getMany();
   }
 }

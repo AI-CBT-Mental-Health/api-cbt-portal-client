@@ -38,20 +38,20 @@ interface CacheServiceModule {
     loader: () => Promise<T>,
     ttl?: number,
   ) => Promise<{ data: T; hit: boolean }>;
-  getCacheStats: () => {
+  getCacheStats: () => Promise<{
     enabled: boolean;
     opCountMonth: number;
     hitCountMonth: number;
     instanceCount: number;
-  };
+  }>;
   queryHash: (obj: unknown) => string;
 }
 interface RedisClientModule {
   closeRedis: () => Promise<void>;
-  getRedis: () => {
+  getRedis: () => Promise<{
     status: string;
     once: (event: string, cb: () => void) => void;
-  } | null;
+  } | null>;
 }
 
 function expect(cond: boolean, msg: string): void {
@@ -71,7 +71,7 @@ async function waitRedisReady(): Promise<void> {
   const { getRedis } = (await import(
     '../../../src/core/cache/redisClient.js'
   )) as RedisClientModule;
-  const r = getRedis();
+  const r = await getRedis();
   if (!r) return;
   if (r.status === 'ready') return;
   await new Promise<void>((resolve) => {
@@ -109,7 +109,7 @@ async function main(): Promise<void> {
     );
     const { data, hit } = await cacheService.cachedRead('k', () => Promise.resolve('fresh'));
     expect(hit === false && data === 'fresh', 'cachedRead goi loader khi disabled');
-    const stats = cacheService.getCacheStats();
+    const stats = await cacheService.getCacheStats();
     expect(stats.enabled === false, 'getCacheStats enabled=false');
     expect(stats.instanceCount === 1, 'instanceCount = 1 (standalone MVP)');
     console.log('\nAll smoke tests PASSED (REDIS disabled mode)');
@@ -146,7 +146,7 @@ async function main(): Promise<void> {
   const n = await cacheService.cacheInvalidate('smoke:*');
   expect(n >= 2, `cacheInvalidate xoa nhieu key (got ${n})`);
   // stats
-  const s = cacheService.getCacheStats();
+  const s = await cacheService.getCacheStats();
   expect(s.enabled === true && s.opCountMonth > 0, 'stats opCount > 0');
   expect(s.hitCountMonth > 0, 'stats hitCount > 0');
 

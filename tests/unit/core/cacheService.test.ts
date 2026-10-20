@@ -64,8 +64,8 @@ describe('cacheService — REDIS_ENABLED=false (default)', () => {
     expect(queryHash({ x: 1 })).toHaveLength(16);
   });
 
-  it('getCacheStats tra enabled=false', () => {
-    const s = getCacheStats();
+  it('getCacheStats tra enabled=false', async () => {
+    const s = await getCacheStats();
     expect(s.enabled).toBe(false);
     expect(s.connected).toBe(false);
     expect(s.instanceCount).toBe(1);

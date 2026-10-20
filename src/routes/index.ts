@@ -62,7 +62,7 @@ export function createV1Router(dataSource: DataSource): Router {
       // 'disabled' (coi nhu connected). Khi Redis down chi log warning qua
       // cacheGet/Set fail; route van 200 de K8s/load balancer khong restart
       // pod vi cache (Best-effort, DB la source of truth).
-      const r = getRedis();
+      const r = await getRedis();
       if (!r) {
         checks.redis = 'disabled';
       } else {
@@ -80,6 +80,40 @@ export function createV1Router(dataSource: DataSource): Router {
       });
     } catch (error) {
       next(error);
+    }
+  });
+
+  /**
+   * Redis-only health probe — tra 200 khi Redis LIVE hoac tắt cố ý
+   * (`REDIS_ENABLED=false`), 503 khi Redis down that su.
+   *
+   * Phan tach khoi /health/ready de monitoring tool (Datadog/Loki/Uptime
+   * Kuma) theo doi rieng cache layer ma khong bi anh huong boi DB status.
+   * Bao gom latency ms de canh bao khi PING bi cham (vi du: Redis tre
+   * do memory fragmentation, hoac network jitter).
+   */
+  router.get('/health/redis', async (_req: Request, res: Response) => {
+    const r = await getRedis();
+    if (!r) {
+      // REDIS_ENABLED=false: tra 200 de khong alert, body ghi ro ly do
+      // de operator biet Redis dang bi tat co y.
+      res.status(200).json({ status: 'ok', redis: 'disabled' });
+      return;
+    }
+    const start = Date.now();
+    try {
+      await r.ping();
+      res.status(200).json({
+        status: 'ok',
+        redis: 'connected',
+        latencyMs: Date.now() - start,
+      });
+    } catch (err) {
+      res.status(503).json({
+        status: 'degraded',
+        redis: 'disconnected',
+        error: (err as Error).message,
+      });
     }
   });
 

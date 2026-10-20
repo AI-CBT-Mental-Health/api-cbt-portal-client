@@ -41,9 +41,9 @@ export function createAdminsRouter(dataSource: DataSource): Router {
     requireAuth,
     roleGuard('admin'),
     asyncHandler(
-      // eslint-disable-next-line @typescript-eslint/require-await
       async (_req, res) => {
-        res.json(getCacheStats());
+        const stats = await getCacheStats();
+        res.json(stats);
       },
     ),
   );

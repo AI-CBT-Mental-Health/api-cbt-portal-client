@@ -1,5 +1,5 @@
 /**
- * Redis client — singleton ioredis wrapper.
+ * Redis client — singleton ioredis wrapper (Promise-based lazy init).
  *
  * Layer duy nhat goi truc tiep `new Redis(...)`. Moi cache utility khac
  * (cacheService, queries) phai qua `getRedis()` de:
@@ -11,124 +11,145 @@
  * Status machine cua ioredis:
  *   wait -> connecting -> connect -> ready -> close -> end
  *   ready -> reconnecting -> connect -> ready (khi mat ket noi)
+ *
+ * Singleton semantic (Promise-based): `getRedis()` tra ve CUNG mot
+ * Promise. Neu 2 request den gan nhau khi chua init → 2 request cung
+ * await CUNG 1 promise → chi tao 1 Redis instance → an toan concurrency.
  */
 import { Redis } from 'ioredis';
 import { env } from '../../config/env.js';
 import { logger } from '../logger/logger.js';
 
-let client: Redis | null = null;
+/** Promise cua Redis singleton (lazy init). `null` = chua init. */
+let clientPromise: Promise<Redis | null> | null = null;
 
-/**
- * Redact password from Redis/DB URLs before logging.
- * Input:  redis://:uyFIlpu1tc+Fi5HZ9echggEQSeiZwUCw@localhost:6380
- * Output: redis://:***@localhost:6380
- */
+/** Redact password from Redis/DB URLs before logging. */
 function redactPassword(url: string): string {
   return url.replace(/:([^@]+)@/, ':***@');
 }
 
 /**
- * Tra ve Redis client singleton. Tra null neu REDIS_ENABLED=false (debug).
+ * Tra ve Promise<Redis client singleton>. Promise resolve thanh `null`
+ * neu `REDIS_ENABLED=false`.
  *
- * Khong throw neu ket noi that bai — ioredis tu reconnect, cac cache call
- * se fallback ve miss (qua try/catch trong cacheService).
+ * Caller nen `await` promise. Lan goi dau tien tao instance (lazy),
+ * cac lan sau return CUNG promise → khong tao instance moi.
  */
-export function getRedis(): Redis | null {
-  if (!env.REDIS_ENABLED) return null;
-  if (client) return client;
+export function getRedis(): Promise<Redis | null> {
+  if (!env.REDIS_ENABLED) return Promise.resolve(null);
+  if (clientPromise) return clientPromise;
 
-  client = new Redis(env.REDIS_URL, {
-    // lazyConnect=true: KHONG tu dong connect khi khoi tao.
-    // Phai goi client.connect() roi await den khi ready.
-    // Tranh truong hop 'connect' event fire sau khi startup log xong.
-    lazyConnect: true,
-    // enableOfflineQueue=false: khi reconnect, command moi fail ngay thay
-    // vi xep hang doi (tranh request treo khi Redis tam down).
-    enableOfflineQueue: false,
-    maxRetriesPerRequest: 3,
-    // Exponential backoff, max 5s giua cac lan retry.
-    retryStrategy: (times: number) => Math.min(times * 200, 5_000),
-    // Reconnect moi loi TRU `READONLY` (xay ra khi Sentinel failover
-    // dang chuyen master). READONLY chi la tam thoi, khong can reconnect.
-    reconnectOnError: (err: Error) => err.message.includes('READONLY') === false,
+  // Tao promise sync va luu TRUOC khi async body chay de tranh 2 call
+  // dong thoi tao 2 promise khac nhau.
+  clientPromise = (async (): Promise<Redis | null> => {
+    const c = new Redis(env.REDIS_URL, {
+      lazyConnect: true, // phai goi c.connect() de fire 'connect' event
+      enableOfflineQueue: false, // khong xep hang lenh khi reconnect
+      maxRetriesPerRequest: 3,
+      retryStrategy: (times: number) => Math.min(times * 200, 5_000),
+      // Reconnect moi loi TRU `READONLY` (Sentinel failover tam thoi).
+      reconnectOnError: (err: Error) => {
+        if (err.message.includes('READONLY')) {
+          logger.info(
+            { err: err.message },
+            'Redis skip reconnect (READONLY — Sentinel failover in progress)',
+          );
+          return false;
+        }
+        return true;
+      },
+    });
+
+    c.on('error', (err: Error) => {
+      logger.warn({ err: err.message }, 'Redis error');
+    });
+    c.on('connect', () => {
+      logger.info({ url: redactPassword(env.REDIS_URL) }, 'Redis connected');
+    });
+    c.on('reconnecting', (delay: number) => {
+      logger.warn({ delay }, 'Redis reconnecting');
+    });
+    c.on('end', () => {
+      logger.warn('Redis connection closed');
+    });
+
+    // Cho ready. Khong throw neu fail — tra c de cache call fallback ve
+    // miss + ioredis tu retry reconnect trong background.
+    try {
+      await c.connect();
+    } catch (err) {
+      logger.warn(
+        { err: (err as Error).message },
+        'Redis initial connection failed; will retry in background',
+      );
+    }
+
+    return c;
+  })();
+
+  // Neu IIFE throw khong mong muon (bug noi bo), reset de lan sau retry.
+  void clientPromise.catch((err) => {
+    logger.error({ err }, 'getRedis() IIFE unexpectedly threw; resetting cache');
+    clientPromise = null;
   });
 
-  // Ket noi tuan tu — dam bao 'connect' event fire TRUOC khi server ready.
-  client.connect().catch((err: Error) => {
-    // Redis down luc startup → log warn nhung van cho phep app chay
-    // (Redis best-effort, DB la source of truth).
-    logger.warn({ err: err.message }, 'Redis initial connection failed; will retry');
-  });
-
-  client.on('error', (err: Error) => {
-    // Log warn, khong error — Redis down khong nen canh bao nhu app crash.
-    logger.warn({ err: err.message }, 'Redis error');
-  });
-  client.on('connect', () => {
-    logger.info({ url: redactPassword(env.REDIS_URL) }, 'Redis connected');
-  });
-  client.on('reconnecting', (delay: number) => {
-    logger.warn({ delay }, 'Redis reconnecting');
-  });
-  client.on('end', () => {
-    logger.warn('Redis connection closed');
-  });
-
-  return client;
+  return clientPromise;
 }
 
 /**
  * Dong ket noi Redis. Goi trong graceful shutdown SAU socket.io close
- * (socket co the dang publish) va TRUOC httpServer close (request dang
- * xu ly can cache hit).
+ * va TRUOC httpServer close.
  */
 export async function closeRedis(): Promise<void> {
-  if (client) {
+  if (clientPromise) {
     try {
-      await client.quit();
-      logger.info('Redis client closed');
+      const c = await clientPromise;
+      if (c) {
+        try {
+          await c.quit();
+          logger.info('Redis client closed');
+        } catch (err) {
+          logger.warn({ err: (err as Error).message }, 'Redis close error (ignored)');
+        }
+      }
     } catch (err) {
-      // Neu quit fail (da closed), bo qua.
-      logger.warn({ err: (err as Error).message }, 'Redis close error (ignored)');
+      logger.warn({ err: (err as Error).message }, 'Redis cleanup: underlying promise rejected');
     }
-    client = null;
+    clientPromise = null;
   }
 }
 
 /**
  * Wait until ioredis reaches 'ready' state or timeout.
  *
- * Idempotent + safe to call from bootstrap:
- * - Neu `client` chua duoc khoi tao (chua ai goi getRedis()) → tu goi
- *   getRedis() truoc de tao singleton va trigger lazyConnect(). Dam bao
- *   listener `connect`/`ready` da duoc gan TRUOC khi await, vi ioredis
- *   fire event khi socket ready (co the truoc khi promise resolve).
- * - Neu `client` da ready → resolve ngay (no-op).
- * - Neu connect that bai trong `timeoutMs` → reject (server.ts catch
- *   va log warn, tiep tuc start).
+ * Idempotent. Neu Redis chua init → tu goi getRedis() truoc.
+ * Neu da ready → resolve ngay. Neu timeout → reject (server.ts catch,
+ * log warn, tiep tuc start).
  */
 export async function waitUntilRedisConnected(timeoutMs = 10_000): Promise<void> {
   if (!env.REDIS_ENABLED) return;
-  if (!client) getRedis(); // Khoi tao singleton + lazyConnect(). Tra client|null.
-  if (!client) return;     // REDIS_ENABLED=false (defensive — getRedis() tra null)
-  if (client.status === 'ready') return;
+
+  const c = await getRedis();
+  if (!c) return;
+  if (c.status === 'ready') return;
 
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      client?.off('ready', onReady);
-      reject(new Error(`Redis did not connect within ${timeoutMs}ms (status: ${client?.status})`));
+      c.off('ready', onReady);
+      reject(new Error(`Redis did not connect within ${timeoutMs}ms (status: ${c.status})`));
     }, timeoutMs);
 
-    const onReady = () => {
+    const onReady = (): void => {
       clearTimeout(timer);
       resolve();
     };
 
-    client!.once('ready', onReady);
-    client!.once('error', (err: Error) => {
+    c.once('ready', onReady);
+    c.once('error', (err: Error) => {
       clearTimeout(timer);
-      client?.off('ready', onReady);
+      c.off('ready', onReady);
       reject(err);
     });
   });
 }
+

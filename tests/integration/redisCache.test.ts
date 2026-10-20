@@ -30,7 +30,7 @@ describe.skipIf(!HAS_REDIS)('Redis cache integration — counselors routes', () 
       return;
     }
     // Flush de dam bao test doc lap.
-    const r = getRedis();
+    const r = await getRedis();
     if (r) await r.flushdb();
     app = buildApp();
   });
@@ -42,7 +42,7 @@ describe.skipIf(!HAS_REDIS)('Redis cache integration — counselors routes', () 
 
   it('GET /counselors: 2nd call hit cache (opCount tang, hitRate > 0)', async () => {
     if (!app) return;
-    const before = getCacheStats();
+    const before = await getCacheStats();
 
     // 1st call: miss → DB query → cache set.
     const r1 = await request(app).get(`${PREFIX}/counselors`);
@@ -53,7 +53,7 @@ describe.skipIf(!HAS_REDIS)('Redis cache integration — counselors routes', () 
     const r2 = await request(app).get(`${PREFIX}/counselors`);
     expect(r2.status).toBe(200);
 
-    const after = getCacheStats();
+    const after = await getCacheStats();
     expect(after.opCountMonth).toBeGreaterThan(before.opCountMonth);
     expect(after.hitCountMonth).toBeGreaterThan(before.hitCountMonth);
   });
@@ -79,7 +79,7 @@ describe.skipIf(!HAS_REDIS)('Redis cache integration — counselors routes', () 
 
   it('cacheInvalidate xoa pattern (admin utility)', async () => {
     if (!app) return;
-    const r = getRedis();
+    const r = await getRedis();
     if (!r) return;
     // Set 1 key gia lap
     await r.set('counselors:list:test-pattern', 'x', 'EX', 60);

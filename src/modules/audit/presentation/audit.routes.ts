@@ -16,6 +16,9 @@ const listSchema = z.object({
   entity: z.string().max(64).optional(),
   entityId: z.string().max(64).optional(),
   actorId: z.string().max(64).optional(),
+  userId: z.string().max(64).optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 
@@ -58,6 +61,78 @@ export function createAuditRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const rows = await service.list({ actorId: req.params.actorId as string });
       res.json({ auditLogs: rows, count: rows.length });
+    }),
+  );
+
+  /** GET /api/v1/audit/stats — admin only: dashboard stats. */
+  router.get(
+    '/stats',
+    requireAuth,
+    roleGuard('admin'),
+    asyncHandler(async (_req, res) => {
+      const stats = await service.stats();
+      res.json(stats);
+    }),
+  );
+
+  /**
+   * GET /api/v1/audit/export?from=&to=
+   * Stream CSV — admin only. Hard cap 50,000 rows.
+   */
+  router.get(
+    '/export',
+    requireAuth,
+    roleGuard('admin'),
+    asyncHandler(async (req, res) => {
+      const fromStr = req.query['from'] as string | undefined;
+      const toStr = req.query['to'] as string | undefined;
+      const from = fromStr ? new Date(fromStr) : new Date(Date.now() - 365 * 86_400_000);
+      const to = toStr ? new Date(toStr) : new Date();
+
+      const rows = await service.listWithDateRange({ from, to, limit: 50_000 });
+
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="audit-log-${new Date().toISOString().slice(0, 10)}.csv"`);
+      res.write('timestamp,actorId,action,entity,entityId,ipAddress\n');
+      for (const row of rows) {
+        const ts = row.createdAt ? new Date(row.createdAt).toISOString() : '';
+        const ua = row.userAgent ?? '';
+        const escaped = (s: unknown) => String(s ?? '').replace(/"/g, '""');
+        res.write(`${ts},"${escaped(row.actorId)}","${escaped(row.action)}","${escaped(row.entity)}","${escaped(row.entityId)}","${escaped(row.ipAddress ?? '')}"\n`);
+      }
+      res.end();
+    }),
+  );
+
+  /**
+   * DELETE /api/v1/audit?before=YYYY-MM-DD
+   * Retention — xoá log cũ hơn ngày. Ghi audit log riêng.
+   * Admin only.
+   */
+  router.delete(
+    '/',
+    requireAuth,
+    roleGuard('admin'),
+    validate({
+      query: z.object({
+        before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format: YYYY-MM-DD'),
+      }),
+    }),
+    asyncHandler(async (req, res) => {
+      const beforeStr = (req as unknown as { validatedQuery: { before: string } }).validatedQuery.before;
+      const beforeDate = new Date(beforeStr + 'T00:00:00Z');
+      const deletedCount = await service.purgeOlderThan(beforeDate);
+      // Ghi audit log riêng cho thao tác purge
+      await service.record({
+        actorId: (req as unknown as { user: { id: string } }).user.id,
+        action: 'purge_audit_logs',
+        entity: 'audit',
+        entityId: 'bulk',
+        metadata: { deletedCount, beforeDate: beforeStr },
+        ipAddress: req.ip ?? null,
+        userAgent: req.headers['user-agent'] ?? null,
+      });
+      res.json({ deletedCount, message: `Đã xoá ${deletedCount} bản ghi audit log cũ hơn ${beforeStr}.` });
     }),
   );
 

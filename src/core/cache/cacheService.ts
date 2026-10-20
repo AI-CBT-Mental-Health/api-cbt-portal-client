@@ -122,7 +122,7 @@ function recordHit(key: string, hit: boolean): void {
  * KHONG throw — caller tu xu ly miss bang cach goi DB.
  */
 export async function cacheGet<T>(key: string): Promise<CacheReadResult<T>> {
-  const c = getRedis();
+  const c = await getRedis();
   if (!c) return { hit: false, value: null };
   try {
     const raw = await c.get(key);
@@ -143,7 +143,7 @@ export async function cacheGet<T>(key: string): Promise<CacheReadResult<T>> {
  * truth, Redis chi la read cache. Loi set khong can rollback DB.
  */
 export async function cacheSet<T>(key: string, value: T, ttlSec?: number): Promise<void> {
-  const c = getRedis();
+  const c = await getRedis();
   if (!c) return;
   try {
     await c.set(key, JSON.stringify(value), 'EX', ttlSec ?? env.REDIS_DEFAULT_TTL_SECONDS);
@@ -162,7 +162,7 @@ export async function cacheSet<T>(key: string, value: T, ttlSec?: number): Promi
  * Pattern vi du: 'counselor:*', 'curricula:list:*', 'counselors:match:*'
  */
 export async function cacheInvalidate(pattern: string): Promise<number> {
-  const c = getRedis();
+  const c = await getRedis();
   if (!c) return 0;
   try {
     let cursor = '0';
@@ -222,10 +222,13 @@ export function queryHash(obj: unknown): string {
 /**
  * Snapshot stats hien tai (cho admin endpoint va periodic log).
  * Reset moi thang UTC.
+ *
+ * Async vi getRedis() tra Promise — giu duoc promise chain thay vi fire-
+ * and-forget trong setInterval callback (kho debug race).
  */
-export function getCacheStats(): CacheStats {
+export async function getCacheStats(): Promise<CacheStats> {
   resetIfNewMonth();
-  const c = getRedis();
+  const c = await getRedis();
   const topKeys = [...KEY_HITS.entries()]
     .sort((a, b) => b[1].hits + b[1].misses - (a[1].hits + a[1].misses))
     .slice(0, 10)
@@ -259,8 +262,11 @@ let periodicLogHandle: NodeJS.Timeout | null = null;
 export function startPeriodicLog(intervalMs: number = 60 * 60 * 1000): void {
   if (periodicLogHandle) return;
   periodicLogHandle = setInterval(() => {
-    const s = getCacheStats();
-    logger.info({ cache: s }, 'Redis periodic stats');
+    void getCacheStats().then((s) => {
+      logger.info({ cache: s }, 'Redis periodic stats');
+    }).catch((err) => {
+      logger.warn({ err: (err as Error).message }, 'Periodic stats collection failed');
+    });
   }, intervalMs);
   // Khong can giu process song vi interval.
   periodicLogHandle.unref();
