@@ -33,7 +33,8 @@ process.env.AUTH_RATE_LIMIT_MAX = process.env.AUTH_RATE_LIMIT_MAX ?? '100000';
 process.env.CLINICAL_RATE_LIMIT_MAX = process.env.CLINICAL_RATE_LIMIT_MAX ?? '100000';
 // Redis: mac dinh TAT trong unit test (de khong can connection that). Integration
 // test can bo bang cach set REDIS_ENABLED=true truoc khi goi test.
+// `redis://:testpw@...` dat password hop le (schema yeu cau neu localhost).
 process.env.REDIS_ENABLED = process.env.REDIS_ENABLED ?? 'false';
-process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6380';
+process.env.REDIS_URL = process.env.REDIS_URL ?? 'redis://:testpw@localhost:6380';
 
 export {};

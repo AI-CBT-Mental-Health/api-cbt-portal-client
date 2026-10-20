@@ -18,6 +18,7 @@ import { createAdminSessionsRouter } from '../modules/admin/presentation/adminSe
 import { createAdminReportsRouter } from '../modules/admin/presentation/adminReports.routes.js';
 import { createAdminUsersRouter } from '../modules/admin/presentation/users.routes.js';
 import { createAdminUserDetailRouter } from '../modules/admin/presentation/userDetail.routes.js';
+import { createRateLimitAdminRouter } from '../modules/admin/presentation/rateLimitAdmin.routes.js';
 import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
 import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
 import { createConnectionRequestsRouter } from '../modules/connection-requests/presentation/connectionRequests.routes.js';
@@ -141,6 +142,8 @@ export function createV1Router(dataSource: DataSource): Router {
   // Cùng prefix `/admin/users` với list router phía trên — Express hợp nhất
   // path `:id` vào cùng router cha, không cần mount lại.
   router.use('/admin/users', createAdminUserDetailRouter(dataSource));
+  // Admin runtime toggle: disable rate-limit tam thoi (general / auth / clinical).
+  router.use('/admin/rate-limit', createRateLimitAdminRouter(dataSource));
   router.use('/exercises', createExercisesRouter(dataSource));
   router.use('/ai', createAiRouter());
   router.use('/sessions', createSessionRoomRouter(dataSource));

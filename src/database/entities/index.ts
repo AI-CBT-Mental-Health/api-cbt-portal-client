@@ -78,6 +78,9 @@ import { NotificationLog } from './NotificationLog.js';
 import { DataRetentionPolicy } from './DataRetentionPolicy.js';
 import { DeletionRequest } from './DeletionRequest.js';
 
+// Rate-limit runtime config (admin toggle)
+import { RateLimitSetting } from './RateLimitSetting.js';
+
 export {
   AppBaseEntity, User, RefreshToken, CounselorProfile, ClientProfile,
   SupervisorProfile, SupervisorCounselor, AdminProfile, CounselorApproval,
@@ -94,6 +97,7 @@ export {
   AuditLog, ConnectionRequest, ChatThread, ChatMessage, CounselorKey,
   ChatSystemEvent, NotificationPreference, NotificationLog,
   DataRetentionPolicy, DeletionRequest,
+  RateLimitSetting,
 };
 
 /** Danh sach entity cho DataSource. Thu tu khong quan trong. */
@@ -176,4 +180,7 @@ export const ENTITIES = [
   // Retention (Phase 10)
   DataRetentionPolicy,
   DeletionRequest,
+
+  // Rate-limit runtime config (admin toggle)
+  RateLimitSetting,
 ] as const;

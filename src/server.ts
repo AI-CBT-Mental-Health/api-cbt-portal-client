@@ -28,6 +28,19 @@ import { startReminderCron, stopReminderCron } from './modules/notifications/app
 import { startRetentionCron, stopRetentionCron } from './modules/retention/application/retentionCron.js';
 import { startDeletionCron, stopDeletionCron } from './modules/account/application/deletionCron.js';
 import { closeRedis, startPeriodicLog, stopPeriodicLog } from './core/cache/index.js';
+import {
+  refreshRateLimitConfig,
+  setRateLimitState,
+} from './core/http/rateLimitConfig.js';
+import {
+  setDefaultDataSource,
+} from './core/http/rateLimitConfigDbLoader.js';
+import {
+  RATE_LIMIT_KEYS,
+  type RateLimitKey,
+} from './database/entities/RateLimitSetting.js';
+import { AuditService } from './modules/audit/application/AuditService.js';
+import { getRedis } from './core/cache/redisClient.js';
 
 async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
@@ -55,6 +68,35 @@ async function bootstrap(): Promise<void> {
   } catch (err) {
     logger.warn({ err }, 'Redis did not connect in time; starting anyway (best-effort)');
   }
+
+  // ─── Rate-limit runtime config (3-tier cache) ──────────────────────────────
+  // Set default DataSource cho `loadFromDb` lazy loader, sau do refresh
+  // hot cache tu Redis (fallback DB neu Redis miss). Fail-open neu fail.
+  setDefaultDataSource(AppDataSource);
+  try {
+    await refreshRateLimitConfig();
+    logger.info({ states: RATE_LIMIT_KEYS.map((k) => k) }, 'rate-limit hot cache ready');
+  } catch (err) {
+    logger.warn({ err }, 'rate-limit initial refresh failed (will use defaults)');
+  }
+
+  // Polling 30s: giữ hot cache đồng bộ giữa cac Node instance.
+  // Multi-instance setup cần polling (pub/sub là extra complexity chưa cần).
+  const rlRefreshTimer = setInterval(() => {
+    void refreshRateLimitConfig().catch((err: unknown) => {
+      logger.warn({ err: (err as Error).message }, 'rate-limit periodic refresh failed');
+    });
+  }, 30_000);
+  rlRefreshTimer.unref();
+
+  // Auto-expire worker (60s/lan): nếu `expires_at` qua khu, set is_disabled=0
+  // và clear hot cache + Redis key. Ghi audit log hành động auto.
+  const rlExpireTimer = setInterval(() => {
+    void runRateLimitAutoExpire().catch((err: unknown) => {
+      logger.warn({ err: (err as Error).message }, 'rate-limit auto-expire worker failed');
+    });
+  }, 60_000);
+  rlExpireTimer.unref();
 
   httpServer.listen(env.PORT, () => {
     logger.info(`API ready at http://localhost:${env.PORT}${env.API_PREFIX}`);
@@ -100,12 +142,14 @@ async function bootstrap(): Promise<void> {
   const shutdown = (signal: string): void => {
     logger.info({ signal }, 'Shutting down server...');
 
-    // Dung cron truoc
+    // Dung cron + timer truoc
     stopDeletionCron();
     stopRetentionCron();
     stopReminderCron();
     stopRaceTimeoutCron();
     stopPeriodicLog();
+    clearInterval(rlRefreshTimer);
+    clearInterval(rlExpireTimer);
 
     // Dong socket.io (co the dang publish)
     void chatIo.close();
@@ -139,3 +183,61 @@ async function bootstrap(): Promise<void> {
 }
 
 void bootstrap();
+
+/**
+ * Auto-expire worker: Neu row `rate_limit_settings.expires_at` da qua khu
+ * ma van `is_disabled=1` → set `is_disabled=0`, clear Redis + hot cache,
+ * ghi audit log. Chay 60s/lan (rate refresh qua setInterval o bootstrap).
+ *
+ * Tach module-level vi can tham chieu `AppDataSource` luc startup, va de
+ * test integration co the re-use.
+ */
+async function runRateLimitAutoExpire(): Promise<void> {
+  if (!AppDataSource.isInitialized) return;
+  const now = new Date();
+  const expired = (await AppDataSource.query(
+    `SELECT setting_key, disabled_by, disabled_reason
+       FROM rate_limit_settings
+      WHERE is_disabled = 1
+        AND expires_at IS NOT NULL
+        AND expires_at <= @0
+        AND deleted_at IS NULL`,
+    [now.toISOString()],
+  )) as Array<{ setting_key: RateLimitKey; disabled_by: string | null; disabled_reason: string | null }>;
+
+  if (expired.length === 0) return;
+
+  const audit = new AuditService(AppDataSource);
+  for (const row of expired) {
+    const k = row.setting_key;
+    await AppDataSource.query(
+      `UPDATE rate_limit_settings
+          SET is_disabled = 0,
+              disabled_reason = NULL,
+              disabled_by = NULL,
+              expires_at = NULL,
+              updated_at = SYSUTCDATETIME()
+        WHERE setting_key = @0`,
+      [k],
+    );
+    setRateLimitState(k, { isDisabled: false, expiresAt: null });
+    const r = await getRedis();
+    if (r) {
+      try {
+        await r.del(`ratelimit:config:${k}`);
+      } catch {
+        // ignore — hot cache + DB đã được update.
+      }
+    }
+    await audit.record({
+      actorId: null,
+      action: 'auto_enable_rate_limit',
+      entity: 'rate_limit_settings',
+      entityId: k,
+      metadata: { reason: 'expires_at reached', previous: row.disabled_reason },
+      ipAddress: null,
+      userAgent: 'system:auto-expire-worker',
+    });
+    logger.info({ key: k }, 'rate-limit auto re-enabled (expires_at reached)');
+  }
+}
