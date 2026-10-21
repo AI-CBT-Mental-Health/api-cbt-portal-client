@@ -20,7 +20,7 @@ export type RateLimitKey = (typeof RATE_LIMIT_KEYS)[number];
 @Index(['settingKey'], { unique: true })
 export class RateLimitSetting extends AppBaseEntity {
   /** Tên limiter do TypeORM sinh snake_case column `setting_key`. */
-  @Column({ name: 'setting_key', type: 'nvarchar', length: 50, unique: true })
+  @Column({ name: 'setting_key', type: 'nvarchar', length: 50 })
   settingKey!: RateLimitKey;
 
   @Column({ name: 'is_disabled', type: 'bit', default: false })
