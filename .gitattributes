@@ -1,0 +1,32 @@
+# Chuan hoa line ending cho toan bo repo.
+#
+# Ly do:
+# - Git index luu LF, working tree tren Windows bi ghi CRLF boi editor/tool
+#   -> 214 file bi bao "modified" du khong doi 1 dong logic nao.
+# - `prettier` trong .prettierrc.json da dat `endOfLine: "lf"` nen LF la
+#   chuan cua project, dung de moi editor/tool deu phai tuon thich.
+#
+# `text=auto` tu dong bo qua file binary (anh, font, .ico, ...).
+# `eol=lf` dam bao checkout tren Windows cung ra LF, khong phai CRLF.
+
+* text=auto eol=lf
+
+# File he nhan phai giu nguyen byte-for-byte (binary).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.pdf binary
+*.zip binary
+*.mp4 binary
+*.mp3 binary
+
+# Lockfile sinh boi tool -> khong sua tay, nhung van chuan hoa LF.
+bun.lock text eol=lf
+package-lock.json text eol=lf
