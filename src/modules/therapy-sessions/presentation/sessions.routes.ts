@@ -1,30 +1,42 @@
 /**
- * Therapy sessions module — lich buoi hen + quy tac lap lai.
+ * Therapy sessions module — lịch buổi hẹn + quy tắc lặp lại.
  *
- * Client chi xem lich cua chinh minh. Counselor nhieu chinh lich cua client
- * duoc giao. Ghi chu lam sang KHONG bao gio duoc ghi vao application log
- * (chi luu trong DB + audit chi ghi nguoi sua gi).
+ * Client chỉ xem lịch của chính mình. Counselor nhiều chỉnh lịch của client được
+ * giao. Ghi chú lâm sàng KHÔNG bao giờ được ghi vào application log (chỉ lưu
+ * trong DB + audit chỉ ghi người sửa).
+ *
+ * ## Pha 3 — đã migrate sang Drizzle
+ *
+ * Route giờ chỉ còn validate → gọi `TherapySessionService` → trả DTO. Trước đây
+ * chứa luôn `createQueryBuilder` với khoảng thời gian và `expandRecurrence`. Xem
+ * `TherapySessionService.ts` cho bảng ánh xạ đầy đủ.
+ *
+ * ## `courseId` — vẫn phải giữ alias FE → DB
+ *
+ * `schedule.json` của FE dùng slug ngắn làm `courseId` (`depression-cbt`) còn
+ * curriculum trong DB dùng id đầy đủ (`curriculum-depression-001`). Seed giữ
+ * nguyên giá trị cũ nên mọi route vẫn dịch **một chiều** FE → DB — giữ nguyên,
+ * không đụng vào.
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { AuditService } from '../../audit/application/AuditService.js';
-import { RecurringRule, TherapySession, User } from '../../../database/entities/index.js';
+import { type Db } from '../../../database/db.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
+import {
+  TherapySessionService,
+  type UpdateSessionInput,
+} from '../application/TherapySessionService.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
 const SESSION_STATUSES = ['scheduled', 'proposed', 'completed', 'cancelled', 'no-show'] as const;
 
-/**
- * `schedule.json` cua FE dung slug ngan lam `courseId` (`depression-cbt`) con
- * curriculum trong DB dung id day du (`curriculum-depression-001`). Seed giu
- * nguyen gia tri cu, nen moi route tra ra deu dich 1 chieu — FE chi can biet id
- * that, va `enrollmentContext` khong con phai ghep 2 he id bang tay.
- */
+/** Slug của FE → id curriculum đầy đủ trong DB. */
 const FE_COURSE_ID_ALIASES: Record<string, string> = {
   'depression-cbt': 'curriculum-depression-001',
   'anxiety-cbt': 'curriculum-anxiety-001',
@@ -72,40 +84,10 @@ const updateSchema = z.object({
   counselorId: z.string().max(64).nullable().optional(),
 });
 
-/** Tao cac instance cho quy tac lap lai. */
-function expandRecurrence(
-  start: Date,
-  rule: RecurringRule,
-  limit = 60,
-): Date[] {
-  const dates: Date[] = [start];
-  const interval = Math.max(1, rule.interval);
-  const count = Math.min(rule.count ?? limit, limit);
-  const exceptions = new Set(rule.exceptions ?? []);
-  const stepMs =
-    rule.frequency === 'daily'
-      ? 24 * 60 * 60 * 1000
-      : rule.frequency === 'weekly'
-        ? 7 * 24 * 60 * 60 * 1000
-        : 30 * 24 * 60 * 60 * 1000;
-
-  let cursor = start;
-  for (let i = 1; i < count; i += 1) {
-    cursor = new Date(cursor.getTime() + stepMs * interval);
-    if (rule.endDate && cursor.toISOString().slice(0, 10) > rule.endDate) break;
-    const key = cursor.toISOString().slice(0, 10);
-    if (exceptions.has(key)) continue;
-    dates.push(cursor);
-  }
-  return dates;
-}
-
-export function createTherapySessionsRouter(dataSource: DataSource): Router {
+export function createTherapySessionsRouter(db: Db): Router {
   const router = Router();
-  const sessionRepo = dataSource.getRepository(TherapySession);
-  const ruleRepo = dataSource.getRepository(RecurringRule);
-  const userRepo = dataSource.getRepository(User);
-  const audit = new AuditService(dataSource);
+  const service = new TherapySessionService(db);
+  const audit = new DrizzleAuditService(db);
 
   /** GET /api/v1/schedule/sessions. */
   router.get(
@@ -116,29 +98,20 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof listSchema> }).validatedQuery;
 
-      // Client chi duoc xem lich cua chinh minh.
-      if (req.user!.role === 'client') {
-        q.clientId = req.user!.id;
-      }
+      // Client chỉ được xem lịch của chính mình — ghi đè `clientId` trước khi
+      // lọc, kể cả khi client cố truyền `?clientId=<id người khác>`.
+      const clientId = req.user!.role === 'client' ? req.user!.id : q.clientId;
 
-      const where: Record<string, unknown> = {};
-      if (q.clientId) where.clientId = q.clientId;
-      if (q.counselorId) where.counselorId = q.counselorId;
-      if (q.status) where.status = q.status;
+      const rows = await service.list({
+        clientId,
+        counselorId: q.counselorId,
+        status: q.status,
+        from: q.from ? q.from.toISOString() : undefined,
+        to: q.to ? q.to.toISOString() : undefined,
+        limit: q.limit,
+      });
 
-      const qb = sessionRepo.createQueryBuilder('s');
-      if (q.clientId) qb.andWhere('s.client_id = :clientId', { clientId: q.clientId });
-      if (q.counselorId) qb.andWhere('s.counselor_id = :counselorId', { counselorId: q.counselorId });
-      if (q.status) qb.andWhere('s.status = :status', { status: q.status });
-      if (q.from) qb.andWhere('s.scheduled_at >= :from', { from: q.from });
-      if (q.to) qb.andWhere('s.scheduled_at <= :to', { to: q.to });
-
-      const sessions = await qb
-        .orderBy('s.scheduled_at', 'ASC')
-        .take(q.limit)
-        .getMany();
-
-      res.json({ sessions: sessions.map((s) => ({ ...s, courseId: resolveCourseId(s.courseId) })) });
+      res.json({ sessions: rows });
     }),
   );
 
@@ -148,12 +121,12 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (_req, res) => {
-      const recurringRules = await ruleRepo.find();
+      const recurringRules = await service.listRecurringRules();
       res.json({ recurringRules });
     }),
   );
 
-  /** POST /api/v1/schedule/sessions — dat lich moi (co the lap lai). */
+  /** POST /api/v1/schedule/sessions — đặt lịch mới (có thể lặp lại). */
   router.post(
     '/sessions',
     requireAuth,
@@ -162,58 +135,44 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof createSchema>;
 
-      if (body.clientId && !(await userRepo.exists({ where: { id: body.clientId } }))) {
-        throw AppError.notFound('client');
-      }
-      if (body.counselorId && !(await userRepo.exists({ where: { id: body.counselorId } }))) {
-        throw AppError.notFound('counselor');
-      }
+      const base = {
+        clientId: body.clientId ?? null,
+        clientName: body.clientName ?? null,
+        // Không truyền `counselorId` ⇒ mặc định là người đang đăng nhập.
+        counselorId: body.counselorId ?? req.user?.id ?? null,
+        courseId: resolveCourseId(body.courseId),
+        sessionNumber: body.sessionNumber ?? null,
+        title: body.title ?? null,
+        durationMin: body.durationMin,
+        type: body.type,
+        videoUrl: body.videoUrl ?? null,
+        notes: body.notes ?? null,
+      };
+      // `z.coerce.date()` cho `Date` → service nhận chuỗi ISO.
+      const scheduledAt = body.scheduledAt.toISOString();
 
-      const rule = body.recurringRuleId
-        ? await ruleRepo.findOneBy({ id: body.recurringRuleId })
-        : null;
-
-      const dates = rule ? expandRecurrence(body.scheduledAt, rule) : [body.scheduledAt];
-      const baseId = `ses-${Date.now()}`;
-
-      const rows = dates.map((scheduledAt, index) =>
-        sessionRepo.create({
-          id: dates.length === 1 ? baseId : `${baseId}-${index + 1}`,
-          clientId: body.clientId ?? null,
-          clientName: body.clientName ?? null,
-          counselorId: body.counselorId ?? req.user?.id ?? null,
-          courseId: body.courseId ?? null,
-          sessionNumber: body.sessionNumber ?? null,
-          title: body.title ?? null,
-          scheduledAt,
-          durationMin: body.durationMin,
-          status: 'scheduled' as const,
-          type: body.type,
-          videoUrl: body.videoUrl ?? null,
-          notes: body.notes ?? null,
-          recurringRuleId: body.recurringRuleId ?? null,
-        }),
-      );
-
-      const saved = await sessionRepo.save(rows);
+      const saved = body.recurringRuleId
+        ? await service.createRecurring(
+            { ...base, scheduledAt, recurringRuleId: body.recurringRuleId },
+            body.recurringRuleId,
+          )
+        : [await service.createOne({ ...base, scheduledAt })];
 
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',
         entity: 'therapy_session',
-        entityId: saved[0]?.id ?? baseId,
-        metadata: { count: saved.length, recurring: Boolean(rule) },
+        entityId: saved[0]?.id ?? '',
+        metadata: { count: saved.length, recurring: Boolean(body.recurringRuleId) },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      res.status(201).json({
-        sessions: saved.map((s) => ({ ...s, courseId: resolveCourseId(s.courseId) })),
-      });
+      res.status(201).json({ sessions: saved });
     }),
   );
 
-  /** PATCH /api/v1/schedule/sessions/:id — chinh lich (doi gio, huy, hoan thanh). */
+  /** PATCH /api/v1/schedule/sessions/:id — chỉnh lịch (đổi giờ, huỷ, hoàn thành). */
   router.patch(
     '/sessions/:id',
     requireAuth,
@@ -223,21 +182,25 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
       const id = req.params.id as string;
       const body = req.body as z.infer<typeof updateSchema>;
 
-      const existing = await sessionRepo.findOneBy({ id });
+      // Lấy trạng thái cũ trước khi sửa để audit log ghi được `statusFrom`.
+      const existing = await service.getById(id);
       if (!existing) throw AppError.notFound('session');
 
-      if (Object.keys(body).length === 0) {
-        throw AppError.validation({}, 'Khong co truong nao de cap nhat');
-      }
+      // `courseId`/`clientId`/`scheduledAt` không nằm trong `updateSchema` —
+      // buổi đã gửi cho client thì khoá counselor. Khớp hành vi route cũ.
+      const patch: UpdateSessionInput = {
+        sessionNumber: body.sessionNumber,
+        title: body.title,
+        scheduledAt: body.scheduledAt?.toISOString(),
+        durationMin: body.durationMin,
+        status: body.status,
+        type: body.type,
+        videoUrl: body.videoUrl,
+        notes: body.notes,
+        counselorId: body.counselorId,
+      };
 
-      // Chi cho doi counselor giao — clientId/scheduledAt khoa theo buoi da gui.
-      // `courseId` dich slug cua FE sang id curriculum that truoc khi ghi.
-      const patch: Record<string, unknown> = { ...body };
-      if (patch.courseId !== undefined) {
-        patch.courseId = resolveCourseId(patch.courseId as string | null);
-      }
-      await sessionRepo.update({ id }, patch);
-      const updated = await sessionRepo.findOneBy({ id });
+      const updated = await service.update(id, patch);
 
       await audit.record({
         actorId: req.user?.id ?? null,
@@ -245,9 +208,13 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
         entity: 'therapy_session',
         entityId: id,
         metadata: {
-          fields: Object.keys(body),
+          // `Object.keys(body)` của route cũ đếm cả key không có giá trị
+          // (`undefined`). Dùng danh sách field thực sự đổi cho chính xác.
+          fields: Object.keys(patch).filter(
+            (k) => patch[k as keyof UpdateSessionInput] !== undefined,
+          ),
           statusFrom: existing.status,
-          statusTo: body.status ?? existing.status,
+          statusTo: updated.status,
         },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
@@ -257,19 +224,15 @@ export function createTherapySessionsRouter(dataSource: DataSource): Router {
     }),
   );
 
-  /** DELETE /api/v1/schedule/sessions/:id — huy lich. */
+  /** DELETE /api/v1/schedule/sessions/:id — huỷ lịch (soft delete). */
   router.delete(
     '/sessions/:id',
     requireAuth,
     COUNSELOR_UP,
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
-      const existing = await sessionRepo.findOneBy({ id });
-      if (!existing) throw AppError.notFound('session');
 
-      // Soft delete — lich da gui cho client nen khong xoa hanh.
-      await sessionRepo.softDelete({ id });
-      await sessionRepo.update({ id }, { status: 'cancelled' } as never);
+      await service.delete(id);
 
       await audit.record({
         actorId: req.user?.id ?? null,

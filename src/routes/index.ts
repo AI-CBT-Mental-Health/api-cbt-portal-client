@@ -156,7 +156,7 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   router.use('/counselors', createCounselorsRouter(dataSource));
   router.use('/clients', createClientsRouter(dataSource));
   router.use('/curricula', createTreatmentRouter(dataSource));
-  router.use('/schedule', createTherapySessionsRouter(dataSource));
+  router.use('/schedule', createTherapySessionsRouter(db));
   router.use('/quizzes', createQuizRouter(dataSource));
   router.use('/crisis', createCrisisRouter(dataSource));
   router.use('/alerts', createAlertsRouter(db));
