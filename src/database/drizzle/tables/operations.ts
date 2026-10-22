@@ -12,7 +12,7 @@ import { mssqlTable, nvarchar, datetime2, int, ntext, bit, primaryKey, index, un
 import { sql } from 'drizzle-orm';
 
 export const auditLogs = mssqlTable("audit_logs", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -30,7 +30,7 @@ export const auditLogs = mssqlTable("audit_logs", {
 ]);
 
 export const rateLimitSettings = mssqlTable("rate_limit_settings", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -45,7 +45,7 @@ export const rateLimitSettings = mssqlTable("rate_limit_settings", {
 ]);
 
 export const dataRetentionPolicies = mssqlTable("data_retention_policies", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -61,7 +61,7 @@ export const dataRetentionPolicies = mssqlTable("data_retention_policies", {
 	unique("UQ_bb7c5d65763fd1ce173448cd0d1").on(table.entity),]);
 
 export const deletionRequests = mssqlTable("deletion_requests", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -81,7 +81,7 @@ export const deletionRequests = mssqlTable("deletion_requests", {
 	unique("UQ_5708ce3b5a2ae13fa5b5d2ac6f0").on(table.confirmToken),]);
 
 export const crisisResources = mssqlTable("crisis_resources", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),

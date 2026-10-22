@@ -13,7 +13,7 @@ import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
 export const quizzes = mssqlTable("quizzes", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -26,7 +26,7 @@ export const quizzes = mssqlTable("quizzes", {
 check("CK_qz_pass", sql`([passing_score]>=(0) AND [passing_score]<=(100))`),]);
 
 export const quizQuestions = mssqlTable("quiz_questions", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -51,7 +51,7 @@ export const quizQuestions = mssqlTable("quiz_questions", {
 check("CK_qqp_type", sql`([type]='wheel' OR [type]='memory' OR [type]='video' OR [type]='audio' OR [type]='likert' OR [type]='hotspot' OR [type]='flashcard' OR [type]='wordbank' OR [type]='ordering' OR [type]='fillblank' OR [type]='matching' OR [type]='truefalse' OR [type]='multi' OR [type]='mcq')`),]);
 
 export const quizAssignments = mssqlTable("quiz_assignments", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -82,7 +82,7 @@ export const quizAssignments = mssqlTable("quiz_assignments", {
 check("CK_qa_status", sql`([status]='completed' OR [status]='in_progress' OR [status]='assigned')`),]);
 
 export const quizAttempts = mssqlTable("quiz_attempts", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),

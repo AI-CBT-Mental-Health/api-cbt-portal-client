@@ -13,7 +13,7 @@ import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
 export const phq9Assessments = mssqlTable("phq9_assessments", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -35,7 +35,7 @@ export const phq9Assessments = mssqlTable("phq9_assessments", {
 check("CK_phq9_score", sql`([score]>=(0) AND [score]<=(27))`),check("CK_phq9_sev", sql`([severity]='severe' OR [severity]='moderately-severe' OR [severity]='moderate' OR [severity]='mild' OR [severity]='minimal')`),]);
 
 export const phq9Responses = mssqlTable("phq9_responses", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -52,7 +52,7 @@ export const phq9Responses = mssqlTable("phq9_responses", {
 check("CK_pr_qnum", sql`([question_number]>=(1) AND [question_number]<=(9))`),check("CK_pr_value", sql`([value]>=(0) AND [value]<=(3))`),]);
 
 export const gad7Assessments = mssqlTable("gad7_assessments", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -73,7 +73,7 @@ export const gad7Assessments = mssqlTable("gad7_assessments", {
 check("CK_gad7_score", sql`([score]>=(0) AND [score]<=(21))`),]);
 
 export const gad7Responses = mssqlTable("gad7_responses", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -90,7 +90,7 @@ export const gad7Responses = mssqlTable("gad7_responses", {
 check("CK_gr_qnum", sql`([question_number]>=(1) AND [question_number]<=(7))`),check("CK_gr_value", sql`([value]>=(0) AND [value]<=(3))`),]);
 
 export const suicideRiskAssessments = mssqlTable("suicide_risk_assessments", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -123,7 +123,7 @@ export const suicideRiskAssessments = mssqlTable("suicide_risk_assessments", {
 check("CK_sra_risk", sql`([risk_level]='high' OR [risk_level]='moderate' OR [risk_level]='low')`),]);
 
 export const safetyPlans = mssqlTable("safety_plans", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),

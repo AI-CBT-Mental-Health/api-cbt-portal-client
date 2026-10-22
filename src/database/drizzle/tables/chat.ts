@@ -13,7 +13,7 @@ import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
 export const chatThreads = mssqlTable("chat_threads", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -41,7 +41,7 @@ export const chatThreads = mssqlTable("chat_threads", {
 ]);
 
 export const chatMessages = mssqlTable("chat_messages", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -70,7 +70,7 @@ export const chatMessages = mssqlTable("chat_messages", {
 ]);
 
 export const chatSystemEvents = mssqlTable("chat_system_events", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),

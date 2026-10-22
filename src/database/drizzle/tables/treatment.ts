@@ -13,7 +13,7 @@ import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
 export const treatmentCurricula = mssqlTable("treatment_curricula", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -41,7 +41,7 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 ]);
 
 export const curriculumTemplates = mssqlTable("curriculum_templates", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -62,7 +62,7 @@ export const curriculumTemplates = mssqlTable("curriculum_templates", {
 ]);
 
 export const curriculumSessions = mssqlTable("curriculum_sessions", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -83,7 +83,7 @@ export const curriculumSessions = mssqlTable("curriculum_sessions", {
 ]);
 
 export const enrollments = mssqlTable("enrollments", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -104,7 +104,7 @@ export const enrollments = mssqlTable("enrollments", {
 check("CK_en_progress", sql`([progress]>=(0) AND [progress]<=(100))`),check("CK_en_status", sql`([status]='dropped' OR [status]='paused' OR [status]='completed' OR [status]='active')`),]);
 
 export const recurringRules = mssqlTable("recurring_rules", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -121,7 +121,7 @@ export const recurringRules = mssqlTable("recurring_rules", {
 check("CK_rr_freq", sql`([frequency]='monthly' OR [frequency]='weekly' OR [frequency]='daily')`),]);
 
 export const therapySessions = mssqlTable("therapy_sessions", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -160,7 +160,7 @@ export const therapySessions = mssqlTable("therapy_sessions", {
 check("CK_ts_status", sql`([status]='no-show' OR [status]='cancelled' OR [status]='completed' OR [status]='in_progress' OR [status]='scheduled')`),]);
 
 export const maintenancePlans = mssqlTable("maintenance_plans", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),

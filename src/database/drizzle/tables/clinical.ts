@@ -13,7 +13,7 @@ import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
 export const abcRecords = mssqlTable("abc_records", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -40,7 +40,7 @@ export const abcRecords = mssqlTable("abc_records", {
 check("CK_abc_task", sql`([task_type]='variation' OR [task_type]='original')`),]);
 
 export const thoughtRecords = mssqlTable("thought_records", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -70,7 +70,7 @@ export const thoughtRecords = mssqlTable("thought_records", {
 check("CK_tr_kind", sql`([kind]='7col' OR [kind]='3col')`),check("CK_tr_mood", sql`(([mood_before] IS NULL OR [mood_before]>=(0) AND [mood_before]<=(100)) AND ([mood_after] IS NULL OR [mood_after]>=(0) AND [mood_after]<=(100)))`),]);
 
 export const problemLists = mssqlTable("problem_lists", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -92,7 +92,7 @@ export const problemLists = mssqlTable("problem_lists", {
 check("CK_pl_status", sql`([status]='resolved' OR [status]='addressed' OR [status]='open')`),]);
 
 export const problemSolvingRecords = mssqlTable("problem_solving_records", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -115,7 +115,7 @@ export const problemSolvingRecords = mssqlTable("problem_solving_records", {
 check("CK_psr_status", sql`([implementation_status]='done' OR [implementation_status]='in_progress' OR [implementation_status]='pending')`),check("CK_psr_step", sql`([solved_step]='D' OR [solved_step]='E' OR [solved_step]='V' OR [solved_step]='L' OR [solved_step]='O' OR [solved_step]='S')`),]);
 
 export const moodLogs = mssqlTable("mood_logs", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -137,7 +137,7 @@ export const moodLogs = mssqlTable("mood_logs", {
 check("CK_ml_scale", sql`([mood]>=(0) AND [mood]<=(10))`),]);
 
 export const behavioralActivations = mssqlTable("behavioral_activations", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -161,7 +161,7 @@ export const behavioralActivations = mssqlTable("behavioral_activations", {
 check("CK_ba_scale", sql`([mastery]>=(0) AND [mastery]<=(10) AND [pleasure]>=(0) AND [pleasure]<=(10))`),]);
 
 export const exposureHierarchies = mssqlTable("exposure_hierarchies", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -186,7 +186,7 @@ export const exposureHierarchies = mssqlTable("exposure_hierarchies", {
 check("CK_eh_suds", sql`([suds_before]>=(0) AND [suds_before]<=(100))`),check("CK_eh_type", sql`([situational_type]='interoceptive' OR [situational_type]='imaginal' OR [situational_type]='in-vivo')`),]);
 
 export const relaxationPracticeLogs = mssqlTable("relaxation_practice_logs", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -207,7 +207,7 @@ export const relaxationPracticeLogs = mssqlTable("relaxation_practice_logs", {
 check("CK_rpl_tech", sql`([technique]='imagery' OR [technique]='deep-breathing' OR [technique]='pmr')`),]);
 
 export const caseConceptualizations = mssqlTable("case_conceptualizations", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),

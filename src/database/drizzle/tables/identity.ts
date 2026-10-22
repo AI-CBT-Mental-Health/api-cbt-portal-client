@@ -12,7 +12,7 @@ import { mssqlTable, nvarchar, datetime2, int, ntext, bit, decimal, varbinary, p
 import { sql } from 'drizzle-orm';
 
 export const users = mssqlTable("users", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -34,7 +34,7 @@ export const users = mssqlTable("users", {
 	unique("UQ_97672ac88f789774dd47f7c8be3").on(table.email),check("CK_users_role", sql`([role]='admin' OR [role]='supervisor' OR [role]='therapist' OR [role]='client')`),check("CK_users_status", sql`([status]='locked' OR [status]='inactive' OR [status]='active')`),]);
 
 export const refreshTokens = mssqlTable("refresh_tokens", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -56,7 +56,7 @@ export const refreshTokens = mssqlTable("refresh_tokens", {
 	unique("UQ_a7838d2ba25be1342091b6695f1").on(table.tokenHash),]);
 
 export const adminProfiles = mssqlTable("admin_profiles", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -74,7 +74,7 @@ export const adminProfiles = mssqlTable("admin_profiles", {
 	unique("UQ_a3d9676173d45095f26252902b1").on(table.userId),]);
 
 export const counselorProfiles = mssqlTable("counselor_profiles", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -110,7 +110,7 @@ export const counselorProfiles = mssqlTable("counselor_profiles", {
 	unique("UQ_b9b371ffdc488d632a0f46f9f34").on(table.userId),]);
 
 export const supervisorProfiles = mssqlTable("supervisor_profiles", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -129,7 +129,7 @@ export const supervisorProfiles = mssqlTable("supervisor_profiles", {
 	unique("UQ_9645ff58ee9bdaf05817f850229").on(table.userId),]);
 
 export const clientProfiles = mssqlTable("client_profiles", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -160,7 +160,7 @@ export const clientProfiles = mssqlTable("client_profiles", {
 	unique("UQ_32d8d3224fec89ec191c4617f8e").on(table.anonCode),	unique("UQ_542bfcd136b7ef76af7e4edf1d7").on(table.userId),check("CK_client_profiles_sev", sql`([severity] IS NULL OR ([severity]='severe' OR [severity]='moderately-severe' OR [severity]='moderate' OR [severity]='mild' OR [severity]='minimal'))`),]);
 
 export const counselorApprovals = mssqlTable("counselor_approvals", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -180,7 +180,7 @@ export const counselorApprovals = mssqlTable("counselor_approvals", {
 check("CK_ca_status", sql`([status]='rejected' OR [status]='approved' OR [status]='pending')`),]);
 
 export const counselorKeys = mssqlTable("counselor_keys", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -203,7 +203,7 @@ export const counselorKeys = mssqlTable("counselor_keys", {
 ]);
 
 export const supervisorCounselor = mssqlTable("supervisor_counselor", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
@@ -225,7 +225,7 @@ export const supervisorCounselor = mssqlTable("supervisor_counselor", {
 ]);
 
 export const connectionRequests = mssqlTable("connection_requests", {
-	id: nvarchar({ length: 64 }),
+	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
