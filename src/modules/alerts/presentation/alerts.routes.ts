@@ -1,21 +1,35 @@
 /**
- * Alerts module — canh bao an toan.
+ * Alerts module — canh báo an toàn.
  *
- * Nguon sinh alert:
- * 1. Crisis detector (severity medium/high) tu `POST /crisis/detect`.
- * 2. Counselor/therapist tao thu cong khi gap client.
- * 3. Triage supervisor: acknowledge -> resolve / dismiss.
+ * Nguồn sinh alert:
+ * 1. Crisis detector (severity medium/high) từ `POST /crisis/detect`.
+ * 2. Counselor/therapist tạo thủ công khi gặp client.
+ * 3. Triage supervisor: acknowledge → resolve / dismiss.
  *
- * CHI supervisor + admin duoc gan nguoi xu ly. Counselor chi doc + tao.
+ * CHỈ supervisor + admin được gán người xử lý. Counselor chỉ đọc + tạo.
+ *
+ * ## Pha 3 — đã migrate sang Drizzle
+ *
+ * Route giờ chỉ còn validate → gọi `AlertService` → trả DTO. Trước đây chứa
+ * luôn `createQueryBuilder().getRawMany()` và business rule triage. Xem
+ * `AlertService.ts` cho bảng ánh xạ đầy đủ hành vi TypeORM → Drizzle.
+ *
+ * ## Hợp đồng response không đổi
+ *
+ * - `assignedToId` giữ nguyên tên dù cột DB là `assigned_to`.
+ * - Timestamp (`createdAt`/`triggeredAt`/`resolvedAt`) là **chuỗi ISO** thay
+ *   vì `Date` — `res.json()` vốn đã serialize `Date` ra ISO nên client không
+ *   đổi gì.
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { AuditService } from '../../audit/application/AuditService.js';
-import { Alert, User } from '../../../database/entities/index.js';
+import { type Db } from '../../../database/db.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
+import { AlertService } from '../application/AlertService.js';
 import { RISK_LEVELS } from '../../../config/constants.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -46,13 +60,30 @@ const triageSchema = z.object({
   assignedToId: z.string().max(64).nullable().optional(),
 });
 
-export function createAlertsRouter(dataSource: DataSource): Router {
+export function createAlertsRouter(db: Db): Router {
   const router = Router();
-  const alertRepo = dataSource.getRepository(Alert);
-  const userRepo = dataSource.getRepository(User);
-  const audit = new AuditService(dataSource);
+  const service = new AlertService(db);
+  const audit = new DrizzleAuditService(db);
 
-  /** GET /api/v1/alerts — danh sach, co loc theo trang thai/muc do. */
+  /**
+   * GET /api/v1/alerts/stats/triage — đếm nhanh theo trạng thái.
+   *
+   * Đăng ký **trước** `GET /:id` để không bị route param bắt mất. Thực ra
+   * `/:id` chỉ match 1 segment nên `/stats/triage` (2 segment) không đụng —
+   * nhưng đặt trước vẫn đúng nguyên tắc "route tĩnh trước route động" và
+   * giúp người đọc khỏi phải suy luận.
+   */
+  router.get(
+    '/stats/triage',
+    requireAuth,
+    TRIAGE,
+    asyncHandler(async (_req, res) => {
+      const stats = await service.stats();
+      res.json({ ...stats, riskLevels: RISK_LEVELS });
+    }),
+  );
+
+  /** GET /api/v1/alerts — danh sách, lọc theo trạng thái/mức độ. */
   router.get(
     '/',
     requireAuth,
@@ -61,35 +92,32 @@ export function createAlertsRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof listSchema> }).validatedQuery;
 
-      const where: Record<string, unknown> = {};
-      if (q.status) where.status = q.status;
-      if (q.severity) where.severity = q.severity;
-      if (q.clientId) where.clientId = q.clientId;
-      if (q.assignedToId) where.assignedToId = q.assignedToId;
+      const rows = await service.list({
+        status: q.status,
+        severity: q.severity,
+        clientId: q.clientId,
+        assignedToId: q.assignedToId,
+        limit: q.limit,
+      });
 
-      const alerts = await alertRepo.find({
-        where: where as never,
-        order: { createdAt: 'DESC' },
-        take: q.limit,
-      } as never);
-
-      res.json({ alerts });
+      res.json({ alerts: rows });
     }),
   );
 
-  /** GET /api/v1/alerts/:id — chi tiet mot alert. */
+  /** GET /api/v1/alerts/:id — chi tiết một alert. */
   router.get(
     '/:id',
     requireAuth,
     roleGuard('therapist', 'supervisor', 'admin'),
     asyncHandler(async (req, res) => {
-      const alert = await alertRepo.findOneBy({ id: req.params.id as string });
+      const id = req.params.id as string;
+      const alert = await service.getById(id);
       if (!alert) throw AppError.notFound('alert');
       res.json(alert);
     }),
   );
 
-  /** POST /api/v1/alerts — tao canh bao thu cong. */
+  /** POST /api/v1/alerts — tạo cảnh báo thủ công. */
   router.post(
     '/',
     requireAuth,
@@ -98,43 +126,39 @@ export function createAlertsRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof createSchema>;
 
-      if (body.clientId && !(await userRepo.exists({ where: { id: body.clientId } }))) {
-        throw AppError.notFound('client');
-      }
-
-      const saved = await alertRepo.save(
-        alertRepo.create({
-          id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          clientId: body.clientId ?? null,
-          counselorId: body.counselorId ?? req.user?.id ?? null,
-          severity: body.severity,
-          type: body.type,
-          title: body.title,
-          description: body.description ?? null,
-          triggeredAt: body.triggeredAt ?? new Date(),
-          status: 'pending',
-          assignedToId: body.assignedToId ?? null,
-        }),
-      );
+      const created = await service.create({
+        clientId: body.clientId ?? null,
+        counselorId: body.counselorId ?? req.user?.id ?? null,
+        severity: body.severity,
+        type: body.type,
+        title: body.title,
+        description: body.description ?? null,
+        // `z.coerce.date()` cho `Date` → service nhận chuỗi ISO.
+        triggeredAt: body.triggeredAt ? body.triggeredAt.toISOString() : null,
+        assignedToId: body.assignedToId ?? null,
+      });
 
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',
         entity: 'alert',
-        entityId: saved.id,
-        metadata: { severity: saved.severity, type: saved.type, clientId: saved.clientId },
+        entityId: created.id,
+        metadata: {
+          severity: created.severity,
+          type: created.type,
+          clientId: created.clientId,
+        },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      res.status(201).json(saved);
+      res.status(201).json(created);
     }),
   );
 
   /**
    * PATCH /api/v1/alerts/:id — triage.
-   * `resolved`/`dismissed` bat buoc gan assignedTo + resolutionNotes de
-   * co ai do chiu trach nhiem.
+   * `resolved`/`dismissed` bắt buộc có `resolutionNotes` (kiểm tra trong service).
    */
   router.patch(
     '/:id',
@@ -145,25 +169,15 @@ export function createAlertsRouter(dataSource: DataSource): Router {
       const id = req.params.id as string;
       const body = req.body as z.infer<typeof triageSchema>;
 
-      const existing = await alertRepo.findOneBy({ id });
+      // Lấy trạng thái cũ **trước** khi sửa để audit log ghi được `from`.
+      const existing = await service.getById(id);
       if (!existing) throw AppError.notFound('alert');
 
-      if ((body.status === 'resolved' || body.status === 'dismissed') && !body.resolutionNotes) {
-        throw AppError.validation(
-          [{ field: 'resolutionNotes', message: 'Can ghi chu giai quyet khi dong alert' }],
-          'Thieu resolutionNotes khi dong alert',
-        );
-      }
-
-      const patch: Record<string, unknown> = { status: body.status };
-      if (body.resolutionNotes !== undefined) patch.resolutionNotes = body.resolutionNotes;
-      if (body.assignedToId !== undefined) patch.assignedToId = body.assignedToId;
-      if (body.status === 'resolved' || body.status === 'dismissed') {
-        patch.resolvedAt = new Date();
-      }
-
-      await alertRepo.update({ id }, patch);
-      const updated = await alertRepo.findOneBy({ id });
+      const updated = await service.triage(id, {
+        status: body.status,
+        resolutionNotes: body.resolutionNotes,
+        assignedToId: body.assignedToId,
+      });
 
       await audit.record({
         actorId: req.user?.id ?? null,
@@ -176,34 +190,6 @@ export function createAlertsRouter(dataSource: DataSource): Router {
       });
 
       res.json(updated);
-    }),
-  );
-
-  /** GET /api/v1/alerts/stats/triage — dem nhanh theo trang thai. */
-  router.get(
-    '/stats/triage',
-    requireAuth,
-    TRIAGE,
-    asyncHandler(async (_req, res) => {
-      const rows = await alertRepo
-        .createQueryBuilder('a')
-        .select('a.status', 'status')
-        .addSelect('COUNT(*)', 'count')
-        .groupBy('a.status')
-        .getRawMany<{ status: string; count: string }>();
-
-      const bySeverity = await alertRepo
-        .createQueryBuilder('a')
-        .select('a.severity', 'severity')
-        .addSelect('COUNT(*)', 'count')
-        .groupBy('a.severity')
-        .getRawMany<{ severity: string; count: string }>();
-
-      res.json({
-        byStatus: Object.fromEntries(rows.map((r) => [r.status, Number(r.count)])),
-        bySeverity: Object.fromEntries(bySeverity.map((r) => [r.severity, Number(r.count)])),
-        riskLevels: RISK_LEVELS,
-      });
     }),
   );
 

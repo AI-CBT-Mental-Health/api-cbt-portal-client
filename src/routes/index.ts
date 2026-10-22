@@ -159,7 +159,7 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   router.use('/schedule', createTherapySessionsRouter(dataSource));
   router.use('/quizzes', createQuizRouter(dataSource));
   router.use('/crisis', createCrisisRouter(dataSource));
-  router.use('/alerts', createAlertsRouter(dataSource));
+  router.use('/alerts', createAlertsRouter(db));
   router.use('/dashboard', createDashboardRouter(dataSource));
   router.use('/audit', createAuditRouter(dataSource));
   router.use('/admins', createAdminsRouter(dataSource));
@@ -173,7 +173,7 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   router.use('/admin/users', createAdminUserDetailRouter(dataSource));
   // Admin runtime toggle: disable rate-limit tam thoi (general / auth / clinical).
   router.use('/admin/rate-limit', createRateLimitAdminRouter(db));
-  router.use('/exercises', createExercisesRouter(dataSource));
+  router.use('/exercises', createExercisesRouter(db));
   router.use('/ai', createAiRouter());
   router.use('/sessions', createSessionRoomRouter(dataSource));
   router.use('/auth', createAuthRouter(dataSource));
