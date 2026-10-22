@@ -16,60 +16,26 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ENTITIES } from '../../src/database/entities/index.js';
+import { ENUM_CHECKS, type EnumCheck } from '../../src/database/enum-registry.js';
 import { getMetadataArgsStorage } from 'typeorm';
 
-const MIGRATION = join(
-  process.cwd(),
-  'src',
-  'database',
-  'migrations',
-  '1700000000000-InitialSchema.ts',
-);
-
 /**
- * Parse `CREATE TABLE` + `CHECK (col IN (...))` tu migration, theo bang.
+ * Registry CHECK constraint la source-of-truth duy nhất.
  *
- * Khong dung regex don gian: trong migration, `CREATE TABLE` nam trong template
- * literal va dong bang `` )` `` chu khong phai `);` — regex `CREATE TABLE ...
- * \);` se khong match gi va bao "OK" gia.
+ * Truoc day test nay parse SQL tu migration `1700000000000-InitialSchema.ts`.
+ * File do da bi xoa o commit `649176a` khi migration duoc viet lai, va ban
+ * viet lai quen mat 36 CHECK constraint — DB hien tai co 0 constraint. Regex
+ * parse SQL viet tay nen chuyen sang doc registry: it fragile hon, va
+ * registry duoc dung chung voi migration apply constraint vao DB.
  */
-function parseChecks() {
-  const sql = readFileSync(MIGRATION, 'utf8');
-  /** @type {Map<string, Map<string, {constraint: string, column: string, values: Set<string>}>>} */
-  const byTable = new Map();
 
-  for (const t of sql.matchAll(/CREATE TABLE\s+(\w+)\s*\(/g)) {
-    const table = t[1];
-    // Can bang dau ngoac de lay dung phan than CREATE TABLE.
-    let depth = 1;
-    let i = t.index + t[0].length;
-    for (; i < sql.length && depth > 0; i++) {
-      if (sql[i] === '(') depth++;
-      else if (sql[i] === ')') depth--;
-    }
-    const body = sql.slice(t.index + t[0].length, i - 1);
-
-    /** @type {Map<string, {constraint: string, column: string, values: Set<string>}>} */
-    const checks = new Map();
-    for (const m of body.matchAll(
-      /CONSTRAINT\s+(CK_\w+)\s+CHECK\s*\(([\s\S]*?)\)\s*(?:,|$)/g,
-    )) {
-      const constraint = m[1];
-      const expr = m[2];
-      if (!constraint || !expr) continue;
-      if (!/\bIN\s*\(/.test(expr)) continue;
-      // Cot co the co hoac khong co ngoac vuong: `status IN (...)` hay
-      // `[status] IN (...)`. Chu hoa bang cach bo ngoac vuong truoc.
-      const col = /(?:\[(\w+)\]|(\w+))\s+IN/.exec(expr);
-      const column = (col?.[1] ?? col?.[2] ?? '').replace(/\[|\]/g, '');
-      if (!column) continue;
-      checks.set(column, {
-        constraint,
-        column,
-        values: new Set([...expr.matchAll(/'([^']+)'/g)].map((v) => v[1] ?? '')),
-      });
-    }
-    if (checks.size > 0) byTable.set(table, checks);
+/** Dung `Map<table, Map<column, EnumCheck>>` de tra cuu nhanh. */
+function buildChecksByTable(): Map<string, Map<string, EnumCheck>> {
+  const byTable = new Map<string, Map<string, EnumCheck>>();
+  for (const check of ENUM_CHECKS) {
+    const cols = byTable.get(check.table) ?? new Map<string, EnumCheck>();
+    cols.set(check.column, check);
+    byTable.set(check.table, cols);
   }
   return byTable;
 }
@@ -111,7 +77,7 @@ function readTableName(entityName: string): string | null {
   return /@Entity\('(\w+)'\)/.exec(source)?.[1] ?? null;
 }
 
-const checksByTable = parseChecks();
+const checksByTable = buildChecksByTable();
 
 /** Cot co CHECK constraint trong migration. */
 function collectCheckedColumns() {
@@ -166,10 +132,10 @@ describe('enum khop giua entity va migration', () => {
       if (!allowed) continue;
 
       for (const value of declared) {
-        if (!allowed.has(value)) {
+        if (!allowed.includes(value)) {
           problems.push(
             `${table}.${column} (${constraint}): entity "${entity}" cho phep "${value}" ` +
-              `nhung DB chi chap nhan ${[...allowed].join(', ')}`,
+              `nhung DB chi chap nhan ${allowed.join(', ')}`,
           );
         }
       }
@@ -218,10 +184,10 @@ describe('route dung dung tap gia tri DB', () => {
     { file: 'src/modules/quiz/presentation/quiz.routes.ts', value: 'in_progress' },
   ];
 
-  /** Tap gia tri hop le cua `quiz_assignments.status` tu migration. */
+  /** Tap gia tri hop le cua `quiz_assignments.status` tu registry. */
   const quizStatuses = checksByTable.get('quiz_assignments')?.get('status')?.values;
 
-  it('doc duoc tap gia tri quiz_assignments.status tu migration', () => {
+  it('doc duoc tap gia tri quiz_assignments.status tu registry', () => {
     expect(quizStatuses && [...quizStatuses].sort()).toEqual([
       'assigned',
       'completed',
@@ -240,7 +206,7 @@ describe('route dung dung tap gia tri DB', () => {
         const normalized = hyphen[1].replace(/-/g, '_');
         // Chi bao gia tri trung ten voi enum dang co — `no-show` la truong hop
         // hop le cua `therapy_sessions`, khong phai loi.
-        if (quizStatuses?.has(normalized)) {
+        if (quizStatuses?.includes(normalized)) {
           problems.push(
             `${file}: so sanh voi "${hyphen[1]}" trong khi DB luu "${normalized}" ` +
               `— so sanh nay luon false, ket qua la rong/0`,

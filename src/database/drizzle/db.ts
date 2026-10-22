@@ -1,33 +1,84 @@
 /**
- * Drizzle client singleton — Pha 0.
+ * Drizzle client singleton — Pha 0/1.
  *
- * Pha 1 (dual-client) sẽ gọi từ `server.ts` và `tests/integration/harness.ts`.
+ * ## API Drizzle 1.0 RC5
  *
- * Strategy: truyền `connectionString` cho Drizzle, nó tự tạo AutoPool.
- * Khi Phase 1 cần chung pool với TypeORM hoặc phải customize pool (max,
- * idleTimeout), ta sẽ chuyển sang overload `drizzle({ client: pool })`.
+ * Bản rc.5 đổi cách khởi tạo client:
  *
- * Trong Pha 0, file này chỉ là schema compile + lazy initialization helper
- * để code import không vỡ. Runtime thực (MSSQL container) do Pha 1 verify.
+ * ```ts
+ * // rc.4 (KHÔNG dùng nữa)
+ * drizzle(url, { schema });
+ *
+ * // rc.5 (dùng cái này)
+ * drizzle({ connection: url, relations });
+ * ```
+ *
+ * `schema` (bản rc.4) chỉ còn dùng cho `db.query.*` nested relations, và
+ * ở rc.5 nó được thay bằng `relations` — config đã resolve sẵn bằng
+ * `defineRelations(schema, cb)` trong `relations.ts`.
+ *
+ * ## Connection string
+ *
+ * Driver `mssql@12` mặc định `encrypt: true` → sẽ fail với chứng thư tự
+ * ký của container dev. Vì vậy connection string phải kèm
+ * `?encrypt=false&trustServerCertificate=true`.
+ *
+ * `getMsSqlConnectionParams()` của Drizzle parse đúng 2 query param này
+ * (không đọc `options` từ connection string).
  */
-import 'dotenv/config';
+import { config as loadEnv } from 'dotenv';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-mssql';
 import { sql } from 'drizzle-orm';
 import { logger } from '../../core/logger/logger.js';
-import { schema } from './schema.js';
+import { relations } from './relations.js';
 
-/** Kieu Drizzle client cho type-safe query (Pha 1 hơn hóa cụ thể). */
-export type Db = ReturnType<typeof drizzle<typeof schema>>;
+/**
+ * Load biến môi trường.
+ *
+ * `dotenv/config` mặc định chỉ đọc `.env` — nhưng project dùng
+ * `.env.development` (xem `npm run dev`). Nên thử theo thứ tự:
+ * `.env.development` → `.env`.
+ *
+ * Biến đã có sẵn trong `process.env` (do `node --env-file=...` inject)
+ * được giữ nguyên — `dotenv` không ghi đè.
+ */
+for (const envFile of ['.env.development', '.env']) {
+  const envPath = resolve(process.cwd(), envFile);
+  if (existsSync(envPath)) {
+    loadEnv({ path: envPath });
+    break;
+  }
+}
+
+/**
+ * Kiểu Drizzle client cho type-safe query.
+ *
+ * `drizzle({ connection, relations })` suy ra `TRelations` từ `relations`,
+ * nên `db.query.users.findMany({ with: { ... } })` có type đầy đủ.
+ */
+export type Db = ReturnType<typeof createDb>;
+
+/**
+ * Tạo client Drizzle mới (chưa kết nối — pool tự kết nối lazy).
+ *
+ * Tách riêng khỏi `getDb()` để test có thể dựng client với connection
+ * string riêng mà không đụng singleton.
+ */
+export function createDb(connectionString: string) {
+  return drizzle({ connection: connectionString, relations });
+}
 
 let dbInstance: Db | null = null;
 
 function buildConnectionString(): string {
-  // Fail-fast neu thieu bien DB_*. Tuong tu TypeORM.
+  // Fail-fast nếu thiếu biến DB_*. Tương tự TypeORM.
   const required = ['DB_HOST', 'DB_USER', 'DB_NAME'] as const;
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(
-      `[drizzle] Thieu bien moi truong: ${missing.join(', ')}`,
+      `[drizzle] Thiếu biến môi trường: ${missing.join(', ')}`,
     );
   }
   const user = encodeURIComponent(process.env.DB_USER!);
@@ -35,49 +86,84 @@ function buildConnectionString(): string {
   const host = process.env.DB_HOST!;
   const port = process.env.DB_PORT ?? '1433';
   const database = process.env.DB_NAME!;
-  return `mssql://${user}:${password}@${host}:${port}/${database}`;
+  return (
+    `mssql://${user}:${password}@${host}:${port}/${database}` +
+    `?encrypt=false&trustServerCertificate=true`
+  );
 }
 
 /**
- * Lay instance Drizzle client; tu khoi tao neu chua co.
- * Pha 1 se goi tu `server.ts` va `tests/integration/harness.ts`.
+ * Lấy instance Drizzle client; tự khởi tạo nếu chưa có.
+ *
+ * Pha 1 gọi từ `server.ts` và `tests/integration/harness.ts`.
  */
 export async function getDb(): Promise<Db> {
   if (dbInstance) return dbInstance;
   const connectionString = buildConnectionString();
-  dbInstance = drizzle(connectionString, { schema });
+  dbInstance = createDb(connectionString);
   logger.info('[drizzle] Client initialized');
   return dbInstance;
 }
 
 /**
- * Transaction wrapper — tra ve callback ket qua.
- * Caller kiem tra `isolationLevel` tuy theo nhu cau (SERIALIZABLE cho race,
- * READ COMMITTED mac dinh).
+ * Mức isolation của transaction MSSQL.
+ *
+ * Tên theo chuẩn SQL Server (không phải tên viết tắt của Postgres).
+ */
+export type IsolationLevel =
+  | 'read uncommitted'
+  | 'read committed'
+  | 'repeatable read'
+  | 'serializable'
+  | 'snapshot';
+
+/**
+ * Transaction wrapper — trả về kết quả của callback.
+ *
+ * Mặc định `read committed` (giống TypeORM). `raceTimeoutCron` và các
+ * luồng cần chống race sẽ truyền `'serializable'`.
  */
 export async function withTx<T>(
   fn: (tx: Db) => Promise<T>,
-  _isolationLevel?: 'READ_COMMITTED' | 'SERIALIZABLE',
+  isolationLevel: IsolationLevel = 'read committed',
 ): Promise<T> {
   const db = await getDb();
-  // `db.transaction(async (tx) => {...})` tra ve Promise<T> voi mac dinh
-  // READ COMMITTED. Pha 1 se them tuy chon isolation neu raceTimeoutCron
-  // can SERIALIZABLE.
-  return db.transaction(async (tx) => fn(tx as unknown as Db));
+  return db.transaction(async (tx) => fn(tx as unknown as Db), {
+    isolationLevel,
+  });
 }
 
 /**
- * Dong pool. Goi tu shutdown handler.
- * Phase 0 chua co pool (client hoan), nen chi clear singleton.
+ * Đóng pool thật và giải phóng singleton.
+ *
+ * Driver `node-mssql` dùng `AutoPool` — pool chỉ được tạo lazily ở lần
+ * query đầu tiên, và `AutoPool` KHÔNG tự đóng khi process thoát. Nếu
+ * không đóng tường minh, mỗi lần chạy test/integration sẽ giữ socket mở
+ * → rò rỉ handle và cảnh báo `Not closing the connection pool` của
+ * `mssql`.
+ *
+ * Gọi từ shutdown handler (`server.ts`) và `afterAll` của test harness.
  */
 export async function closeDb(): Promise<void> {
+  const instance = dbInstance;
   dbInstance = null;
+  if (!instance) return;
+
+  try {
+    // `$client` là `AutoPool`; `$instance()` trả về `mssql.ConnectionPool`.
+    const pool = await instance.$client.$instance();
+    await pool.close();
+    logger.info('[drizzle] Pool closed');
+  } catch (err) {
+    // Pool chưa từng được tạo (không có query nào chạy) → không cần đóng.
+    logger.debug({ err }, '[drizzle] Pool chưa khởi tạo, bỏ qua close');
+  }
 }
 
 /**
- * Health check don gian — Pha 1 se noi vao `/health/ready`.
+ * Health check đơn giản — kết nối vào `/health/ready`.
  *
- * Tra ve `true` neu SELECT 1 thanh cong trong vong 5s.
+ * Trả về `true` nếu SELECT 1 thành công trong vòng `timeoutMs`.
  */
 export async function pingDb(timeoutMs = 5_000): Promise<boolean> {
   try {

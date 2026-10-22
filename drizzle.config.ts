@@ -1,26 +1,55 @@
 /**
  * Cấu hình Drizzle Kit (drizzle-kit CLI: introspect + migrate).
  *
- * Mục tiêu: introspect 56 bảng đã tồn tại trong MSSQL container `cbt-mssql`
+ * Mục tiêu: introspect các bảng đã tồn tại trong MSSQL container `cbt-mssql`
  * thành schema TypeScript, KHÔNG tự sinh migration ghi vào DB.
  *
- * Lý do thiết kế:
- * - `dialect: "mssql"` — Drizzle 1.x đã hỗ trợ stable từ 2024.
- * - `schemaFilter: ["dbo"]` — lọc đúng schema DBO mà TypeORM hiện dùng
- *   (`SnakeNamingStrategy` + `@Entity('xxx')` không đụng schema name).
- * - `tablesFilter: ["*"]` — introspect tất cả bảng (kể cả `migrations`,
- *   `__drizzle_migrations` sau này).
- * - Không khai báo biến `url` cứng — đọc qua dotenv để không log secret.
- * - `out` trỏ về `src/database/drizzle/meta/` để giữ schema/relations.ts ở
- *   package source (`src/database/drizzle/schema.ts`).
+ * ## Vì sao version này
+ *
+ * `drizzle-kit@0.30.x` KHÔNG hỗ trợ dialect `mssql` (không có
+ * `src/dialects/mssql/` trong package). Chỉ từ `drizzle-kit@1.0.0-rc.5`
+ * mới có `pull-mssql` / `introspect.ts` / `payload-mssql.ts`.
+ * Vì vậy `drizzle-orm` và `drizzle-kit` phải cùng version `1.0.0-rc.5`.
+ *
+ * ## Cấu hình quan trọng
+ *
+ * - `dialect: "mssql"` — dialect duy nhất hỗ trợ SQL Server.
+ * - `introspect.casing: "camel"` — sinh property TypeScript ở dạng camelCase
+ *   (`passwordHash`) kèm tên cột SQL gốc (`"password_hash"`). Khớp với
+ *   cách viết tay trong `src/database/drizzle/tables/*.ts`.
+ * - `dbCredentials.url` — chuỗi `mssql://` kèm query param
+ *   `encrypt=false&trustServerCertificate=true`. Driver `mssql@12` mặc
+ *   định `encrypt: true` và sẽ fail với chứng thư tự ký của container.
+ * - `out` — thư mục migration của drizzle-kit. `DRIZZLE_OUT` cho phép
+ *   trỏ tạm khi chạy `pull` (lệnh này ghi `schema.ts` + snapshot vào `out`).
  */
-import 'dotenv/config';
+import { config as loadEnv } from 'dotenv';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'drizzle-kit';
 
+/**
+ * Load biến môi trường.
+ *
+ * `dotenv/config` mặc định chỉ đọc `.env` — nhưng project dùng
+ * `.env.development` (xem `npm run dev`). Nên ta thử theo thứ tự:
+ * `.env.development` → `.env`.
+ *
+ * Không đọc `.env` bằng `Read` tool (chứa secret) — chỉ inject vào
+ * process.env ở đây.
+ */
+for (const envFile of ['.env.development', '.env']) {
+  const envPath = resolve(process.cwd(), envFile);
+  if (existsSync(envPath)) {
+    loadEnv({ path: envPath });
+    break;
+  }
+}
+
 if (!process.env.DB_HOST || !process.env.DB_USER || !process.env.DB_NAME) {
-  // Fail-fast: khong in gia tri bien, chi canh thieu config.
+  // Fail-fast: không in giá trị biến, chỉ cảnh báo thiếu config.
   throw new Error(
-    '[drizzle.config] Thieu bien moi truong DB_*. Hay kiem tra .env.development.',
+    '[drizzle.config] Thiếu biến môi trường DB_*. Hãy kiểm tra .env.development.',
   );
 }
 
@@ -30,27 +59,49 @@ const host = process.env.DB_HOST;
 const port = process.env.DB_PORT ?? '1433';
 const database = process.env.DB_NAME;
 
-// Chuoi connection MSSQL cho `drizzle-kit pull` / `drizzle-kit migrate`.
-// Driver `mssql` duoc Drizzle dung noi bo qua `drizzle-orm/node-mssql`.
-const url = `mssql://${user}:${password}@${host}:${port}/${database}`;
+// Chuỗi connection MSSQL cho `drizzle-kit pull` / `drizzle-kit migrate`.
+// Driver `mssql` được drizzle-kit import nội bộ qua `drizzle-orm/node-mssql`.
+// `encrypt=false` + `trustServerCertificate=true` là bắt buộc với container
+// dev dùng chứng thư tự ký.
+const url =
+  `mssql://${user}:${password}@${host}:${port}/${database}` +
+  `?encrypt=false&trustServerCertificate=true`;
+
+/**
+ * Thư mục output của drizzle-kit.
+ *
+ * Mặc định: `src/database/drizzle/migrations` — nơi chứa migration do
+ * `drizzle-kit generate` sinh ra (Pha 5 sẽ dùng `drizzle-kit migrate`).
+ *
+ * `DRIZZLE_OUT` dùng cho lần `pull` đầu tiên: lệnh này ghi `schema.ts`
+ * + `snapshot.json` + `migration.sql` vào `out`, nên ta trỏ ra thư mục tạm
+ * rồi mới chép `schema.ts` về `src/database/drizzle/`.
+ */
+const out = process.env.DRIZZLE_OUT ?? './src/database/drizzle/migrations';
 
 export default defineConfig({
   dialect: 'mssql',
-  schema: './src/database/drizzle/schema.ts',
-  out: './src/database/drizzle/migrations',
+  out,
   dbCredentials: {
     url,
-    // Tuong thich tu CMD 18 tro len (encryption mac dinh cho MSSQL).
-    options: {
-      encrypt: false,
-      trustServerCertificate: true,
-      enableArithAbort: true,
-    },
   },
+  /**
+   * Lọc schema `dbo` — TypeORM hiện dùng `SnakeNamingStrategy` + `@Entity('xxx')`
+   * nên không đụng schema name, mọi bảng nằm trong `dbo`.
+   */
   schemaFilter: ['dbo'],
-  tablesFilter: ['users', 'refresh_tokens', 'phq9_assessments', 'alerts'],
-  // Gioi han 4 bang pho bien de `pull --init` sinh schema nhanh va an toan.
-  // Sau khi verify pipeline hoat dong, mo rong dan trong giai doan sau.
+  /**
+   * Sinh property camelCase kèm tên cột SQL gốc.
+   * Ví dụ: `passwordHash: nvarchar("password_hash", ...)`.
+   */
+  introspect: {
+    casing: 'camel',
+  },
+  /**
+   * Bảng `migrations` là của TypeORM — drizzle-kit không cần introspect nó,
+   * và tên bảng của drizzle-kit (`__drizzle_migrations`) cũng tách riêng.
+   */
+  tablesFilter: ['*', '!migrations'],
   verbose: true,
   strict: true,
 });

@@ -1,31 +1,103 @@
 /**
- * Drizzle schema — entry point tổng hợp.
+ * Toàn bộ schema Drizzle — barrel + schema object.
  *
- * Pha 0 dựng nền tảng: 4 bảng đầu để verify pipeline + intellisense trước
- * khi mở rộng ra 56 bảng ở các pha tiếp theo.
+ * SINH TỘNG bởi `drizzle-kit pull` (introspect MSSQL), sau đó tách theo
+ * domain. Không sửa tay tên cột hay constraint — mọi thứ khớp 1-1 với DB.
  *
- * Ten file bang dat theo snake_case (khop DB), không theo camelCase PascalCase
- * cua entity TypeORM — Drizzle tra cuu ten cot theo `name` field trong
- * column builder, day la thong le khop DB tuyet doi.
- *
- * API Drizzle 1.0 RC (dang dung): namespace import `* as t` de goi go-gan-gon.
+ * Nguồn: `drizzle-kit pull` trên DB `cbt_portal` (schema `dbo`).
+ * Regenerate: `npm run db:pull` (xem `drizzle.config.ts`).
  */
-import { users, refreshTokens } from './tables/users.js';
-import { phq9Assessments } from './tables/phq9.js';
+import { users, refreshTokens, adminProfiles, counselorProfiles, supervisorProfiles, clientProfiles, counselorApprovals, counselorKeys, supervisorCounselor, connectionRequests } from './tables/identity.js';
+import { phq9Assessments, phq9Responses, gad7Assessments, gad7Responses, suicideRiskAssessments, safetyPlans } from './tables/assessments.js';
+import { quizzes, quizQuestions, quizAssignments, quizAttempts } from './tables/quizzes.js';
+import { handoutDefinitions, handoutSubmissions } from './tables/handouts.js';
+import { treatmentCurricula, curriculumTemplates, curriculumSessions, enrollments, recurringRules, therapySessions, maintenancePlans } from './tables/treatment.js';
+import { abcRecords, thoughtRecords, problemLists, problemSolvingRecords, moodLogs, behavioralActivations, exposureHierarchies, relaxationPracticeLogs, caseConceptualizations } from './tables/clinical.js';
 import { alerts } from './tables/alerts.js';
+import { exercises } from './tables/exercises.js';
+import { chatThreads, chatMessages, chatSystemEvents } from './tables/chat.js';
+import { articles, faq, howItWorks, homeVideos, partners, testimonials, platformStats, courses } from './tables/content.js';
+import { notificationLogs, notificationPreferences } from './tables/notifications.js';
+import { auditLogs, rateLimitSettings, dataRetentionPolicies, deletionRequests, crisisResources } from './tables/operations.js';
 
-export { users, refreshTokens, phq9Assessments, alerts };
+export * from './tables/identity.js';
+export * from './tables/assessments.js';
+export * from './tables/quizzes.js';
+export * from './tables/handouts.js';
+export * from './tables/treatment.js';
+export * from './tables/clinical.js';
+export * from './tables/alerts.js';
+export * from './tables/exercises.js';
+export * from './tables/chat.js';
+export * from './tables/content.js';
+export * from './tables/notifications.js';
+export * from './tables/operations.js';
 
 /**
- * Schema object de truyen vao `drizzle({ client: pool, schema })` — can
- * thiet cho `db.query.users.findMany({ with: { ... } })` nested relations.
- * Pha 0 chua co relations: file `relations.ts` se them sau.
+ * Schema object dùng cho `defineRelations()` trong `relations.ts`.
+ *
+ * Drizzle 1.0 RC dùng `defineRelations(schema, cb)` thay cho `{ schema }`
+ * của bản rc.4.
  */
 export const schema = {
   users,
   refreshTokens,
+  adminProfiles,
+  counselorProfiles,
+  supervisorProfiles,
+  clientProfiles,
+  counselorApprovals,
+  counselorKeys,
+  supervisorCounselor,
+  connectionRequests,
   phq9Assessments,
+  phq9Responses,
+  gad7Assessments,
+  gad7Responses,
+  suicideRiskAssessments,
+  safetyPlans,
+  quizzes,
+  quizQuestions,
+  quizAssignments,
+  quizAttempts,
+  handoutDefinitions,
+  handoutSubmissions,
+  treatmentCurricula,
+  curriculumTemplates,
+  curriculumSessions,
+  enrollments,
+  recurringRules,
+  therapySessions,
+  maintenancePlans,
+  abcRecords,
+  thoughtRecords,
+  problemLists,
+  problemSolvingRecords,
+  moodLogs,
+  behavioralActivations,
+  exposureHierarchies,
+  relaxationPracticeLogs,
+  caseConceptualizations,
   alerts,
+  exercises,
+  chatThreads,
+  chatMessages,
+  chatSystemEvents,
+  articles,
+  faq,
+  howItWorks,
+  homeVideos,
+  partners,
+  testimonials,
+  platformStats,
+  courses,
+  notificationLogs,
+  notificationPreferences,
+  auditLogs,
+  rateLimitSettings,
+  dataRetentionPolicies,
+  deletionRequests,
+  crisisResources,
 } as const;
 
 export type Schema = typeof schema;

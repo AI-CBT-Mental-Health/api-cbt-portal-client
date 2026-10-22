@@ -1,23 +1,52 @@
 /**
- * Enum-check constraint scripts — Pha 0.
+ * Enum-check constraint — lớp Drizzle đọc từ registry dùng chung.
  *
- * `drizzle-kit pull` KHONG doc duoc `CHECK CONSTRAINT` cua MSSQL → sau khi
- * `pull` sinh schema, ta phai apply lai rang buoc enum cho cac cot dang
- * duoc entity/route khai bao union string.
+ * ## Vì sao có file riêng
  *
- * File nay chua NOI DUNG SQL thuan, khong phai executable script. Muc dich:
- * - Document ro mot enum check nao dang duoc bao ve.
- * - Pha 1 se build mot script `npm run drizzle:apply-checks` de chay file
- *   `0000_enum_checks.sql` (se sinh tu dong hoac viet tay khi pha 2+).
+ * `drizzle-kit pull` KHÔNG đọc được `CHECK CONSTRAINT` của MSSQL, và
+ * `drizzle-kit generate` cũng không sinh lại được từ schema TypeScript. Nên
+ * ta giữ danh mục constraint ở `src/database/enum-registry.ts` — nơi duy
+ * nhất, dùng chung cho:
+ *   - `tests/unit/enum-constraints.test.ts` (đối chiếu với entity)
+ *   - migration `1792510000000-RestoreEnumCheckConstraints` (apply vào DB)
+ *   - tầng Drizzle (file này)
  *
- * Canh bao: CHECK trong MSSQL co syntax khac Postgres:
+ * File này chỉ re-export + cung cấp helper cho code Drizzle, không khai báo
+ * giá trị enum ở đây — tránh tình trạng hai nơi cùng nói một đằng khác
+ * nhau (đó chính là lý do các CHECK constraint bị rơi mất ở lần viết lại
+ * migration trước).
+ *
+ * Lưu ý cú pháp MSSQL khác Postgres:
  *   ALTER TABLE [users] WITH NOCHECK
  *     ADD CONSTRAINT [CK_users_role] CHECK ([role] IN ('client','therapist',...))
  *
- * Dung `WITH NOCHECK` de KHONG validate lai row hien co (Drizzle se tao row
- * moi qua parameter binding, khong can validate; row cu da duoc TypeORM dat
- * trong khaong an toan trong cac truong hop).
+ * Dùng `WITH NOCHECK` để KHÔNG validate lại row hiện có (dữ liệu cũ có
+ * thể lệch). Ràng buộc vẫn có hiệu lực cho mọi `INSERT`/`UPDATE` sau đó.
  */
+import {
+  ENUM_CHECKS,
+  RANGE_CHECKS,
+  allCheckSql,
+  checksByTable,
+  enumCheckSql,
+  findEnumCheck,
+  rangeCheckSql,
+  TOTAL_CHECKS,
+  type EnumCheck,
+  type RangeCheck,
+} from '../enum-registry.js';
+
+export {
+  ENUM_CHECKS,
+  RANGE_CHECKS,
+  allCheckSql,
+  checksByTable,
+  enumCheckSql,
+  findEnumCheck,
+  rangeCheckSql,
+  TOTAL_CHECKS,
+};
+export type { EnumCheck, RangeCheck };
 
 /** Roles accepted by `users.role`. */
 export const CK_USERS_ROLE_VALUES = [
@@ -28,12 +57,7 @@ export const CK_USERS_ROLE_VALUES = [
 ] as const;
 
 /** Statuses accepted by `users.status`. */
-export const CK_USERS_STATUS_VALUES = [
-  'active',
-  'inactive',
-  'locked',
-  // Tuong lai neu them, cap nhat CHECK constraint tuong ung.
-] as const;
+export const CK_USERS_STATUS_VALUES = ['active', 'inactive', 'locked'] as const;
 
 /** Severity cho `phq9_assessments.severity`. */
 export const CK_PHQ9_SEVERITY_VALUES = [
@@ -42,8 +66,8 @@ export const CK_PHQ9_SEVERITY_VALUES = [
   'moderate',
   'moderately-severe',
   'severe',
-  // Frontend mock con dung `moderate_severe` (snake_case); chuan hoa sang
-  // hyphen truoc khi INSERT.
+  // Frontend mock còn dùng `moderate_severe` (snake_case); chuẩn hoá sang
+  // hyphen trước khi INSERT.
 ] as const;
 
 /** Severity cho `alerts.severity`. */
@@ -58,43 +82,9 @@ export const CK_ALERTS_STATUS_VALUES = [
 ] as const;
 
 /**
- * Snap-shot cac constraint can apply o pha 1+. Source of truth la
- * `tests/unit/enum-constraints.test.ts` parse migration TypeORM cu va
- * match union literal trong entity.
+ * Snapshot các constraint dùng ở Pha 1+.
  *
- * Khi migrate den tung bang, ta them constraint theo thu tu dich la:
- *   ALTER TABLE [tbl] WITH NOCHECK ADD CONSTRAINT [CK_tbl_col] CHECK
- *   ([col] IN ('val1', 'val2', ...));
+ * Giữ alias cũ để không phá vỡ import đang tồn tại; nội dung lấy từ
+ * registry chung nên không thể lệch.
  */
-export const ENUM_CHECKS_FOR_PHASE_1 = [
-  {
-    table: 'users',
-    constraint: 'CK_users_role',
-    column: 'role',
-    values: CK_USERS_ROLE_VALUES,
-  },
-  {
-    table: 'users',
-    constraint: 'CK_users_status',
-    column: 'status',
-    values: CK_USERS_STATUS_VALUES,
-  },
-  {
-    table: 'phq9_assessments',
-    constraint: 'CK_phq9_severity',
-    column: 'severity',
-    values: CK_PHQ9_SEVERITY_VALUES,
-  },
-  {
-    table: 'alerts',
-    constraint: 'CK_alerts_severity',
-    column: 'severity',
-    values: CK_ALERTS_SEVERITY_VALUES,
-  },
-  {
-    table: 'alerts',
-    constraint: 'CK_alerts_status',
-    column: 'status',
-    values: CK_ALERTS_STATUS_VALUES,
-  },
-] as const;
+export const ENUM_CHECKS_FOR_PHASE_1 = ENUM_CHECKS;
