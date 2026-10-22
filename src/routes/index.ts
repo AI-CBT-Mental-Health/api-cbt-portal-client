@@ -35,6 +35,7 @@ import {
 } from '../modules/home-videos/presentation/homeVideos.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 import { getRedis } from '../core/cache/index.js';
+import { pingDb } from '../database/db.js';
 
 /** Gom toan bo router v1. */
 export function createV1Router(dataSource: DataSource): Router {
@@ -59,6 +60,26 @@ export function createV1Router(dataSource: DataSource): Router {
       } else {
         checks.database = 'disconnected';
       }
+
+      /**
+       * Client Drizzle (Pha 1+) — kiểm tra song song với TypeORM.
+       *
+       * Hai client cùng trỏ tới một DB nên về lý thuyết trạng thái luôn
+       * khớp. Nhưng nếu `drizzle-orm` driver hỏng (pool không mở được,
+       * connection string sai) thì module đã migrate sẽ fail 500 trong
+       * khi TypeORM vẫn sống — health phải phản ánh đúng điều đó.
+       *
+       * `pingDb()` đã tự nuốt lỗi và trả boolean → không throw ở đây.
+       *
+       * **Lưu ý Pha 1**: readiness vẫn chỉ gate theo `database` (TypeORM).
+       * Lý do: tới Pha 1 chưa module nghiệp vụ nào dùng Drizzle, nên một
+       * sự cố riêng của driver Drizzle chưa làm hỏng request nào — gate
+       * theo nó chỉ gây restart pod vô ích. Từ **Pha 5** (khi TypeORM bị
+       * gỡ) thì đổi thành `checks.database === 'connected' &&
+       * checks.drizzle === 'connected'`.
+       */
+      checks.drizzle = (await pingDb()) ? 'connected' : 'disconnected';
+
       // Redis: best-effort, khong block 503. Khi REDIS_ENABLED=false tra
       // 'disabled' (coi nhu connected). Khi Redis down chi log warning qua
       // cacheGet/Set fail; route van 200 de K8s/load balancer khong restart

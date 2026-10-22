@@ -13,6 +13,7 @@ import type { Server as HttpServer } from 'node:http';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { AppDataSource } from './database/database.js';
+import { closeDb, getDb } from './database/db.js';
 import { logger } from './core/logger/logger.js';
 import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
@@ -49,12 +50,41 @@ async function bootstrap(): Promise<void> {
     'Starting MIND API',
   );
 
+  /**
+   * Client TypeORM (legacy) — có cờ bật/tắt để cô lập lỗi.
+   *
+   * `DB_LEGACY_TYPEORM_ENABLED=false` → bỏ qua `initialize()`. Lúc đó các
+   * module CHƯA migrate (Pha 2–5) sẽ lỗi khi gọi `dataSource.getRepository`.
+   * Vì vậy cờ này chỉ dùng để chẩn đoán, KHÔNG dùng trong production —
+   * sẽ bị gỡ cùng TypeORM ở Pha 5.
+   */
+  if (env.DB_LEGACY_TYPEORM_ENABLED) {
+    try {
+      await AppDataSource.initialize();
+      logger.info('Database connected successfully');
+    } catch (error) {
+      logger.error({ err: error }, 'Database connection failed');
+      process.exit(1);
+    }
+  } else {
+    logger.warn(
+      'DB_LEGACY_TYPEORM_ENABLED=false — module chưa migrate (Pha 2–5) sẽ không hoạt động',
+    );
+  }
+
+  /**
+   * Client Drizzle (Pha 1+) — chạy SONG SONG với TypeORM trên cùng DB.
+   *
+   * Fail-soft: nếu Drizzle không khởi tạo được, TypeORM vẫn phục vụ toàn
+   * bộ request (tới Pha 5 chưa module nào dùng Drizzle). Log error rõ ràng
+   * để operator biết, nhưng KHÔNG exit process — sẵn sàng cho việc gỡ
+   * TypeORM dần dần theo từng pha.
+   */
   try {
-    await AppDataSource.initialize();
-    logger.info('Database connected successfully');
+    await getDb();
+    logger.info('Drizzle client initialized');
   } catch (error) {
-    logger.error({ err: error }, 'Database connection failed');
-    process.exit(1);
+    logger.error({ err: error }, 'Drizzle client failed to initialize (TypeORM path unaffected)');
   }
 
   const app = createApp(AppDataSource);
@@ -159,10 +189,23 @@ async function bootstrap(): Promise<void> {
     void closeRedis().finally(() => {
       // Dong HTTP server
       void httpServer.close(() => {
-        void AppDataSource.destroy().finally(() => {
-          logger.info('Database connection closed');
-          process.exit(0);
-        });
+        // Dong Drizzle pool truoc TypeORM — hai client dung chung DB,
+        // dong theo thu tu de tranh connection dang chay bi cut.
+        void closeDb()
+          .catch((err: unknown) => {
+            logger.warn({ err }, 'Drizzle pool close failed');
+          })
+          .finally(() => {
+            // Chỉ destroy khi đã initialize — `DataSource.destroy()` trên
+            // instance chưa init sẽ throw.
+            const destroyTypeorm = env.DB_LEGACY_TYPEORM_ENABLED && AppDataSource.isInitialized
+              ? AppDataSource.destroy()
+              : Promise.resolve();
+            void destroyTypeorm.finally(() => {
+              logger.info('Database connection closed');
+              process.exit(0);
+            });
+          });
       });
     });
 
