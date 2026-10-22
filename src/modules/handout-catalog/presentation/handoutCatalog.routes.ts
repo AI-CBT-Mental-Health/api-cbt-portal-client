@@ -19,12 +19,12 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { AuditService } from '../../audit/application/AuditService.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
+import type { Db } from '../../../database/db.js';
 import { HandoutCatalogService } from '../application/HandoutCatalogService.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -76,6 +76,13 @@ const updateSchema = z
  *
  * Them `canEdit: boolean` de FE an/hien nut sua/xoa theo quyen ma khong phai
  * goi them endpoint rieng de kiem tra role.
+ *
+ * ## Pha 2 — `createdAt`/`updatedAt` đổi từ `Date` sang chuỗi ISO
+ *
+ * TypeORM `@CreateDateColumn` trả `Date`; Drizzle cột `datetime2({ mode:
+ * 'string' })` trả chuỗi ISO. Khi `res.json()` serialize, cả hai đều ra
+ * **chuỗi ISO** giống hệt nên không đổi hành vi nhìn từ client — chỉ khác
+ * ở kiểu TypeScript nội bộ.
  */
 function toDto(h: {
   id: string;
@@ -88,8 +95,8 @@ function toDto(h: {
   scope: 'global' | 'personal';
   createdById: string | null;
   version: number;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }, actorId: string, actorRole: 'client' | 'therapist' | 'supervisor' | 'admin') {
   const canEdit =
     actorRole === 'admin' ||
@@ -111,10 +118,13 @@ function toDto(h: {
   };
 }
 
-export function createHandoutCatalogRouter(dataSource: DataSource): Router {
+export function createHandoutCatalogRouter(db: Db): Router {
   const router = Router();
-  const service = new HandoutCatalogService(dataSource);
-  const audit = new AuditService(dataSource);
+  const service = new HandoutCatalogService(db);
+  // Pha 2: dùng `DrizzleAuditService` (contract `AuditRecorder`) thay vì
+  // `AuditService` (TypeORM) — để module đã migrate không còn import typeorm,
+  // kể cả chỉ để ghi 1 dòng audit log.
+  const audit = new DrizzleAuditService(db);
 
   /** GET /api/v1/handout-catalog — list global + own personal. */
   router.get(
@@ -154,6 +164,7 @@ export function createHandoutCatalogRouter(dataSource: DataSource): Router {
     validate({ body: createSchema }),
     asyncHandler(async (req, res) => {
       const actorId = req.user!.id;
+      const actorRole = req.user!.role;
       const body = req.body as z.infer<typeof createSchema>;
       const created = await service.createPersonal(actorId, body);
       await audit.record({
@@ -165,7 +176,10 @@ export function createHandoutCatalogRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
       res.status(201).json({
-        handout: toDto(created, actorId, 'therapist'),
+        // `actorRole` thay vì hardcode 'therapist' — trước đây admin tạo
+        // handout sẽ nhận `canEdit: false` dù có quyền (lệch với `getById`
+        // và `update` vốn đã truyền `req.user.role`).
+        handout: toDto(created, actorId, actorRole),
       });
     }),
   );

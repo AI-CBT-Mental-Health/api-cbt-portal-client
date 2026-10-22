@@ -183,7 +183,7 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   router.use('/notifications', createNotificationsRouter(dataSource));
   router.use('/account', createAccountRouter(dataSource));
   router.use('/uploads', createUploadsRouter());
-  router.use('/handout-catalog', createHandoutCatalogRouter(dataSource));
+  router.use('/handout-catalog', createHandoutCatalogRouter(db));
   // Public: video giới thiệu trên landing.
   router.use('/home-videos', createHomeVideosPublicRouter(db));
   // Admin: CRUD cùng prefix `/content-admin` với các resource khác.

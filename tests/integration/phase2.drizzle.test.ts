@@ -33,6 +33,8 @@ import { loadKeyFromDb } from '../../src/core/http/rateLimitConfigDbLoader.js';
 import { DrizzleAuditService } from '../../src/modules/audit/application/DrizzleAuditService.js';
 import { HomeVideoService } from '../../src/modules/home-videos/application/HomeVideoService.js';
 import { normalizeVideoUrl } from '../../src/modules/home-videos/application/videoUrl.js';
+import { HandoutCatalogService } from '../../src/modules/handout-catalog/application/HandoutCatalogService.js';
+import { handoutDefinitions } from '../../src/database/drizzle/schema.js';
 
 describe('Pha 2 — module đã migrate sang Drizzle', () => {
   let app: ReturnType<typeof buildApp>;
@@ -306,5 +308,289 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     });
 
     await db.delete(auditLogs).where(eq(auditLogs.entityId, entityId));
+  });
+
+  // ─────────────────────────────────────────────────────────────────────
+  // handout-catalog (module "lá" cuối cùng của Pha 2)
+  // ─────────────────────────────────────────────────────────────────────
+
+  /**
+   * `handout-catalog` là module **cuối cùng** của Pha 2.
+   *
+   * Điểm khó nhất khi chuyển từ TypeORM sang Drizzle KHÔNG phải lệnh SQL
+   * mà là **3 hành vi ẩn** của TypeORM mà QueryBuilder đã lo sẵn:
+   *
+   | Hành vi TypeORM | QueryBuilder tự làm | Drizzle phải tự viết |
+   * |---|---|---|
+   * | Soft delete | `@DeleteDateColumn` tự thêm `deleted_at IS NULL` vào mọi query | phải tự `isNull(...)` |
+   * | `simple-json` | tự `JSON.stringify` / `JSON.parse` cột `ntext` | phải tự serialize/parse |
+   * | `.save()` partial | chỉ set field được patch | phải tự chọn field nào set |
+   *
+   * Test dưới verify cả 3 để chắc migrate không đổi hành vi.
+   */
+  describe('handout-catalog', () => {
+    /** Xoá sạch row test trước mỗi test + sau khi xong. */
+    async function cleanupHandoutRows(db: Awaited<ReturnType<typeof getDb>>): Promise<void> {
+      await db.delete(handoutDefinitions).where(like(handoutDefinitions.id, 'hd-test-%'));
+    }
+
+    const OWNER = 'u-owner-test';
+    const OTHER = 'u-other-test';
+
+    it('createPersonal: ghi đúng field + scope=personal + version=1', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+
+      try {
+        const service = new HandoutCatalogService(db);
+        const created = await service.createPersonal(OWNER, {
+          title: 'Handout test',
+          duration: '10 phút',
+          description: 'mô tả',
+          fields: [
+            { id: 'mood', label: 'Tâm trạng?', type: 'select', options: ['vui', 'buồn'] },
+            { id: 'note', label: 'Ghi chú', type: 'textarea', required: false },
+          ],
+        });
+
+        expect(created.id).toMatch(/^hd-/);
+        expect(created.scope).toBe('personal');
+        expect(created.createdById).toBe(OWNER);
+        expect(created.version).toBe(1);
+        expect(created.category).toBe('general');
+        expect(created.duration).toBe('10 phút');
+
+        // `fields` là `ntext` → phải round-trip JSON **qua DB**, không chỉ
+        // qua memory. Đọc lại bằng raw Drizzle để chắc serialize đúng.
+        const raw = await db
+          .select()
+          .top(1)
+          .from(handoutDefinitions)
+          .where(eq(handoutDefinitions.id, created.id));
+        expect(typeof raw[0]?.fields).toBe('string');
+        expect(JSON.parse(raw[0]?.fields ?? 'null')).toEqual([
+          { id: 'mood', label: 'Tâm trạng?', type: 'select', options: ['vui', 'buồn'] },
+          { id: 'note', label: 'Ghi chú', type: 'textarea', required: false },
+        ]);
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
+
+    /**
+     * Core của business rule: counselor **không** thấy handout personal
+     * của counselor khác, nhưng thấy mọi row `global`.
+     *
+     * Đây là chỗ dễ sai nhất khi migrate: nếu quên `isNull(deleted_at)` thì
+     * row đã soft-delete lọt vào list → vi phạm cả 2 rule.
+     */
+    it('listForCounselor: lọc đúng global / personal của mình / bỏ row đã xoá', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+      const now = new Date().toISOString();
+
+      try {
+        // Seed thủ công 4 tình huống (không qua service để kiểm soát chính xác).
+        await db.insert(handoutDefinitions).values([
+          { id: 'hd-test-global', title: 'Global', scope: 'global', createdById: null, version: 1, createdAt: now, updatedAt: now },
+          { id: 'hd-test-own', title: 'Personal của tôi', scope: 'personal', createdById: OWNER, version: 1, createdAt: now, updatedAt: now },
+          { id: 'hd-test-other', title: 'Personal của người khác', scope: 'personal', createdById: OTHER, version: 1, createdAt: now, updatedAt: now },
+          { id: 'hd-test-deleted', title: 'Đã xoá mềm', scope: 'personal', createdById: OWNER, version: 1, deletedAt: now, createdAt: now, updatedAt: now },
+        ]);
+
+        const service = new HandoutCatalogService(db);
+        const rows = await service.listForCounselor(OWNER);
+        const ids = rows.map((r) => r.id);
+
+        // Thấy global + personal của mình.
+        expect(ids).toContain('hd-test-global');
+        expect(ids).toContain('hd-test-own');
+        // KHÔNG thấy personal của counselor khác (privacy).
+        expect(ids).not.toContain('hd-test-other');
+        // KHÔNG thấy row đã soft-delete.
+        expect(ids).not.toContain('hd-test-deleted');
+
+        /**
+         * CHỈ đếm row test, KHÔNG assert tổng số row.
+         *
+         * DB dev đã seed sẵn nhiều handout `global` (fixtures `handouts.json`)
+         * → mọi row đều hợp lệ với quyền của counselor, nên `toHaveLength(2)`
+         * sẽ fail vì lý do không liên quan. Assert trên tập row có tiền tố
+         * `hd-test-` là đủ để chứng minh đúng cả 4 quy tắc lọc.
+         */
+        const testRows = rows.filter((r) => r.id.startsWith('hd-test-'));
+        expect(testRows).toHaveLength(2);
+        // Và thứ tự sort vẫn đúng: `global` đứng trước `personal`.
+        expect(testRows.map((r) => r.scope)).toEqual(['global', 'personal']);
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
+
+    it('getByIdForCounselor: chặn đọc personal của counselor khác (403)', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+      const now = new Date().toISOString();
+
+      try {
+        await db.insert(handoutDefinitions).values({
+          id: 'hd-test-private',
+          title: 'Riêng tư',
+          scope: 'personal',
+          createdById: OTHER,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        const service = new HandoutCatalogService(db);
+
+        // Counselor khác → forbidden.
+        await expect(service.getByIdForCounselor('hd-test-private', OWNER)).rejects.toMatchObject({
+          status: 403,
+        });
+        // Chính chủ → đọc được.
+        const own = await service.getByIdForCounselor('hd-test-private', OTHER);
+        expect(own.id).toBe('hd-test-private');
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
+
+    /**
+     * `updateForCounselor` chỉ set field **có trong patch** — đây là khác
+     * biệt dễ bỏ sót nhất: nếu dùng `sql\`json_set\`` sai hoặc set toàn bộ
+     * object, patch một field sẽ xoá mất các field khác.
+     */
+    it('updateForCounselor: patch partial giữ nguyên field không nhắc tới + version tăng', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+
+      try {
+        const service = new HandoutCatalogService(db);
+        const created = await service.createPersonal(OWNER, {
+          title: 'Tên gốc',
+          category: 'general',
+          duration: '20 phút',
+          description: 'mô tả gốc',
+          fields: [{ id: 'a', label: 'A', type: 'text' }],
+        });
+
+        // Chỉ patch `title` — không đụng category/duration/description/fields.
+        const updated = await service.updateForCounselor(created.id, OWNER, { title: 'Tên mới' }, 'therapist');
+        expect(updated.title).toBe('Tên mới');
+        expect(updated.version).toBe(2); // mỗi PUT tăng 1
+        // Các field khác giữ nguyên.
+        expect(updated.category).toBe('general');
+        expect(updated.duration).toBe('20 phút');
+        expect(updated.description).toBe('mô tả gốc');
+        expect(updated.fields).toEqual([{ id: 'a', label: 'A', type: 'text' }]);
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
+
+    it('updateForCounselor: counselor không sửa được handout global (403)', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+      const now = new Date().toISOString();
+
+      try {
+        await db.insert(handoutDefinitions).values({
+          id: 'hd-test-global2',
+          title: 'Global template',
+          scope: 'global',
+          createdById: null,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        const service = new HandoutCatalogService(db);
+
+        // Counselor → forbidden.
+        await expect(
+          service.updateForCounselor('hd-test-global2', OWNER, { title: 'x' }, 'therapist'),
+        ).rejects.toMatchObject({ status: 403 });
+        // Admin → được phép.
+        const byAdmin = await service.updateForCounselor('hd-test-global2', OWNER, { title: 'Admin đã sửa' }, 'admin');
+        expect(byAdmin.title).toBe('Admin đã sửa');
+        expect(byAdmin.version).toBe(2);
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
+
+    it('softDeleteForCounselor: set deleted_at, và row biến mất khỏi list', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+
+      try {
+        const service = new HandoutCatalogService(db);
+        const created = await service.createPersonal(OWNER, { title: 'Sẽ xoá' });
+
+        expect((await service.listForCounselor(OWNER)).map((r) => r.id)).toContain(created.id);
+
+        await service.softDeleteForCounselor(created.id, OWNER, 'therapist');
+
+        // Row vẫn tồn tại trong DB nhưng đã soft-delete.
+        const raw = await db
+          .select()
+          .top(1)
+          .from(handoutDefinitions)
+          .where(eq(handoutDefinitions.id, created.id));
+        expect(raw[0]?.deletedAt).not.toBeNull();
+
+        // Và không còn lọt vào list.
+        expect((await service.listForCounselor(OWNER)).map((r) => r.id)).not.toContain(created.id);
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
+
+    it('validateFields: chặn field lỗi shape / type sai / id trùng', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+
+      try {
+        const service = new HandoutCatalogService(db);
+
+        // Type không hợp lệ.
+        await expect(
+          service.createPersonal(OWNER, {
+            title: 'x',
+            fields: [{ id: 'a', label: 'A', type: 'bogus' as never }],
+          }),
+        ).rejects.toMatchObject({ status: 422 });
+
+        // id trùng.
+        await expect(
+          service.createPersonal(OWNER, {
+            title: 'x',
+            fields: [
+              { id: 'dup', label: 'A', type: 'text' },
+              { id: 'dup', label: 'B', type: 'text' },
+            ],
+          }),
+        ).rejects.toMatchObject({ status: 422 });
+
+        // label rỗng.
+        await expect(
+          service.createPersonal(OWNER, {
+            title: 'x',
+            fields: [{ id: 'a', label: '', type: 'text' }],
+          }),
+        ).rejects.toMatchObject({ status: 422 });
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
   });
 });

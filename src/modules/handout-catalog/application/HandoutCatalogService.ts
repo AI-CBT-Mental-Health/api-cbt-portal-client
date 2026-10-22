@@ -7,11 +7,64 @@
  *
  * Phan biet voi `Exercise` (bai tap ca nhan gan cho 1 client): Exercise la
  * assignment, HandoutDefinition la schema catalog nhieu lan dung.
+ *
+ * ## Pha 2 — đã migrate sang Drizzle
+ *
+ * Nhận `Db` thay vì `DataSource`. Ba hành vi của TypeORM phải viết tay:
+ *
+ * | Hành vi TypeORM | TypeORM tự lo | Cách làm ở đây |
+ * | --- | --- | --- |
+ * | Soft delete (`@DeleteDateColumn`) | tự thêm `deleted_at IS NULL` vào **mọi** query | `findById()` viết tường minh; `softDeleteForCounselor()` UPDATE `deleted_at` thay vì xoá |
+ * | `fields` kiểu `simple-json` | tự `JSON.stringify` / `parse` cột `ntext` | `toRecord()` parse khi đọc, `JSON.stringify` khi ghi |
+ * | `.save()` partial | chỉ set field được patch | `updateForCounselor()` lọc `patch.<field> !== undefined` |
+ *
+ * Timestamp: `AppBaseEntity` dùng `@CreateDateColumn`/`@UpdateDateColumn`
+ * (driver tự ghi), Drizzle thì ta ghi tường minh `toISOString()` — cột khai
+ * báo `datetime2({ mode: 'string' })` nên giá trị là chuỗi ISO.
  */
-import type { DataSource, Repository } from 'typeorm';
+import { and, asc, eq, isNull, or } from 'drizzle-orm';
+
 import { AppError } from '../../../core/errors/AppError.js';
-import { HandoutDefinition } from '../../../database/entities/index.js';
+import { type Db } from '../../../database/db.js';
+import { handoutDefinitions } from '../../../database/drizzle/schema.js';
 import type { Role } from '../../../config/constants.js';
+
+/**
+ * Row `handout_definitions` đã parse sẵn cho nghiệp vụ.
+ *
+ * ## Vì sao không trả row thô của Drizzle
+ *
+ * Khác biệt so với bản TypeORM cũ, do Drizzle không có codec JSON cho MSSQL:
+ *
+ * | Kiểu | `fields` | `createdAt` / `updatedAt` |
+ * | ---- | -------- | ------------------------- |
+ * | Entity TypeORM (`simple-json`, `@CreateDateColumn`) | `unknown[] \| null` | `Date` |
+ * | Row thô Drizzle (cột là `ntext`) | `string \| null` (chuỗi JSON) | `string` (chuỗi ISO) |
+ * | `HandoutRecord` (bên dưới) | `unknown[] \| null` đã parse | `string` |
+ *
+ * Ta parse `fields` **tại biên service** để tầng trên (route, DTO) không phải
+ * tự `JSON.parse` ở mọi chỗ — giống hệt trải nghiệm của TypeORM.
+ *
+ * Timestamp giữ dạng **chuỗi ISO** (không đổi sang `Date`) vì cột là
+ * `datetime2(..., { mode: 'string' })`. Client nhận JSON nên chuỗi ISO là
+ * dạng tự nhiên, và tránh mất độ chính xác khi `JSON.stringify(Date)`.
+ */
+export interface HandoutRecord {
+  id: string;
+  title: string;
+  category: string;
+  duration: string | null;
+  source: string | null;
+  description: string | null;
+  /** Đã parse từ JSON string trong cột `ntext`. `null` khi cột NULL. */
+  fields: unknown[] | null;
+  scope: 'global' | 'personal';
+  createdById: string | null;
+  version: number;
+  /** Chuỗi ISO — xem giải thích ở trên. */
+  createdAt: string;
+  updatedAt: string;
+}
 
 /**
  * Schema 1 field trong handout form. Validate shape truoc khi ghi DB.
@@ -41,10 +94,21 @@ export interface HandoutCatalogInput {
 }
 
 export class HandoutCatalogService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(private readonly db: Db) {}
 
-  private repo(): Repository<HandoutDefinition> {
-    return this.dataSource.getRepository(HandoutDefinition);
+  /**
+   * Tìm 1 handout theo id, **loại trừ** row đã soft-delete.
+   *
+   * TypeORM `@DeleteDateColumn` tự thêm `deleted_at IS NULL` vào mọi query —
+   * Drizzle không có khái niệm đó nên ta viết tường minh.
+   */
+  private async findById(id: string): Promise<HandoutRecord | null> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(handoutDefinitions)
+      .where(and(eq(handoutDefinitions.id, id), isNull(handoutDefinitions.deletedAt)));
+    return rows[0] ? toRecord(rows[0]) : null;
   }
 
   /**
@@ -56,17 +120,26 @@ export class HandoutCatalogService {
    *
    * @param actorId - id cua counselor dang goi
    */
-  async listForCounselor(actorId: string): Promise<HandoutDefinition[]> {
-    return this.repo()
-      .createQueryBuilder('h')
-      .where('h.scope = :global', { global: 'global' })
-      .orWhere('(h.scope = :personal AND h.createdById = :actorId)', {
-        personal: 'personal',
-        actorId,
-      })
-      .orderBy('h.scope', 'ASC')
-      .addOrderBy('h.title', 'ASC')
-      .getMany();
+  async listForCounselor(actorId: string): Promise<HandoutRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(handoutDefinitions)
+      .where(
+        and(
+          // Soft delete: loại row đã xoá khỏi mọi truy vấn.
+          isNull(handoutDefinitions.deletedAt),
+          or(
+            eq(handoutDefinitions.scope, 'global'),
+            and(
+              eq(handoutDefinitions.scope, 'personal'),
+              eq(handoutDefinitions.createdById, actorId),
+            ),
+          ),
+        ),
+      )
+      .orderBy(asc(handoutDefinitions.scope), asc(handoutDefinitions.title));
+
+    return rows.map(toRecord);
   }
 
   /**
@@ -74,8 +147,8 @@ export class HandoutCatalogService {
    *
    * Counselor xem duoc neu: global HOAC (personal AND createdById = actorId).
    */
-  async getByIdForCounselor(id: string, actorId: string): Promise<HandoutDefinition> {
-    const handout = await this.repo().findOneBy({ id });
+  async getByIdForCounselor(id: string, actorId: string): Promise<HandoutRecord> {
+    const handout = await this.findById(id);
     if (!handout) throw AppError.notFound('handout');
     if (handout.scope === 'personal' && handout.createdById !== actorId) {
       throw AppError.forbidden('Ban khong co quyen xem handout ca nhan cua counselor khac');
@@ -92,22 +165,35 @@ export class HandoutCatalogService {
   async createPersonal(
     actorId: string,
     input: HandoutCatalogInput,
-  ): Promise<HandoutDefinition> {
+  ): Promise<HandoutRecord> {
     this.validateFields(input.fields);
-    const id = `hd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const entity = this.repo().create({
-      id,
-      title: input.title,
-      category: input.category ?? 'general',
-      duration: input.duration ?? null,
-      source: input.source ?? null,
-      description: input.description ?? null,
-      fields: input.fields ?? null,
-      scope: 'personal',
-      createdById: actorId,
-      version: 1,
-    });
-    return this.repo().save(entity);
+    const now = new Date().toISOString();
+    const rows = await this.db
+      .insert(handoutDefinitions)
+      .output()
+      .values({
+        id: newHandoutId(),
+        title: input.title,
+        category: input.category ?? 'general',
+        duration: input.duration ?? null,
+        source: input.source ?? null,
+        description: input.description ?? null,
+        // `fields` là `ntext` → lưu JSON string. TypeORM tự serialize nhờ
+        // `simple-json`, Drizzle thì ta làm thủ công (xem `toRecord` cho chiều đọc).
+        fields: input.fields ? JSON.stringify(input.fields) : null,
+        scope: 'personal',
+        createdById: actorId,
+        version: 1,
+        deletedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+    const row = rows[0];
+    if (!row) {
+      throw new Error('[handout-catalog] INSERT khong tra ve row');
+    }
+    return toRecord(row);
   }
 
   /**
@@ -122,8 +208,8 @@ export class HandoutCatalogService {
     actorId: string,
     patch: Partial<HandoutCatalogInput>,
     actorRole: Role,
-  ): Promise<HandoutDefinition> {
-    const existing = await this.repo().findOneBy({ id });
+  ): Promise<HandoutRecord> {
+    const existing = await this.findById(id);
     if (!existing) throw AppError.notFound('handout');
     if (existing.scope === 'global' && actorRole !== 'admin') {
       throw AppError.forbidden('Chi admin moi sua duoc handout global');
@@ -133,15 +219,42 @@ export class HandoutCatalogService {
     }
     if (patch.fields !== undefined) this.validateFields(patch.fields);
 
-    if (patch.title !== undefined) existing.title = patch.title;
-    if (patch.category !== undefined) existing.category = patch.category;
-    if (patch.duration !== undefined) existing.duration = patch.duration;
-    if (patch.source !== undefined) existing.source = patch.source;
-    if (patch.description !== undefined) existing.description = patch.description;
-    if (patch.fields !== undefined) existing.fields = patch.fields;
-    existing.version += 1;
+    /**
+     * Set **chỉ** field có trong `patch` — mô phỏng `repo.save(entity)` của
+     * TypeORM vốn chỉ cập nhật field được gán.
+     *
+     * Nếu set toàn bộ (`title: patch.title ?? existing.title`) thì vẫn cho
+     * kết quả giống nhau, nhưng dễ lộ bug khi patch `fields` bằng `null`:
+     * `?? existing` sẽ **giữ lại** giá trị cũ thay vì xoá. Cách lộc theo
+     * `patch.<field> !== undefined` xử lý đúng ca đó (null là "muốn xoá").
+     */
+    const updates: Partial<typeof handoutDefinitions.$inferInsert> = {
+      version: existing.version + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    if (patch.title !== undefined) updates.title = patch.title;
+    if (patch.category !== undefined) updates.category = patch.category;
+    if (patch.duration !== undefined) updates.duration = patch.duration;
+    if (patch.source !== undefined) updates.source = patch.source;
+    if (patch.description !== undefined) updates.description = patch.description;
+    if (patch.fields !== undefined) {
+      // `null`/`[]` đều hợp lệ → lưu NULL cho `null`, JSON string cho mảng.
+      updates.fields = patch.fields ? JSON.stringify(patch.fields) : null;
+    }
 
-    return this.repo().save(existing);
+    // MSSQL không có `RETURNING` — `.output()` = `OUTPUT INSERTED.*`.
+    const rows = await this.db
+      .update(handoutDefinitions)
+      .set(updates)
+      .where(eq(handoutDefinitions.id, id))
+      .output();
+
+    const row = rows[0];
+    if (!row) {
+      // Race: row bị xoá cứng giữa lúc đọc và lúc update.
+      throw new Error(`[handout-catalog] Khong tim thay row id=${id} de cap nhat`);
+    }
+    return toRecord(row);
   }
 
   /**
@@ -149,7 +262,7 @@ export class HandoutCatalogService {
    * Global: counselor khong duoc xoa (tra 403).
    */
   async softDeleteForCounselor(id: string, actorId: string, actorRole: Role): Promise<void> {
-    const existing = await this.repo().findOneBy({ id });
+    const existing = await this.findById(id);
     if (!existing) throw AppError.notFound('handout');
     if (existing.scope === 'global' && actorRole !== 'admin') {
       throw AppError.forbidden('Chi admin moi xoa duoc handout global');
@@ -157,7 +270,14 @@ export class HandoutCatalogService {
     if (existing.scope === 'personal' && existing.createdById !== actorId) {
       throw AppError.forbidden('Chi xoa duoc handout ca nhan cua chinh minh');
     }
-    await this.repo().softRemove(existing);
+
+    // TypeORM `softRemove()` chỉ gán `deleted_at` (không xoá vật lý) — Drizzle
+    // không có soft delete tích hợp nên ta UPDATE tường minh.
+    const now = new Date().toISOString();
+    await this.db
+      .update(handoutDefinitions)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(handoutDefinitions.id, id));
   }
 
   /**
@@ -216,4 +336,52 @@ export class HandoutCatalogService {
       seen.add(f.id);
     }
   }
+}
+
+/** Row thô của Drizzle — `fields` là JSON string, timestamp là ISO string. */
+type HandoutRow = typeof handoutDefinitions.$inferSelect;
+
+/**
+ * Parse row thô Drizzle → `HandoutRecord` mà tầng trên dùng.
+ *
+ * `fields` nằm trong cột `ntext` nên là **chuỗi JSON**. TypeORM `simple-json`
+ * tự parse, Drizzle thì không — ta parse ở đây.
+ *
+ * Vì sao parse lỗi → `null` (nuốt) thay vì ném:
+ * - `validateFields()` chặn dữ liệu sai **lúc ghi**, nhưng dữ liệu có thể
+ *   đã tồn tại từ trước khi hàng rào này có, hoặc admin sửa trực tiếp
+ *   trong DB. Ném lỗi ở đây sẽ làm **GET /handout-catalog sập** vì 1 row
+ *   hỏng — tệ hơn nhiều so với trả `fields: null` cho row đó.
+ */
+function toRecord(row: HandoutRow): HandoutRecord {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category,
+    duration: row.duration,
+    source: row.source,
+    description: row.description,
+    fields: parseFields(row.fields),
+    scope: row.scope as 'global' | 'personal',
+    createdById: row.createdById,
+    version: row.version,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/** `ntext` → mảng. Trả `null` nếu cột NULL hoặc JSON hỏng (xem `toRecord`). */
+function parseFields(raw: string | null): unknown[] | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ID cho row mới — giữ prefix `hd-` cho đồng nhất với seed hiện có. */
+function newHandoutId(): string {
+  return `hd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
