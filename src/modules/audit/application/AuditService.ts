@@ -1,16 +1,9 @@
 import type { DataSource, Repository } from 'typeorm';
 import { AuditLog } from '../../../database/entities/index.js';
+import type { AuditInput, AuditRecorder } from './AuditRecorder.js';
 
-export interface AuditInput {
-  actorId: string | null;
-  action: string;
-  entity: string;
-  entityId: string;
-  /** CHI ghi metadata khong chua PHI. KHONG luu noi dung lam sang. */
-  metadata?: Record<string, unknown> | null;
-  ipAddress?: string | null;
-  userAgent?: string | null;
-}
+/** Re-export contract để code cũ import `AuditInput` từ đây vẫn chạy. */
+export type { AuditInput, AuditRecorder } from './AuditRecorder.js';
 
 export interface AuditStats {
   totalLogs: number;
@@ -26,8 +19,16 @@ export interface AuditStats {
  *
  * QUY TAC: chi luu metadata (diem so, co flags khung hoang khong).
  * Tuyet doi KHONG luu noi dung clinical note / dap an benh nhan.
+ *
+ * ## Pha 2 — implement `AuditRecorder`
+ *
+ * `AuditRecorder` là contract dùng chung giữa implementation TypeORM (file
+ * này) và implementation Drizzle (`DrizzleAuditService`). Module đã migrate
+ * sang Drizzle chỉ cần ghi audit (`record`) → dùng `AuditRecorder`.
+ *
+ * Phần đọc (`list`, `stats`) vẫn nằm ở đây và sẽ migrate ở Pha 4.
  */
-export class AuditService {
+export class AuditService implements AuditRecorder {
   private readonly repo: Repository<AuditLog>;
 
   constructor(dataSource: DataSource) {

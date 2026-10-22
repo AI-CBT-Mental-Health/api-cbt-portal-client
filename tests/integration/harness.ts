@@ -21,7 +21,7 @@ import 'dotenv/config';
 import type { Express } from 'express';
 import { createApp } from '../../src/app.js';
 import AppDataSource from '../../src/database/data-source.js';
-import { closeDb, getDb } from '../../src/database/db.js';
+import { closeDb, getDb, getDbSync } from '../../src/database/db.js';
 import { logger } from '../../src/core/logger/logger.js';
 
 // Test khong can log request/response — chi can loi that.
@@ -75,9 +75,9 @@ export async function closeDatabase(): Promise<void> {
   }
 }
 
-/** Express app da mount san DataSource — dung trong supertest. */
+/** Express app da mount san ca 2 client — dung trong supertest. */
 export function buildApp(): Express {
-  return createApp(AppDataSource);
+  return createApp(AppDataSource, getDbSync());
 }
 
 export const PREFIX = process.env.API_PREFIX ?? '/api/v1';

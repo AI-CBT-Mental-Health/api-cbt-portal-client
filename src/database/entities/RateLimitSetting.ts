@@ -11,10 +11,22 @@
  */
 import { Column, Entity, Index } from 'typeorm';
 import { AppBaseEntity } from './AppBaseEntity.js';
+import { type RateLimitKey } from '../rateLimitKeys.js';
 
-/** 3 limiter hiện đang dùng ở `core/http/rateLimit.ts`. */
-export const RATE_LIMIT_KEYS = ['general', 'auth', 'clinical'] as const;
-export type RateLimitKey = (typeof RATE_LIMIT_KEYS)[number];
+/**
+ * 3 limiter hiện đang dùng ở `core/http/rateLimit.ts`.
+ *
+ * ## Pha 2 — nguồn sự thật đã chuyển sang `src/database/rateLimitKeys.ts`
+ *
+ * Trước đây `RATE_LIMIT_KEYS` nằm trong file entity này. Module đã migrate
+ * sang Drizzle cần 3 key này nhưng **không được** import từ file entity —
+ * nếu không sẽ kéo theo `typeorm`/`reflect-metadata` và mất mục tiêu.
+ *
+ * Vì vậy key được định nghĩa ở `src/database/rateLimitKeys.ts` (tầng
+ * `database`, không phụ thuộc ORM nào) và file entity này chỉ re-export
+ * để không phá code cũ. Pha 5 sẽ xoá file này cùng thư mục `entities/`.
+ */
+export { RATE_LIMIT_KEYS, type RateLimitKey } from '../rateLimitKeys.js';
 
 @Entity('rate_limit_settings')
 @Index(['settingKey'], { unique: true })

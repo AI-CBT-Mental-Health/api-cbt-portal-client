@@ -33,6 +33,7 @@
  */
 export {
   getDb,
+  getDbSync,
   createDb,
   withTx,
   closeDb,

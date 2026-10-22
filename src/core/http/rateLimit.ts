@@ -13,7 +13,7 @@ import type { Request, Response } from 'express';
 import { AppError, ERROR_CODES } from '../errors/AppError.js';
 import { env } from '../../config/env.js';
 import { isRateLimitDisabled } from './rateLimitConfig.js';
-import type { RateLimitKey } from '../../database/entities/RateLimitSetting.js';
+import type { RateLimitKey } from '../../database/rateLimitKeys.js';
 
 function buildLimiter(
   key: RateLimitKey,

@@ -28,7 +28,7 @@
  *
  * Migration là **idempotent**: constraint đã tồn tại thì bỏ qua.
  */
-import { MigrationInterface, QueryRunner } from 'typeorm';
+import type { MigrationInterface, QueryRunner } from 'typeorm';
 import { ENUM_CHECKS, RANGE_CHECKS, enumCheckSql, rangeCheckSql } from '../enum-registry.js';
 
 export class RestoreEnumCheckConstraints1792510000000 implements MigrationInterface {

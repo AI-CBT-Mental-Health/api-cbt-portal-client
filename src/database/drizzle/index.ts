@@ -8,6 +8,7 @@ export * from './schema.js';
 export type { Schema } from './schema.js';
 export {
   getDb,
+  getDbSync,
   createDb,
   withTx,
   closeDb,

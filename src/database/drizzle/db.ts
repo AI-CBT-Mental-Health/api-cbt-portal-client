@@ -106,6 +106,39 @@ export async function getDb(): Promise<Db> {
 }
 
 /**
+ * Lấy instance Drizzle client **đồng bộ** (không `await`).
+ *
+ * ## Vì sao cần
+ *
+ * Driver `node-mssql` dùng `AutoPool` — pool chỉ được tạo **lazy** ở lần
+ * query đầu tiên. Nghĩa là `createDb()` KHÔNG mở socket, không cần async.
+ *
+ * `getDb()` là `async` chỉ vì lịch sử: ban đầu nó được thiết kế để "đảm
+ * bảo client sẵn sàng" (Pha 1 gọi nó ở `server.ts` để fail-fast khi
+ * connection string sai).
+ *
+ * Nhưng ở Pha 2, module đã migrate cần `Db` **đồng bộ** vì chúng được
+ * khởi tạo trong hàm `createXxxRouter(db)` — hàm này KHÔNG được `async`
+ * (nếu async thì `router.use()` trong `routes/index.ts` sẽ nhận Promise
+ * thay vì Router → Express ném lỗi).
+ *
+ * Vì vậy `getDbSync()` là bản đồng bộ của `getDb()`:
+ * - Đọc `process.env` → fail-fast nếu thiếu `DB_*` (giữ nguyên hành vi).
+ * - Tạo client (pool lazy → không mở socket).
+ * - Cache singleton giống `getDb()`.
+ *
+ * **Lưu ý**: `getDb()` và `getDbSync()` dùng **chung** `dbInstance` → gọi
+ * cái nào trước cũng cho cùng 1 instance. `closeDb()` xoá cả hai.
+ */
+export function getDbSync(): Db {
+  if (dbInstance) return dbInstance;
+  const connectionString = buildConnectionString();
+  dbInstance = createDb(connectionString);
+  logger.info('[drizzle] Client initialized');
+  return dbInstance;
+}
+
+/**
  * Mức isolation của transaction MSSQL.
  *
  * Tên theo chuẩn SQL Server (không phải tên viết tắt của Postgres).

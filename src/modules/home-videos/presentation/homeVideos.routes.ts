@@ -12,11 +12,16 @@
  *  - Admin endpoints: `requireAuth` + `roleGuard('admin', 'supervisor')` —
  *    giống với `contentAdmin.routes.ts` (supervisor cũng có thể edit nội dung
  *    marketing để giảm tải cho admin).
+ *
+ * ## Pha 2 — đã migrate sang Drizzle
+ *
+ * Tham số đầu tiên đổi từ `DataSource` (TypeORM) sang `Db` (Drizzle).
+ * Vị trí tham số **không đổi** — đây là seam DI duy nhất của cả chiến lược.
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
 
+import { type Db } from '../../../database/db.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
@@ -48,9 +53,9 @@ const upsertSchema = z
   })
   .strict();
 
-export function createHomeVideosPublicRouter(dataSource: DataSource): Router {
+export function createHomeVideosPublicRouter(db: Db): Router {
   const router = Router();
-  const service = new HomeVideoService(dataSource);
+  const service = new HomeVideoService(db);
 
   /**
    * GET /home-videos — public, trả video đang published (hoặc null).
@@ -68,9 +73,9 @@ export function createHomeVideosPublicRouter(dataSource: DataSource): Router {
   return router;
 }
 
-export function createHomeVideosAdminRouter(dataSource: DataSource): Router {
+export function createHomeVideosAdminRouter(db: Db): Router {
   const router = Router();
-  const service = new HomeVideoService(dataSource);
+  const service = new HomeVideoService(db);
   const writer = roleGuard('admin', 'supervisor');
 
   /**

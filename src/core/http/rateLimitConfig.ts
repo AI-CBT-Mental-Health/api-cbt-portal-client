@@ -21,7 +21,7 @@ import { logger } from '../logger/logger.js';
 import {
   RATE_LIMIT_KEYS,
   type RateLimitKey,
-} from '../../database/entities/RateLimitSetting.js';
+} from '../../database/rateLimitKeys.js';
 
 /** State nho gon trong hot cache, tranh pull nhieu field tu DB moi lan. */
 export interface RateLimitHotState {

@@ -13,7 +13,7 @@ import type { Server as HttpServer } from 'node:http';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { AppDataSource } from './database/database.js';
-import { closeDb, getDb } from './database/db.js';
+import { closeDb, getDb, getDbSync } from './database/db.js';
 import { logger } from './core/logger/logger.js';
 import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
@@ -34,12 +34,12 @@ import {
   setRateLimitState,
 } from './core/http/rateLimitConfig.js';
 import {
-  setDefaultDataSource,
+  setDefaultDb,
 } from './core/http/rateLimitConfigDbLoader.js';
 import {
   RATE_LIMIT_KEYS,
   type RateLimitKey,
-} from './database/entities/RateLimitSetting.js';
+} from './database/rateLimitKeys.js';
 import { AuditService } from './modules/audit/application/AuditService.js';
 import { getRedis } from './core/cache/redisClient.js';
 
@@ -87,7 +87,7 @@ async function bootstrap(): Promise<void> {
     logger.error({ err: error }, 'Drizzle client failed to initialize (TypeORM path unaffected)');
   }
 
-  const app = createApp(AppDataSource);
+  const app = createApp(AppDataSource, getDbSync());
 
   // Tao HTTP server de socket.io co the lang nghe cung port
   const httpServer: HttpServer = createServer(app);
@@ -100,9 +100,9 @@ async function bootstrap(): Promise<void> {
   }
 
   // ─── Rate-limit runtime config (3-tier cache) ──────────────────────────────
-  // Set default DataSource cho `loadFromDb` lazy loader, sau do refresh
+  // Set default Db cho `loadFromDb` lazy loader, sau do refresh
   // hot cache tu Redis (fallback DB neu Redis miss). Fail-open neu fail.
-  setDefaultDataSource(AppDataSource);
+  setDefaultDb(getDbSync());
   try {
     await refreshRateLimitConfig();
     logger.info({ states: RATE_LIMIT_KEYS.map((k) => k) }, 'rate-limit hot cache ready');

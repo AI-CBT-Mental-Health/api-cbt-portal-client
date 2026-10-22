@@ -35,10 +35,18 @@ import {
 } from '../modules/home-videos/presentation/homeVideos.routes.js';
 import { csrfProtection } from '../modules/auth/presentation/cookieAuth.js';
 import { getRedis } from '../core/cache/index.js';
-import { pingDb } from '../database/db.js';
+import { pingDb, type Db } from '../database/db.js';
 
-/** Gom toan bo router v1. */
-export function createV1Router(dataSource: DataSource): Router {
+/**
+ * Gom toan bo router v1.
+ *
+ * ## Pha 2 — hai client song song
+ *
+ * `dataSource` (TypeORM) phuc vu module CHUA migrate, `db` (Drizzle) phuc vu
+ * module DA migrate. Vị tri tham so giu nguyen — seam DI duy nhat cua
+ * chien luoc migrate.
+ */
+export function createV1Router(dataSource: DataSource, db: Db): Router {
   const router = Router();
 
   // CSRF guard dat TRUOC cac route, dung chung cho toan bo v1.
@@ -164,7 +172,7 @@ export function createV1Router(dataSource: DataSource): Router {
   // path `:id` vào cùng router cha, không cần mount lại.
   router.use('/admin/users', createAdminUserDetailRouter(dataSource));
   // Admin runtime toggle: disable rate-limit tam thoi (general / auth / clinical).
-  router.use('/admin/rate-limit', createRateLimitAdminRouter(dataSource));
+  router.use('/admin/rate-limit', createRateLimitAdminRouter(db));
   router.use('/exercises', createExercisesRouter(dataSource));
   router.use('/ai', createAiRouter());
   router.use('/sessions', createSessionRoomRouter(dataSource));
@@ -177,9 +185,9 @@ export function createV1Router(dataSource: DataSource): Router {
   router.use('/uploads', createUploadsRouter());
   router.use('/handout-catalog', createHandoutCatalogRouter(dataSource));
   // Public: video giới thiệu trên landing.
-  router.use('/home-videos', createHomeVideosPublicRouter(dataSource));
+  router.use('/home-videos', createHomeVideosPublicRouter(db));
   // Admin: CRUD cùng prefix `/content-admin` với các resource khác.
-  router.use('/content-admin/home-videos', createHomeVideosAdminRouter(dataSource));
+  router.use('/content-admin/home-videos', createHomeVideosAdminRouter(db));
 
   return router;
 }

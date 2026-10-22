@@ -13,19 +13,40 @@
  * - exp xỉrpiry optional, nhung neu co thi khong du qua khu (< 1 phut)
  *   tranh user dat lo luon sai.
  * - Kham sat IP + User-Agent de truy vet.
+ *
+ * ## Pha 2 — đã migrate sang Drizzle
+ *
+ * - `DataSource` → `Db` (Drizzle client).
+ * - Raw SQL SELECT → query builder type-safe.
+ * - Raw SQL UPSERT → raw SQL với bind param của Drizzle (giữ nguyên shape
+ *   `IF EXISTS ... UPDATE ... ELSE INSERT` như bản TypeORM).
+ * - `AuditService` (TypeORM) → `DrizzleAuditService` (Drizzle).
+ *
+ * ### Vì sao UPSERT vẫn dùng raw SQL
+ *
+ * Drizzle MSSQL **không có** `onConflictDoUpdate` (đó là API Postgres).
+ * Tương đương MSSQL là `MERGE` — nhưng `MERGE` có known bug của Microsoft
+ * (KB501263) khiến `OUTPUT` trả sai dòng khi bảng có trigger. Bảng
+ * `rate_limit_settings` không có trigger, nhưng để giữ **đúng hành vi** của
+ * code cũ (và giữ nguyên câu SQL đã review), ta dùng
+ * `IF EXISTS ... UPDATE ... ELSE INSERT` — cùng shape với bản TypeORM, chỉ
+ * đổi cách bind param.
  */
 import { Router } from 'express';
-import type { DataSource } from 'typeorm';
 import { z } from 'zod';
-import { asyncHandler, validate } from '../../../core/http/validate.js';
-import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+import { isNull, sql } from 'drizzle-orm';
+
+import { type Db } from '../../../database/db.js';
+import { rateLimitSettings } from '../../../database/drizzle/schema.js';
 import {
   RATE_LIMIT_KEYS,
-  RateLimitSetting,
+  isRateLimitKey,
   type RateLimitKey,
-} from '../../../database/entities/RateLimitSetting.js';
+} from '../../../database/rateLimitKeys.js';
+import { asyncHandler, validate } from '../../../core/http/validate.js';
+import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { getRedis } from '../../../core/cache/redisClient.js';
-import { AuditService } from '../../audit/application/AuditService.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { logger } from '../../../core/logger/logger.js';
 
 /** Zod schema cho PATCH body. */
@@ -46,24 +67,29 @@ const toggleSchema = z.object({
 
 type ToggleInput = z.infer<typeof toggleSchema>;
 
-/** Row from DB — type-safe contract. */
+/**
+ * Row from DB — type-safe contract.
+ *
+ * `setting_key` là `nvarchar(50)` không có CHECK constraint → đọc ra kiểu
+ * `string`. Ta ép về `RateLimitKey` bằng `isRateLimitKey()`; row có key lạ
+ * (nhập tay / script cũ) bị **loại khỏi map** thay vì lặng lẽ xử lý sai.
+ */
 interface RateLimitRow {
-  setting_key: RateLimitKey;
-  is_disabled: number | boolean;
-  disabled_reason: string | null;
-  disabled_by: string | null;
-  expires_at: Date | null;
-  updated_at: Date | null;
+  settingKey: RateLimitKey;
+  isDisabled: boolean;
+  disabledReason: string | null;
+  disabledBy: string | null;
+  expiresAt: string | null;
+  updatedAt: string | null;
 }
 
 /** Redis raw JSON shape (per-key `ratelimit:config:<key>`). */
 const REDIS_KEY_PREFIX = 'ratelimit:config:';
 const REDIS_TTL_SECONDS = 600;
 
-export function createRateLimitAdminRouter(dataSource: DataSource): Router {
+export function createRateLimitAdminRouter(db: Db): Router {
   const router = Router();
-  const auditService = new AuditService(dataSource);
-  const repo = dataSource.getRepository(RateLimitSetting);
+  const auditService = new DrizzleAuditService(db);
 
   /**
    * GET /api/v1/admin/rate-limit/config
@@ -74,12 +100,25 @@ export function createRateLimitAdminRouter(dataSource: DataSource): Router {
     requireAuth,
     roleGuard('admin'),
     asyncHandler(async (_req, res) => {
-      const rows = (await dataSource.query(
-        'SELECT setting_key, is_disabled, disabled_reason, disabled_by, expires_at, updated_at ' +
-          'FROM rate_limit_settings WHERE deleted_at IS NULL',
-      )) as RateLimitRow[];
+      const rows = await db
+        .select({
+          settingKey: rateLimitSettings.settingKey,
+          isDisabled: rateLimitSettings.isDisabled,
+          disabledReason: rateLimitSettings.disabledReason,
+          disabledBy: rateLimitSettings.disabledBy,
+          expiresAt: rateLimitSettings.expiresAt,
+          updatedAt: rateLimitSettings.updatedAt,
+        })
+        .from(rateLimitSettings)
+        .where(isNull(rateLimitSettings.deletedAt));
 
-      const byKey = new Map(rows.map((r) => [r.setting_key, r]));
+      const byKey = new Map(
+        rows
+          .filter((r): r is typeof r & { settingKey: RateLimitKey } =>
+            isRateLimitKey(r.settingKey),
+          )
+          .map((r) => [r.settingKey, r]),
+      );
       const config = {
         general: serializeState(byKey.get('general')),
         auth: serializeState(byKey.get('auth')),
@@ -114,37 +153,42 @@ export function createRateLimitAdminRouter(dataSource: DataSource): Router {
       }
 
       // 1. UPSERT row DB. expiresAt co the undefined → SQL null.
-      //    Dung raw query de upsert (TypeORM `save` se tao row moi neu
-      //    id khac — nhung migration da seed 3 row fixed id, nen can UPSERT).
+      //    Dùng raw SQL de upsert (migration da seed 3 row fixed id,
+      //    nen can UPDATE neu ton tai, INSERT neu chua).
       const expiresAtSql = body.expiresAt
         ? new Date(body.expiresAt).toISOString()
         : null;
-      await dataSource.query(
-        `IF EXISTS (SELECT 1 FROM rate_limit_settings WHERE setting_key = @0 AND deleted_at IS NULL)
-         BEGIN
-           UPDATE rate_limit_settings
-              SET is_disabled = @1,
-                  disabled_reason = @2,
-                  disabled_by = @3,
-                  expires_at = @4,
-                  updated_at = SYSUTCDATETIME()
-            WHERE setting_key = @0 AND deleted_at IS NULL
-         END
-         ELSE
-         BEGIN
-           INSERT INTO rate_limit_settings
-             (id, setting_key, is_disabled, disabled_reason, disabled_by, expires_at)
-           VALUES (@5, @0, @1, @2, @3, @4)
-         END`,
-        [
-          body.key,
-          body.enabled ? 1 : 0,
-          body.reason,
-          actor.id,
-          expiresAtSql,
-          `rls-${body.key}-manual-${Date.now()}`,
-        ],
-      );
+      const updatedAt = new Date().toISOString();
+      await db.execute(sql`
+        IF EXISTS (
+          SELECT 1 FROM rate_limit_settings
+           WHERE setting_key = ${body.key} AND deleted_at IS NULL
+        )
+        BEGIN
+          UPDATE rate_limit_settings
+             SET is_disabled = ${body.enabled ? 1 : 0},
+                 disabled_reason = ${body.reason},
+                 disabled_by = ${actor.id},
+                 expires_at = ${expiresAtSql},
+                 updated_at = ${updatedAt}
+           WHERE setting_key = ${body.key} AND deleted_at IS NULL
+        END
+        ELSE
+        BEGIN
+          INSERT INTO rate_limit_settings
+            (id, setting_key, is_disabled, disabled_reason, disabled_by, expires_at, created_at, updated_at)
+          VALUES (
+            ${`rls-${body.key}-manual-${Date.now()}`},
+            ${body.key},
+            ${body.enabled ? 1 : 0},
+            ${body.reason},
+            ${actor.id},
+            ${expiresAtSql},
+            ${updatedAt},
+            ${updatedAt}
+          )
+        END
+      `);
 
       // 2. Cap nhat hot cache + Redis.
       const expiresAtMs = body.expiresAt ? new Date(body.expiresAt).getTime() : null;
@@ -209,9 +253,6 @@ export function createRateLimitAdminRouter(dataSource: DataSource): Router {
     }),
   );
 
-  // Suppress unused-locals warning — `repo` giu cho future admin methods
-  // (vd reset all) co the dung TypeORM repository.
-  void repo;
   return router;
 }
 
@@ -234,11 +275,12 @@ function serializeState(row: RateLimitRow | undefined): SerializedState {
     };
   }
   return {
-    isDisabled: Boolean(row.is_disabled),
-    disabledReason: row.disabled_reason,
-    disabledBy: row.disabled_by,
-    expiresAt: row.expires_at ? row.expires_at.getTime() : null,
-    updatedAt: row.updated_at ? row.updated_at.getTime() : null,
+    isDisabled: Boolean(row.isDisabled),
+    disabledReason: row.disabledReason,
+    disabledBy: row.disabledBy,
+    // `expires_at`/`updated_at` là chuỗi ISO (`mode: 'string'`) → epoch ms.
+    expiresAt: row.expiresAt ? new Date(row.expiresAt).getTime() : null,
+    updatedAt: row.updatedAt ? new Date(row.updatedAt).getTime() : null,
   };
 }
 

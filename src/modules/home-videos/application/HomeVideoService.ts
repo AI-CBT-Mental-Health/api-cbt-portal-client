@@ -3,7 +3,7 @@
  *
  * Landing hiện chỉ hiển thị 1 video → service luôn trả về 1 row duy nhất
  * (hoặc null nếu chưa cấu hình). Sau này muốn slider/playlist thì đổi sang
- * `find({ order: { createdAt: 'ASC' } })` và trả về mảng — FE đã sẵn sàng.
+ * `findMany({ order: { createdAt: 'ASC' } })` và trả về mảng — FE đã sẵn sàng.
  *
  * Format response: `{ video: {...} | null }` (giữ envelope để FE có thể dùng
  * cùng pattern với các landing endpoint khác — `useHomeData.js` đã expect
@@ -14,9 +14,23 @@
  * Trước đây nhận `DataSource` của TypeORM và dùng `QueryBuilder`. Nay nhận
  * `Db` (client Drizzle) và dùng query builder type-safe.
  *
- * Cột `datetime2` trong schema Drizzle được khai báo `mode: 'string'`
- * (do `drizzle-kit pull` introspect) → trả về chuỗi ISO, không phải `Date`.
- * Vì vậy `toDto()` không đụng tới kiểu ngày tháng: nó chỉ map cột nghiệp vụ.
+ * ### Khác biệt API MSSQL so với Postgres
+ *
+ * | Postgres | MSSQL (Drizzle) | Ghi chú |
+ * | -------- | ---------------- | ------- |
+ * | `.limit(n)` | `.top(n)` | MSSQL dùng `TOP`; `.top()` phải gọi **trước** `.from()` |
+ * | `.returning()` | `.output()` | MSSQL dùng `OUTPUT` clause; `.output()` gọi **trước** `.values()` (insert) hoặc **sau** `.where()` (update) |
+ *
+ * ### Quy ước thời gian
+ *
+ * Cột `datetime2` trong schema Drizzle khai báo `mode: 'string'` → giá trị
+ * là **chuỗi ISO** (`2026-10-22T09:27:24.888Z`), không phải `Date`.
+ *
+ * - Ghi: bind chuỗi ISO → `mssql` driver ép sang `datetime2`.
+ * - Đọc: driver trả `Date` → Drizzle `toISOString()` → chuỗi ISO.
+ *
+ * Round-trip nhất quán (đã verify bằng probe trên container MSSQL thật).
+ * Container chạy ở UTC nên "UTC digits" của DB khớp với `toISOString()`.
  */
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
@@ -52,10 +66,10 @@ export class HomeVideoService {
   async getPublished(): Promise<HomeVideoDto | null> {
     const rows = await this.db
       .select()
+      .top(1)
       .from(homeVideos)
       .where(and(eq(homeVideos.published, true), isNull(homeVideos.deletedAt)))
-      .orderBy(desc(homeVideos.updatedAt))
-      .limit(1);
+      .orderBy(desc(homeVideos.updatedAt));
     const row = rows[0];
     return row ? toDto(row) : null;
   }
@@ -64,9 +78,9 @@ export class HomeVideoService {
   async getForAdmin(): Promise<HomeVideoDto | null> {
     const rows = await this.db
       .select()
+      .top(1)
       .from(homeVideos)
-      .orderBy(desc(homeVideos.updatedAt))
-      .limit(1);
+      .orderBy(desc(homeVideos.updatedAt));
     const row = rows[0];
     return row ? toDto(row) : null;
   }
@@ -114,12 +128,13 @@ export class HomeVideoService {
     const existing = await this.findLatest();
     if (!existing) return { deleted: false, id: null };
 
+    const updatedAt = nowString();
     await this.db
       .update(homeVideos)
       .set({
-        deletedAt: nowString(),
+        deletedAt: updatedAt,
         published: false,
-        updatedAt: nowString(),
+        updatedAt,
       })
       .where(eq(homeVideos.id, existing.id));
 
@@ -135,9 +150,9 @@ export class HomeVideoService {
   private async findById(id: string): Promise<HomeVideoRow | undefined> {
     const rows = await this.db
       .select()
+      .top(1)
       .from(homeVideos)
-      .where(eq(homeVideos.id, id))
-      .limit(1);
+      .where(eq(homeVideos.id, id));
     return rows[0];
   }
 
@@ -145,9 +160,9 @@ export class HomeVideoService {
   private async findLatest(): Promise<HomeVideoRow | undefined> {
     const rows = await this.db
       .select()
+      .top(1)
       .from(homeVideos)
-      .orderBy(desc(homeVideos.updatedAt))
-      .limit(1);
+      .orderBy(desc(homeVideos.updatedAt));
     return rows[0];
   }
 
@@ -156,7 +171,6 @@ export class HomeVideoService {
     id: string,
     input: HomeVideoUpsertInput,
   ): Promise<HomeVideoDto> {
-    const updatedAt = nowString();
     const rows = await this.db
       .update(homeVideos)
       .set({
@@ -170,10 +184,10 @@ export class HomeVideoService {
         published: input.published,
         // Khôi phục nếu đã soft-delete.
         deletedAt: null,
-        updatedAt,
+        updatedAt: nowString(),
       })
       .where(eq(homeVideos.id, id))
-      .returning();
+      .output();
 
     const row = rows[0];
     if (!row) {
@@ -191,6 +205,7 @@ export class HomeVideoService {
     const createdAt = nowString();
     const rows = await this.db
       .insert(homeVideos)
+      .output()
       .values({
         id,
         title: input.title,
@@ -204,8 +219,7 @@ export class HomeVideoService {
         deletedAt: null,
         createdAt,
         updatedAt: createdAt,
-      })
-      .returning();
+      });
 
     const row = rows[0];
     if (!row) {

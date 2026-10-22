@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 export class RateLimitSettings1792509358946 implements MigrationInterface {
     name = 'RateLimitSettings1792509358946'
