@@ -53,7 +53,7 @@ export type RangeCheck = {
 };
 
 /**
- * 23 ràng buộc enum — tập giá trị rời rạc.
+ * 30 ràng buộc enum — tập giá trị rời rạc.
  *
  * Đây là danh mục chuẩn cho entity: mỗi union type khai báo trong
  * `src/database/entities/` phải khớp đúng một dòng ở đây.
@@ -101,6 +101,56 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
     constraint: 'CK_al_status',
     column: 'status',
     values: ['pending', 'acknowledged', 'resolved', 'dismissed'],
+  },
+  {
+    table: 'connection_requests',
+    constraint: 'CK_cr_status',
+    column: 'status',
+    // `approved` — supervisor đã duyệt, sẵn sàng gán bác sĩ.
+    // `awaiting_client` — supervisor đề xuất bác sĩ khác, chờ client đồng ý.
+    values: [
+      'pending',
+      'approved',
+      'awaiting_client',
+      'accepted',
+      'declined',
+      'cancelled',
+      'terminated',
+    ],
+  },
+  {
+    table: 'connection_requests',
+    constraint: 'CK_cr_origin',
+    column: 'origin',
+    // Ai mở yêu cầu: client tự chọn, hay supervisor đề xuất thay.
+    values: ['client', 'supervisor'],
+  },
+  {
+    table: 'chat_threads',
+    constraint: 'CK_chat_threads_kind',
+    column: 'kind',
+    // `care` — client <-> bác sĩ. `supervision` — client <-> giám sát viên.
+    values: ['care', 'supervision'],
+  },
+  {
+    table: 'chat_messages',
+    constraint: 'CK_cm_sender_role',
+    column: 'sender_role',
+    values: ['client', 'counselor', 'supervisor'],
+  },
+  {
+    table: 'treatment_curricula',
+    constraint: 'CK_tc_scope',
+    column: 'scope',
+    // `global` — kho chung do admin quản lý, bác sĩ chỉ xem + sao chép.
+    // `personal` — kho riêng của bác sĩ, sửa được.
+    values: ['global', 'personal'],
+  },
+  {
+    table: 'client_intakes',
+    constraint: 'CK_ci_phq9_sev',
+    column: 'phq9_severity',
+    values: ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'],
   },
   {
     table: 'suicide_risk_assessments',
@@ -216,7 +266,7 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
 ] as const;
 
 /**
- * 13 ràng buộc miền số — biểu thức SQL Server dùng nguyên văn.
+ * 15 ràng buộc miền số — biểu thức SQL Server dùng nguyên văn.
  *
  * Giữ dạng biểu thức (không tách min/max) vì có ràng buộc ghép nhiều cột
  * (`CK_tr_mood`).
@@ -226,6 +276,16 @@ export const RANGE_CHECKS: readonly RangeCheck[] = [
     table: 'phq9_assessments',
     constraint: 'CK_phq9_score',
     expression: 'score >= 0 AND score <= 27',
+  },
+  {
+    table: 'client_intakes',
+    constraint: 'CK_ci_phq9_score',
+    expression: 'phq9_score >= 0 AND phq9_score <= 27',
+  },
+  {
+    table: 'client_intakes',
+    constraint: 'CK_ci_gad7_score',
+    expression: 'gad7_score IS NULL OR (gad7_score >= 0 AND gad7_score <= 21)',
   },
   {
     table: 'phq9_responses',

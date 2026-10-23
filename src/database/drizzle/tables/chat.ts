@@ -8,7 +8,7 @@
  * Regenerate: `npm run db:pull` (xem `drizzle.config.ts`).
  */
 
-import { mssqlTable, nvarchar, datetime2, int, varbinary, primaryKey, foreignKey, index } from 'drizzle-orm/mssql-core';
+import { mssqlTable, nvarchar, datetime2, int, varbinary, primaryKey, foreignKey, index, check } from 'drizzle-orm/mssql-core';
 import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
@@ -18,7 +18,18 @@ export const chatThreads = mssqlTable("chat_threads", {
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
 	clientId: nvarchar("client_id", { length: 64 }).notNull(),
-	counselorId: nvarchar("counselor_id", { length: 64 }).notNull(),
+	/**
+	 * NULL với thread `supervision`. Xem `kind` bên dưới.
+	 */
+	counselorId: nvarchar("counselor_id", { length: 64 }),
+	/** NULL với thread `care`. */
+	supervisorId: nvarchar("supervisor_id", { length: 64 }),
+	/**
+	 * `care` — client <-> bác sĩ (luồng điều trị).
+	 * `supervision` — client <-> giám sát viên, mở được TRƯỚC khi có bác sĩ
+	 * để supervisor nắm tình trạng client rồi mới duyệt yêu cầu.
+	 */
+	kind: nvarchar({ length: 16 }).default("care").notNull(),
 	clientAlias: nvarchar("client_alias", { length: 16 }).notNull(),
 	lastMessageAt: datetime2("last_message_at", { mode: 'string', precision: 7 }),
 	clientUnreadCount: int("client_unread_count").default(0).notNull(),
@@ -36,8 +47,16 @@ export const chatThreads = mssqlTable("chat_threads", {
 		foreignColumns: [users.id],
 		name: "FK_d4e2ed28335687dac6f6d551a16"
 	}),
+	foreignKey({
+		columns: [table.supervisorId],
+		foreignColumns: [users.id],
+		name: "FK_ct_supervisor"
+	}),
 	index("IDX_c8557fb54e2889181d79c5ad18").on(table.clientId, table.lastMessageAt),
 	index("IDX_d5e6b8898bf9502ec36cc8c46e").on(table.counselorId, table.lastMessageAt),
+	/** Truy vấn thread giám sát theo supervisor (màn hình duyệt + danh sách chat). */
+	index("IDX_ct_supervisor").on(table.supervisorId, table.lastMessageAt),
+	check("CK_chat_threads_kind", sql`([kind]='care' OR [kind]='supervision')`),
 ]);
 
 export const chatMessages = mssqlTable("chat_messages", {
@@ -67,6 +86,8 @@ export const chatMessages = mssqlTable("chat_messages", {
 		name: "FK_9e5fc47ecb06d4d7b84633b1718"
 	}),
 	index("IDX_fd2116a2c1e922ce20984b8e7e").on(table.threadId, table.createdAt),
+	/** `supervisor` chỉ hợp lệ trong thread `supervision` — service chịu trách nhiệm kiểm tra chéo. */
+	check("CK_cm_sender_role", sql`([sender_role]='client' OR [sender_role]='counselor' OR [sender_role]='supervisor')`),
 ]);
 
 export const chatSystemEvents = mssqlTable("chat_system_events", {

@@ -8,7 +8,7 @@
  * Regenerate: `npm run db:pull` (xem `drizzle.config.ts`).
  */
 import { users, refreshTokens, adminProfiles, counselorProfiles, supervisorProfiles, clientProfiles, counselorApprovals, counselorKeys, supervisorCounselor, connectionRequests } from './tables/identity.js';
-import { phq9Assessments, phq9Responses, gad7Assessments, gad7Responses, suicideRiskAssessments, safetyPlans } from './tables/assessments.js';
+import { phq9Assessments, phq9Responses, gad7Assessments, gad7Responses, suicideRiskAssessments, safetyPlans, clientIntakes } from './tables/assessments.js';
 import { quizzes, quizQuestions, quizAssignments, quizAttempts } from './tables/quizzes.js';
 import { handoutDefinitions, handoutSubmissions } from './tables/handouts.js';
 import { treatmentCurricula, curriculumTemplates, curriculumSessions, enrollments, recurringRules, therapySessions, maintenancePlans } from './tables/treatment.js';
@@ -67,6 +67,7 @@ export const schema = {
   gad7Responses,
   suicideRiskAssessments,
   safetyPlans,
+  clientIntakes,
   quizzes,
   quizQuestions,
   quizAssignments,

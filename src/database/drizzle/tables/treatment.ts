@@ -31,6 +31,15 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 	source: nvarchar({ length: 500 }),
 	templateId: nvarchar("template_id", { length: 64 }),
 	authorCounselorId: nvarchar("author_counselor_id", { length: 64 }),
+	/**
+	 * `global` — kho chung do admin soạn, bác sĩ chỉ xem và sao chép.
+	 * `personal` — kho riêng của bác sĩ, sửa/xoá được.
+	 *
+	 * Đây là cách project gộp "template chung" và "khoá học của tôi" vào
+	 * một bảng, thay vì tách `curriculum_templates` (kiểu marketing) khỏi
+	 * `treatment_curricula`.
+	 */
+	scope: nvarchar({ length: 16 }).default("global").notNull(),
 }, (table) => [
 	primaryKey({ columns: [table.id], name: "PK_0ba862e6c1be1b82fce48451336"}),
 	foreignKey({
@@ -38,6 +47,15 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 		foreignColumns: [users.id],
 		name: "FK_44c9e6b1508f99db43cf6dfd4a3"
 	}).onDelete("set null"),
+	/**
+	 * Cố ý KHÔNG khai FK cho `templateId`: tự tham chiếu trong chính bảng này
+	 * làm TypeScript suy ra vòng kiểu (`treatmentCurricula` referenced in its own
+	 * initializer). Quan hệ "bản sao này clone từ template nào" được service
+	 * kiểm tra khi đọc, và `DELETE` template để lại bản sao đứng vẫn đúng ý.
+	 */
+	/** Lọc kho chung / kho riêng — truy vấn nóng của trang quản lý bài giảng. */
+	index("IDX_tc_scope").on(table.scope, table.authorCounselorId),
+	check("CK_tc_scope", sql`([scope]='global' OR [scope]='personal')`),
 ]);
 
 export const curriculumTemplates = mssqlTable("curriculum_templates", {

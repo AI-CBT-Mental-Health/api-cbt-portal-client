@@ -8,7 +8,7 @@
  * Regenerate: `npm run db:pull` (xem `drizzle.config.ts`).
  */
 
-import { mssqlTable, nvarchar, datetime2, int, ntext, bit, primaryKey, foreignKey, index, check } from 'drizzle-orm/mssql-core';
+import { mssqlTable, nvarchar, datetime2, int, ntext, bit, primaryKey, foreignKey, index, uniqueIndex, check } from 'drizzle-orm/mssql-core';
 import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
@@ -88,6 +88,52 @@ export const gad7Responses = mssqlTable("gad7_responses", {
 		name: "FK_e7a644dbc36e19abab745d12076"
 	}),
 check("CK_gr_qnum", sql`([question_number]>=(1) AND [question_number]<=(7))`),check("CK_gr_value", sql`([value]>=(0) AND [value]<=(3))`),]);
+
+/**
+ * Kết quả đánh giá ban đầu của client (wizard `/client/intake`).
+ *
+ * Trước đây wizard chỉ ghi vào `sessionStorage`: đóng tab là mất, không
+ * audit được, và matcher server-side không đọc được nên phải nhận điểm qua
+ * query string. Bảng này là nguồn chân lý cho cả matcher lẫn màn hình duyệt
+ * của supervisor.
+ *
+ * Một client = một dòng (upsert theo `clientId`). Lịch sử điểm số theo thời
+ * gian đã có sẵn ở `phq9_assessments` / `gad7_assessments` — không nhân bản.
+ */
+export const clientIntakes = mssqlTable("client_intakes", {
+	id: nvarchar({ length: 64 }).notNull(),
+	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
+	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
+	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
+	clientId: nvarchar("client_id", { length: 64 }).notNull(),
+	/** PHQ-9 chấm trong wizard. KHÔNG phải bản sao của `client_profiles.phq9_score`. */
+	phq9Score: int("phq9_score").notNull(),
+	phq9Severity: nvarchar("phq9_severity", { length: 32 }).notNull(),
+	/** Câu 9 PHQ-9 >= 1. Wizard chặn chuyển `/crisis-support` nên trong DB luôn = 0. */
+	phq9Crisis: bit("phq9_crisis").default(false).notNull(),
+	/** GAD-7 không nằm trong wizard nhưng matcher dùng khi có (0-21). */
+	gad7Score: int("gad7_score"),
+	intakeText: nvarchar("intake_text", { length: 4000 }),
+	broadGoal: nvarchar("broad_goal", { length: 1000 }),
+	operationalGoals: ntext("operational_goals"),
+	lifestyle: ntext(),
+	suitability: ntext(),
+	ageGroup: nvarchar("age_group", { length: 32 }),
+	/**
+	 * Non-null = client đã hoàn tất đánh giá. Đây là cờ thật mà `IntakeGuard`
+	 * và luồng mở chat giám sát kiểm tra, thay cho proxy `profile.phq9Score`.
+	 */
+	completedAt: datetime2("completed_at", { mode: 'string', precision: 7 }),
+}, (table) => [
+	primaryKey({ columns: [table.id], name: "PK_client_intakes" }),
+	foreignKey({
+		columns: [table.clientId],
+		foreignColumns: [users.id],
+		name: "FK_client_intakes_client"
+	}),
+	uniqueIndex("UX_client_intakes_client_id").on(table.clientId),
+index("IDX_client_intakes_client").on(table.clientId),
+check("CK_ci_phq9_score", sql`([phq9_score]>=(0) AND [phq9_score]<=(27))`),check("CK_ci_phq9_sev", sql`([phq9_severity]='severe' OR [phq9_severity]='moderately-severe' OR [phq9_severity]='moderate' OR [phq9_severity]='mild' OR [phq9_severity]='minimal')`),check("CK_ci_gad7_score", sql`([gad7_score] IS NULL OR ([gad7_score]>=(0) AND [gad7_score]<=(21)))`),]);
 
 export const suicideRiskAssessments = mssqlTable("suicide_risk_assessments", {
 	id: nvarchar({ length: 64 }).notNull(),

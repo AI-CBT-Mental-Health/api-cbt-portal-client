@@ -1,9 +1,9 @@
 {
   "version": "2",
   "dialect": "mssql",
-  "id": "1c4c6afc-147e-4cb0-af34-dfb011fd8d79",
+  "id": "88537376-77f7-4d1d-9a26-8d7b54657357",
   "prevIds": [
-    "c67838bb-7333-4da0-8cf0-6bf1aee0da05"
+    "00000000-0000-0000-0000-000000000000"
   ],
   "ddl": [
     {
@@ -58,6 +58,11 @@
     {
       "schema": "dbo",
       "name": "users",
+      "entityType": "tables"
+    },
+    {
+      "schema": "dbo",
+      "name": "client_intakes",
       "entityType": "tables"
     },
     {
@@ -725,6 +730,46 @@
       "table": "connection_requests",
       "name": "race_position",
       "type": "int",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "connection_requests",
+      "name": "origin",
+      "type": "nvarchar(16)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "connection_requests",
+      "name": "reviewed_by",
+      "type": "nvarchar(64)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "connection_requests",
+      "name": "reviewed_at",
+      "type": "datetime2(7)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "connection_requests",
+      "name": "review_note",
+      "type": "nvarchar(1000)",
       "notNull": false,
       "generated": null,
       "identity": null,
@@ -1574,6 +1619,166 @@
       "schema": "dbo",
       "table": "users",
       "name": "joined_at",
+      "type": "datetime2(7)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "created_at",
+      "type": "datetime2(7)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "updated_at",
+      "type": "datetime2(7)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "deleted_at",
+      "type": "datetime2(7)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "client_id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "phq9_score",
+      "type": "int",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "phq9_severity",
+      "type": "nvarchar(32)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "phq9_crisis",
+      "type": "bit",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "gad7_score",
+      "type": "int",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "intake_text",
+      "type": "nvarchar(4000)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "broad_goal",
+      "type": "nvarchar(1000)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "operational_goals",
+      "type": "ntext",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "lifestyle",
+      "type": "ntext",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "suitability",
+      "type": "ntext",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "age_group",
+      "type": "nvarchar(32)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "completed_at",
       "type": "datetime2(7)",
       "notNull": false,
       "generated": null,
@@ -3912,6 +4117,16 @@
     },
     {
       "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "scope",
+      "type": "nvarchar(16)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
       "table": "abc_records",
       "name": "id",
       "type": "nvarchar(64)",
@@ -5735,6 +5950,26 @@
       "table": "chat_threads",
       "name": "counselor_id",
       "type": "nvarchar(64)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_threads",
+      "name": "supervisor_id",
+      "type": "nvarchar(64)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_threads",
+      "name": "kind",
+      "type": "nvarchar(16)",
       "notNull": true,
       "generated": null,
       "identity": null,
@@ -8572,6 +8807,16 @@
     },
     {
       "schema": "dbo",
+      "table": "client_intakes",
+      "name": "PK_client_intakes",
+      "nameExplicit": true,
+      "columns": [
+        "id"
+      ],
+      "entityType": "pks"
+    },
+    {
+      "schema": "dbo",
       "table": "gad7_assessments",
       "name": "PK_2d43bedfc2a7ce8816976be0cb9",
       "nameExplicit": true,
@@ -9225,6 +9470,23 @@
     },
     {
       "schema": "dbo",
+      "table": "connection_requests",
+      "name": "FK_cr_reviewed_by",
+      "columns": [
+        "reviewed_by"
+      ],
+      "nameExplicit": true,
+      "schemaTo": "dbo",
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "entityType": "fks"
+    },
+    {
+      "schema": "dbo",
       "table": "counselor_approvals",
       "name": "FK_4ae245d74a17d0cba7813505819",
       "columns": [
@@ -9331,6 +9593,23 @@
       "name": "FK_9645ff58ee9bdaf05817f850229",
       "columns": [
         "user_id"
+      ],
+      "nameExplicit": true,
+      "schemaTo": "dbo",
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "entityType": "fks"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "FK_client_intakes_client",
+      "columns": [
+        "client_id"
       ],
       "nameExplicit": true,
       "schemaTo": "dbo",
@@ -9973,6 +10252,23 @@
     },
     {
       "schema": "dbo",
+      "table": "chat_threads",
+      "name": "FK_ct_supervisor",
+      "columns": [
+        "supervisor_id"
+      ],
+      "nameExplicit": true,
+      "schemaTo": "dbo",
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "entityType": "fks"
+    },
+    {
+      "schema": "dbo",
       "table": "notification_preferences",
       "name": "FK_64c90edc7310c6be7c10c96f675",
       "columns": [
@@ -10179,6 +10475,34 @@
         }
       ],
       "isUnique": true,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "UX_client_intakes_client_id",
+      "columns": [
+        {
+          "value": "client_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "IDX_client_intakes_client",
+      "columns": [
+        {
+          "value": "client_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
       "where": null,
       "entityType": "indexes"
     },
@@ -10466,6 +10790,24 @@
     },
     {
       "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "IDX_tc_scope",
+      "columns": [
+        {
+          "value": "scope",
+          "isExpression": false
+        },
+        {
+          "value": "author_counselor_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
       "table": "abc_records",
       "name": "IDX_587bf9390a14115380b7c066d0",
       "columns": [
@@ -10733,6 +11075,24 @@
       "columns": [
         {
           "value": "counselor_id",
+          "isExpression": false
+        },
+        {
+          "value": "last_message_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_threads",
+      "name": "IDX_ct_supervisor",
+      "columns": [
+        {
+          "value": "supervisor_id",
           "isExpression": false
         },
         {
@@ -11301,6 +11661,20 @@
     },
     {
       "schema": "dbo",
+      "table": "connection_requests",
+      "name": "CK_cr_status",
+      "value": "([status]='pending' OR [status]='approved' OR [status]='awaiting_client' OR [status]='accepted' OR [status]='declined' OR [status]='cancelled' OR [status]='terminated')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
+      "table": "connection_requests",
+      "name": "CK_cr_origin",
+      "value": "([origin]='client' OR [origin]='supervisor')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
       "table": "counselor_approvals",
       "name": "CK_ca_status",
       "value": "([status]='rejected' OR [status]='approved' OR [status]='pending')",
@@ -11318,6 +11692,27 @@
       "table": "users",
       "name": "CK_users_status",
       "value": "([status]='locked' OR [status]='inactive' OR [status]='active')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "CK_ci_phq9_score",
+      "value": "([phq9_score]>=(0) AND [phq9_score]<=(27))",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "CK_ci_phq9_sev",
+      "value": "([phq9_severity]='severe' OR [phq9_severity]='moderately-severe' OR [phq9_severity]='moderate' OR [phq9_severity]='mild' OR [phq9_severity]='minimal')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "CK_ci_gad7_score",
+      "value": "([gad7_score] IS NULL OR ([gad7_score]>=(0) AND [gad7_score]<=(21)))",
       "entityType": "checks"
     },
     {
@@ -11441,6 +11836,13 @@
     },
     {
       "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "CK_tc_scope",
+      "value": "([scope]='global' OR [scope]='personal')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
       "table": "abc_records",
       "name": "CK_abc_task",
       "value": "([task_type]='variation' OR [task_type]='original')",
@@ -11539,6 +11941,20 @@
     },
     {
       "schema": "dbo",
+      "table": "chat_messages",
+      "name": "CK_cm_sender_role",
+      "value": "([sender_role]='client' OR [sender_role]='counselor' OR [sender_role]='supervisor')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_threads",
+      "name": "CK_chat_threads_kind",
+      "value": "([kind]='care' OR [kind]='supervision')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
       "table": "crisis_resources",
       "name": "CK_cr_type",
       "value": "([type]='text' OR [type]='facility' OR [type]='psychological' OR [type]='emergency' OR [type]='crisis')",
@@ -11623,6 +12039,15 @@
       "column": "status",
       "nameExplicit": false,
       "default": "('pending')",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "connection_requests",
+      "name": "connection_requests_origin_default",
+      "column": "origin",
+      "nameExplicit": false,
+      "default": "('client')",
       "entityType": "defaults"
     },
     {
@@ -11828,6 +12253,33 @@
       "table": "users",
       "name": "users_failed_login_attempts_default",
       "column": "failed_login_attempts",
+      "nameExplicit": false,
+      "default": "((0))",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "client_intakes_created_at_default",
+      "column": "created_at",
+      "nameExplicit": false,
+      "default": "(getdate())",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "client_intakes_updated_at_default",
+      "column": "updated_at",
+      "nameExplicit": false,
+      "default": "(getdate())",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_intakes",
+      "name": "client_intakes_phq9_crisis_default",
+      "column": "phq9_crisis",
       "nameExplicit": false,
       "default": "((0))",
       "entityType": "defaults"
@@ -12491,6 +12943,15 @@
     },
     {
       "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "treatment_curricula_scope_default",
+      "column": "scope",
+      "nameExplicit": false,
+      "default": "('global')",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
       "table": "abc_records",
       "name": "abc_records_created_at_default",
       "column": "created_at",
@@ -12892,6 +13353,15 @@
       "column": "updated_at",
       "nameExplicit": false,
       "default": "(getdate())",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_threads",
+      "name": "chat_threads_kind_default",
+      "column": "kind",
+      "nameExplicit": false,
+      "default": "('care')",
       "entityType": "defaults"
     },
     {

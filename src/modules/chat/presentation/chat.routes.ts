@@ -253,7 +253,7 @@ function serializeSystemEvent(e: ChatSystemEventRecord): SerializedSystemEvent {
 interface SerializedThread {
   id: string;
   clientId: string;
-  counselorId: string;
+  counselorId: string | null;
   clientAlias: string;
   lastMessageAt: string | null;
   clientUnreadCount: number;

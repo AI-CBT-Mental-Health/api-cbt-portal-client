@@ -1,8 +1,9 @@
 /**
- * Cấu hình Drizzle Kit (drizzle-kit CLI: introspect + migrate).
+ * Cấu hình Drizzle Kit (drizzle-kit CLI: introspect + generate + migrate).
  *
- * Mục tiêu: introspect các bảng đã tồn tại trong MSSQL container `cbt-mssql`
- * thành schema TypeScript, KHÔNG tự sinh migration ghi vào DB.
+ * Mục tiêu: vừa introspect schema từ MSSQL container `cbt-mssql` thành
+ * TypeScript (`drizzle-kit pull`), vừa sinh + áp migration
+ * (`drizzle-kit generate` → `drizzle-kit migrate`).
  *
  * ## Vì sao version này
  *
@@ -10,6 +11,9 @@
  * `src/dialects/mssql/` trong package). Chỉ từ `drizzle-kit@1.0.0-rc.5`
  * mới có `pull-mssql` / `introspect.ts` / `payload-mssql.ts`.
  * Vì vậy `drizzle-orm` và `drizzle-kit` phải cùng version `1.0.0-rc.5`.
+ *
+ * Trên dialect mssql, rc.5 sinh đủ `CREATE INDEX`, `FOREIGN KEY`, `UNIQUE`
+ * và `CHECK` constraint — không cần vá tay các phần này.
  *
  * ## Cấu hình quan trọng
  *
@@ -71,7 +75,7 @@ const url =
  * Thư mục output của drizzle-kit.
  *
  * Mặc định: `src/database/drizzle/migrations` — nơi chứa migration do
- * `drizzle-kit generate` sinh ra (Pha 5 sẽ dùng `drizzle-kit migrate`).
+ * `drizzle-kit generate` sinh ra và `drizzle-kit migrate` áp vào DB.
  *
  * `DRIZZLE_OUT` dùng cho lần `pull` đầu tiên: lệnh này ghi `schema.ts`
  * + `snapshot.json` + `migration.sql` vào `out`, nên ta trỏ ra thư mục tạm

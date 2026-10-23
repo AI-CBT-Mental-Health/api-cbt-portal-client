@@ -1,8 +1,8 @@
 /**
- * Counselor matching — 7 trong so (Provider Guide p.11).
+ * Counselor matching — soft penalty (Provider Guide p.11).
  *
- * Trong ky: HARD FILTER cho crisis/PHQ >= 15 — counselor khong
- * `crisisCompetent` bi loai khoi ket qua, khong phai chi giam diem.
+ * Trong kỹ: KHÔNG còn hard filter. Mọi điều kiện chuyển thành điểm trừ để
+ * `/client/counselors` luôn có gợi ý, kể cả ca nặng hoặc ca khủng hoảng.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -32,37 +32,129 @@ const newbie = { ...base, id: 't-003', rating: 3.5, courseCount: 0, experience: 
 const noCrisis = { ...base, id: 't-004', crisisCompetent: false, specialty: ['Thoi gian'] };
 const mildOnly = { ...base, id: 't-005', maxSeverity: 'mild' };
 
-describe('rankCounselors — hard filter', () => {
-  it('crisis=true -> loai counselor khong crisisCompetent', () => {
+describe('rankCounselors — luôn trả về gợi ý (soft penalty)', () => {
+  it('crisis=true KHÔNG loại bác sĩ thiếu năng lực, chỉ trừ điểm', () => {
     const results = rankCounselors([base, noCrisis], { crisis: true, phq9Score: 18 });
-    expect(results.map((c) => c.id)).toEqual(['t-001']);
+    expect(results).toHaveLength(2);
+    // Bác sĩ có năng lực vẫn đứng đầu.
+    expect(results[0]?.id).toBe('t-001');
   });
 
-  it('PHQ-9 >= 15 (khong co co crisis) -> van loai counselor khong crisisCompetent', () => {
-    const results = rankCounselors([base, noCrisis], { phq9Score: 15 });
-    expect(results.map((c) => c.id)).toEqual(['t-001']);
+  it('PHQ-9 >= 15 vẫn giữ bác sĩ không crisisCompetent nhưng đứng sau', () => {
+    const results = rankCounselors([noCrisis, base], { phq9Score: 15 });
+    expect(results).toHaveLength(2);
+    expect(results[0]?.id).toBe('t-001');
   });
 
-  it('PHQ-9 < 15, khong crisis -> giu ca hai', () => {
-    expect(rankCounselors([base, noCrisis], { phq9Score: 10 })).toHaveLength(2);
+  it('bác sĩ thiếu năng lực được đánh dấu requiresSupervision', () => {
+    const [worst] = rankCounselors([noCrisis], { crisis: true });
+    expect(worst?.requiresSupervision).toBe(true);
+    expect(worst?.penaltyTotal).toBeGreaterThan(0);
   });
 
-  it('PHQ-9 >= 20 -> loai counselor chi ho tro den moderate', () => {
+  it('PHQ-9 >= 20 KHÔNG loại bác sĩ chỉ nhận đến mild', () => {
     const results = rankCounselors([base, mildOnly], { phq9Score: 22 });
-    expect(results.map((c) => c.id)).toEqual(['t-001']);
+    expect(results).toHaveLength(2);
+    expect(results[0]?.id).toBe('t-001');
   });
 
-  it('PHQ-9 >= 10 -> loai counselor maxSeverity mild', () => {
-    const results = rankCounselors([base, mildOnly], { phq9Score: 12 });
-    expect(results.map((c) => c.id)).toEqual(['t-001']);
+  it('bác sĩ đạt chuẩn không bị trừ điểm nào', () => {
+    const [top] = rankCounselors([base], {
+      phq9Score: 5,
+      specialtyNeeded: ['Trầm cảm'],
+      populations: ['adults'],
+      preferredFormat: 'online',
+    });
+    expect(top?.penaltyTotal).toBe(0);
+    expect(top?.requiresSupervision).toBe(false);
   });
 
-  it('mang rong -> ket qua rong', () => {
+  it('mảng rỗng -> kết quả rỗng (không phải do filter)', () => {
     expect(rankCounselors([], { phq9Score: 0 })).toEqual([]);
   });
 
-  it('het counselor sau hard filter -> ket qua rong', () => {
-    expect(rankCounselors([noCrisis], { crisis: true })).toEqual([]);
+  it('mọi bác sĩ đều thiếu năng lực -> vẫn trả về đủ danh sách', () => {
+    const results = rankCounselors([noCrisis, { ...noCrisis, id: 't-006' }], { crisis: true });
+    expect(results).toHaveLength(2);
+  });
+
+  it('điểm không âm dù trừ nặng nhiều tiêu chí', () => {
+    const results = rankCounselors(
+      [{ ...base, nextAvailable: null, specialty: [], populationSuitability: [] }],
+      { crisis: true, phq9Score: 27, preferredFormat: 'group' },
+    );
+    expect(results[0]?.matchScore).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('rankCounselors — ordinal severity', () => {
+  it('so sánh theo thứ tự chứ không theo thứ tự chuỗi', () => {
+    // `'mild' >= 'severe'` là false nếu so lexicographic — phải dùng rank.
+    const results = rankCounselors([mildOnly, base], { phq9Score: 12 });
+    expect(results[0]?.id).toBe('t-001');
+  });
+
+  it('lệch 1 bậc trừ nhẹ hơn lệch 2 bậc', () => {
+    const [, moderateOnly, mildOnlyResult] = rankCounselors(
+      [base, { ...base, id: 't-m', maxSeverity: 'moderate' }, mildOnly],
+      { phq9Score: 22 },
+    );
+    const moderatePenalty = moderateOnly?.penaltyTotal ?? 0;
+    const mildPenalty = mildOnlyResult?.penaltyTotal ?? 0;
+    expect(mildPenalty).toBeGreaterThan(moderatePenalty);
+  });
+
+  it('`maxSeverity` viết bằng underscore vẫn được chuẩn hoá', () => {
+    const underscore = { ...base, id: 't-007', maxSeverity: 'moderately_severe' };
+    const [top] = rankCounselors([underscore], { phq9Score: 10 });
+    // Band `moderate` cho PHQ 10 → gap 0, không bị trừ.
+    expect(top?.penaltyTotal).toBe(0);
+  });
+
+  it('concerns nêu rõ mức nghiêm trọng lệch', () => {
+    const [worst] = rankCounselors([mildOnly], { phq9Score: 22 });
+    expect(worst?.concerns.join(' ')).toContain('supervision');
+  });
+});
+
+describe('rankCounselors — GAD-7', () => {
+  it('GAD-7 cao hơn PHQ-9 thì dùng mức nghiêm trọng của GAD-7', () => {
+    // PHQ-9 = 3 (minimal) nhưng GAD-7 = 19 (moderately-severe).
+    const [worst] = rankCounselors([mildOnly], { phq9Score: 3, gad7Score: 19 });
+    expect(worst?.penaltyTotal).toBeGreaterThan(0);
+  });
+
+  it('GAD-7 thấp không ảnh hưởng so với PHQ-9 cao', () => {
+    const [top] = rankCounselors([base], { phq9Score: 18, gad7Score: 2 });
+    expect(top?.penaltyTotal).toBe(0);
+  });
+
+  it('GAD-7 cao trên bác sĩ có năng lực không bị trừ', () => {
+    const [top] = rankCounselors([base], { phq9Score: 0, gad7Score: 19 });
+    expect(top?.requiresSupervision).toBe(false);
+  });
+});
+
+describe('rankCounselors — concerns chỉ mô tả điểm trừ', () => {
+  it('chuyên môn không trùng -> có concern', () => {
+    const [worst] = rankCounselors([noCrisis], {
+      phq9Score: 3,
+      specialtyNeeded: ['Trầm cảm'],
+    });
+    expect(worst?.concerns.join(' ')).toContain('Chuyên môn');
+  });
+
+  it('chuyên môn trùng -> không có concern chuyên môn', () => {
+    const [top] = rankCounselors([base], {
+      phq9Score: 3,
+      specialtyNeeded: ['Trầm cảm'],
+    });
+    expect(top?.concerns.join(' ')).not.toContain('Chuyên môn');
+  });
+
+  it('không có lịch trống -> có concern', () => {
+    const [worst] = rankCounselors([newbie], { phq9Score: 3 });
+    expect(worst?.concerns.join(' ')).toContain('lịch trống');
   });
 });
 
@@ -103,7 +195,7 @@ describe('rankCounselors — xep hang', () => {
 
   it('crisis + PHQ-9 cao -> ghi nhan nang luc xu ly khung hoang', () => {
     const [top] = rankCounselors([base], { phq9Score: 20 });
-    expect(top?.reasons.join(' ')).toContain('khung hoang');
+    expect(top?.reasons.join(' ')).toContain('khủng hoảng');
   });
 
   it('kinh nghiem >= 10 nam duoc ghi nhan', () => {

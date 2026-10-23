@@ -91,35 +91,34 @@ export class AuditService implements AuditRecorder {
   }
 
   async list(filters: AuditListFilters): Promise<AuditRow[]> {
-    // Chỉ gắn điều kiện có thật — `and()` bỏ qua `undefined` nên không cần
-    // dựng mảng điều kiện thủ công (khác với `and(...[])` rỗng).
     const rows = await this.db
       .select()
       .top(Math.min(filters.limit ?? 100, 500))
       .from(auditLogs)
-      .where(
-        and(
-          isNull(auditLogs.deletedAt),
-          filters.entity !== undefined ? eq(auditLogs.entity, filters.entity) : undefined,
-          filters.entityId !== undefined ? eq(auditLogs.entityId, filters.entityId) : undefined,
-          filters.actorId !== undefined ? eq(auditLogs.actorId, filters.actorId) : undefined,
-          // Audit "liên quan tới user": vừa là actor (người thực hiện), vừa là
-          // entity_id (đối tượng bị tác động). Dùng cho tab "Hành vi" trên trang
-          // detail người dùng.
-          filters.userId !== undefined
-            ? sql`(${auditLogs.actorId} = ${filters.userId} OR ${auditLogs.entityId} = ${filters.userId})`
-            : undefined,
-          filters.from !== undefined
-            ? gte(auditLogs.createdAt, new Date(filters.from).toISOString())
-            : undefined,
-          filters.to !== undefined
-            ? lte(auditLogs.createdAt, new Date(`${filters.to}T23:59:59.999Z`).toISOString())
-            : undefined,
-        ),
-      )
+      .where(this.buildWhere(filters))
       .orderBy(desc(auditLogs.createdAt));
 
     return rows.map(toAuditRow);
+  }
+
+  /**
+   * List kèm TỔNG số bản ghi khớp filter (không bị giới hạn bởi `limit`).
+   *
+   * Vì sao cần: `GET /audit` chỉ có `limit` không có offset. Nếu `count` trả
+   * `rows.length` thì client luôn thấy "50 / 50" dù DB có hàng trăm nghìn
+   * dòng — UI không biết đang xem trang đầu hay toàn bộ.
+   *
+   * Hai query chạy song song (`Promise.all`) thay vì `COUNT(*) OVER()`:
+   * window function phải quét toàn bảng còn `COUNT` dùng được index, và
+   * driver `mssql` của Drizzle không map được window function khi có `.top()`.
+   */
+  async listWithTotal(filters: AuditListFilters): Promise<{ rows: AuditRow[]; total: number }> {
+    const [rows, totalResult] = await Promise.all([
+      this.list(filters),
+      this.db.select({ n: count() }).from(auditLogs).where(this.buildWhere(filters)),
+    ]);
+
+    return { rows, total: Number(totalResult[0]?.n ?? 0) };
   }
 
   /** Stats dashboard — admin only. */
@@ -208,6 +207,36 @@ export class AuditService implements AuditRecorder {
       .orderBy(auditLogs.createdAt);
 
     return rows.map(toAuditRow);
+  }
+
+  /* -------------------------------------------------------------- internals */
+
+  /**
+   * Dựng điều kiện `WHERE` từ filter — dùng chung cho `list` và
+   * `listWithTotal` để 2 query luôn thống nhất.
+   *
+   * Chỉ gắn điều kiện có thật: `and()` bỏ qua `undefined` nên không cần
+   * dựng mảng điều kiện thủ công (khác với `and(...[])` rỗng).
+   */
+  private buildWhere(filters: AuditListFilters) {
+    return and(
+      isNull(auditLogs.deletedAt),
+      filters.entity !== undefined ? eq(auditLogs.entity, filters.entity) : undefined,
+      filters.entityId !== undefined ? eq(auditLogs.entityId, filters.entityId) : undefined,
+      filters.actorId !== undefined ? eq(auditLogs.actorId, filters.actorId) : undefined,
+      // Audit "liên quan tới user": vừa là actor (người thực hiện), vừa là
+      // entity_id (đối tượng bị tác động). Dùng cho tab "Hành vi" trên trang
+      // detail người dùng.
+      filters.userId !== undefined
+        ? sql`(${auditLogs.actorId} = ${filters.userId} OR ${auditLogs.entityId} = ${filters.userId})`
+        : undefined,
+      filters.from !== undefined
+        ? gte(auditLogs.createdAt, new Date(filters.from).toISOString())
+        : undefined,
+      filters.to !== undefined
+        ? lte(auditLogs.createdAt, new Date(`${filters.to}T23:59:59.999Z`).toISOString())
+        : undefined,
+    );
   }
 }
 

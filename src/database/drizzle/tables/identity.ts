@@ -242,6 +242,16 @@ export const connectionRequests = mssqlTable("connection_requests", {
 	raceGroupId: nvarchar("race_group_id", { length: 64 }),
 	raceExpiresAt: datetime2("race_expires_at", { mode: 'string', precision: 7 }),
 	racePosition: int("race_position"),
+	/**
+	 * Ai mở yêu cầu: `client` — client tự chọn từ danh sách matcher đề xuất;
+	 * `supervisor` — giám sát viên đề xuất bác sĩ thay sau khi không duyệt.
+	 */
+	origin: nvarchar({ length: 16 }).default("client").notNull(),
+	/** Giám sát viên đã xem yêu cầu này (NULL = chưa ai duyệt). */
+	reviewedBy: nvarchar("reviewed_by", { length: 64 }),
+	reviewedAt: datetime2("reviewed_at", { mode: 'string', precision: 7 }),
+	/** Lý do từ chối / ghi chú kèm khi đề xuất bác sĩ khác. */
+	reviewNote: nvarchar("review_note", { length: 1000 }),
 }, (table) => [
 	primaryKey({ columns: [table.id], name: "PK_a10611f5c871549e66b94f9f252"}),
 	foreignKey({
@@ -254,6 +264,19 @@ export const connectionRequests = mssqlTable("connection_requests", {
 		foreignColumns: [users.id],
 		name: "FK_3eeaaf035a0536dbf1c04c293a3"
 	}),
+	foreignKey({
+		columns: [table.reviewedBy],
+		foreignColumns: [users.id],
+		name: "FK_cr_reviewed_by"
+	}),
 	index("IDX_ca20030a99d6e95fc1b96aac1b").on(table.counselorId, table.status),
 	index("IDX_f420650c501cc750e5fe0f67a1").on(table.clientId, table.status),
+	/**
+	 * Trạng thái đi theo luồng duyệt của supervisor, không phải luồng tự duyệt:
+	 * client chọn -> `pending` -> supervisor `approved` | `declined`, hoặc
+	 * `awaiting_client` khi đề xuất bác sĩ khác -> client đồng ý -> `approved`.
+	 * `accepted` giữ lại cho luồng legacy (bác sĩ tự nhận) — xem ConnectionRequestService.
+	 */
+	check("CK_cr_status", sql`([status]='pending' OR [status]='approved' OR [status]='awaiting_client' OR [status]='accepted' OR [status]='declined' OR [status]='cancelled' OR [status]='terminated')`),
+	check("CK_cr_origin", sql`([origin]='client' OR [origin]='supervisor')`),
 ]);

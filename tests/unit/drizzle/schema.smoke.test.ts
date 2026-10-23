@@ -24,7 +24,8 @@ import {
 const EXPECTED_TABLES = [
   'abcRecords', 'adminProfiles', 'alerts', 'articles', 'auditLogs',
   'behavioralActivations', 'caseConceptualizations', 'chatMessages',
-  'chatSystemEvents', 'chatThreads', 'clientProfiles', 'connectionRequests',
+  'chatSystemEvents', 'chatThreads', 'clientIntakes', 'clientProfiles',
+  'connectionRequests',
   'counselorApprovals', 'counselorKeys', 'counselorProfiles', 'courses',
   'crisisResources', 'curriculumSessions', 'curriculumTemplates',
   'dataRetentionPolicies', 'deletionRequests', 'enrollments', 'exercises',
@@ -46,7 +47,7 @@ const EXPECTED_TABLES = [
 ];
 
 describe('drizzle/schema compile + shape', () => {
-  it('đủ 66 bảng đã introspect', () => {
+  it('đủ 67 bảng đã introspect', () => {
     expect(Object.keys(schema).sort()).toEqual([...EXPECTED_TABLES].sort());
   });
 

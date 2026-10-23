@@ -4,6 +4,7 @@ import { createAuthRouter } from '../modules/auth/presentation/auth.routes.js';
 import { createContentRouter } from '../modules/content/presentation/content.routes.js';
 import { createContentAdminRouter } from '../modules/content/presentation/contentAdmin.routes.js';
 import { createCounselorsRouter } from '../modules/counselors/presentation/counselors.routes.js';
+import { createIntakeRouter } from '../modules/intake/presentation/intake.routes.js';
 import { createClientsRouter } from '../modules/clients/presentation/clients.routes.js';
 import { createTreatmentRouter } from '../modules/treatment/presentation/treatment.routes.js';
 import { createTherapySessionsRouter } from '../modules/therapy-sessions/presentation/sessions.routes.js';
@@ -137,6 +138,9 @@ export function createV1Router(db: Db): Router {
   // cung prefix '/' lien tiep). Caller FE them `/content-admin` prefix.
   router.use('/content-admin', createContentAdminRouter(db));
   router.use('/counselors', createCounselorsRouter(db));
+  // Intake — đánh giá ban đầu. Mount TRƯỚC `/clients` vì có route
+  // `/intake/clients/:clientId` (duyệt của supervisor).
+  router.use('/intake', createIntakeRouter(db));
   router.use('/clients', createClientsRouter(db));
   router.use('/curricula', createTreatmentRouter(db));
   router.use('/schedule', createTherapySessionsRouter(db));

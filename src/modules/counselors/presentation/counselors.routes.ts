@@ -19,13 +19,18 @@ import {
   queryHash,
 } from '../../../core/cache/index.js';
 import { type Db } from '../../../database/db.js';
+import { IntakeService } from '../../intake/application/IntakeService.js';
 import {
   CounselorsService,
   type CounselorView,
 } from '../application/CounselorsService.js';
 
 const matchQuerySchema = z.object({
+  /** Supervisor chỉ định client cần xem hội thoại. Client gửi lên bị bỏ qua. */
+  clientId: z.string().max(64).optional(),
   phq9Score: z.coerce.number().int().min(0).max(27).optional(),
+  /** GAD-7 (0-21). Nếu có thì mức nghiêm trọng đòi hỏi = max(PHQ-9, GAD-7). */
+  gad7Score: z.coerce.number().int().min(0).max(21).optional(),
   crisis: z.coerce.boolean().optional(),
   populations: z
     .union([z.string(), z.array(z.string())])
@@ -139,6 +144,8 @@ function toPublicCounselor(
 export function createCounselorsRouter(db: Db): Router {
   const router = Router();
   const service = new CounselorsService(db);
+  /** Đọc `client_intakes` để lấy điểm đánh giá thật thay vì tin query string. */
+  const intakeService = new IntakeService(db, { mode: 'review' });
 
   /** GET /api/v1/counselors — danh sach public. */
   router.get(
@@ -180,12 +187,17 @@ export function createCounselorsRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof matchQuerySchema> })
         .validatedQuery;
-      const clientId = req.user!.id;
+      const viewerRole = (req.user!.role as Role | undefined) ?? null;
+      const viewerId = req.user!.id ?? null;
+      // Client xem hội thoại của chính mình; supervisor xem hội thoại client
+      // khác để duyệt (qua `?clientId=`). Client gửi `clientId` bị bỏ qua.
+      const targetClientId =
+        viewerRole === 'client' || !q.clientId ? viewerId : q.clientId;
 
       // Cache key gom query + clientId vi declined filter phu thuoc user.
       // TTL thap (2m) vi ranking phu thuoc PHQ-9 (thay doi theo thoi gian)
       // va connection_request status co the cap nhap sau khi cache hit.
-      const cacheKey = `counselors:match:${clientId}:${queryHash(q)}`;
+      const cacheKey = `counselors:match:${targetClientId}:${queryHash(q)}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
@@ -198,8 +210,7 @@ export function createCounselorsRouter(db: Db): Router {
           //
           // Mask identity theo viewer: therapist cung xem duoc mask cua therapist
           // khac, chi therapist tu xem chinh minh moi thay full.
-          const viewerRole = (req.user!.role as Role | undefined) ?? null;
-          const viewerId = req.user!.id ?? null;
+          // `viewerRole`/`viewerId` khai bao o ngoai closure `cachedRead`.
           const counselors: MatchableCounselor[] = profiles.map(
             (p) =>
               ({
@@ -218,17 +229,39 @@ export function createCounselorsRouter(db: Db): Router {
               }) as MatchableCounselor,
           );
 
+          // Điểm đánh giá lấy từ `client_intakes` — KHÔNG tin query string.
+          //
+          // Lý do: `?phq9Score=17` là do client tự khai, nên client có thể tự
+          // khai điểm 0 để né bước đánh giá, và supervisor mất thông tin để
+          // duyệt. Chỉ supervisor/admin được ghi đè qua `?phq9Score=` để xem
+          // kịch bản "nếu ca nặng hơn thì sao" khi cân nhắc bác sĩ.
+          const savedIntake = await intakeService.findByClientId(targetClientId);
+          const isReviewViewer = viewerRole === 'supervisor' || viewerRole === 'admin';
+          const effectivePhq9 =
+            isReviewViewer && q.phq9Score !== undefined
+              ? q.phq9Score
+              : (savedIntake?.phq9Score ?? 0);
+          const effectiveGad7 =
+            isReviewViewer && q.gad7Score !== undefined
+              ? q.gad7Score
+              : (savedIntake?.gad7Score ?? 0);
+          const effectiveCrisis =
+            isReviewViewer && q.crisis !== undefined ? q.crisis : savedIntake?.phq9Crisis;
+          const intakeText = q.intakeText ?? savedIntake?.intakeText ?? undefined;
+          const ageGroup = q.ageGroup ?? savedIntake?.ageGroup ?? undefined;
+
           const specialtyNeeded =
             q.specialtyNeeded.length > 0
               ? q.specialtyNeeded
-              : suggestSpecialty(q.phq9Score ?? 0, q.intakeText);
+              : suggestSpecialty(effectivePhq9, intakeText);
           const populations =
-            q.populations.length > 0 ? q.populations : suggestPopulations(q.intakeText, q.ageGroup);
+            q.populations.length > 0 ? q.populations : suggestPopulations(intakeText, ageGroup);
 
           const ranked = rankCounselors(counselors, {
             specialtyNeeded,
-            phq9Score: q.phq9Score,
-            crisis: q.crisis,
+            phq9Score: effectivePhq9,
+            gad7Score: effectiveGad7,
+            crisis: effectiveCrisis,
             populations,
             preferredFormat: q.preferredFormat,
           });
@@ -237,17 +270,35 @@ export function createCounselorsRouter(db: Db): Router {
           // Query 1 lan cac counselorId ma clientId da decline; loai khoi list.
           // Note: counselor da duoc ASSIGN qua claim/reassign van hien (co the la
           // nguoi tot nhat cho case nay) — chi `declined` bi loai.
-          const declinedIds = new Set(await service.listDeclinedCounselorIds(clientId));
+          const declinedIds = new Set(await service.listDeclinedCounselorIds(targetClientId));
           const filtered =
             declinedIds.size > 0
               ? ranked.filter((c) => !declinedIds.has(c.id))
               : ranked;
 
+          // `concerns` / `penaltyTotal` là đánh giá nội bộ dành cho supervisor
+          // và therapist khi duyệt. Gửi cho client sẽ vô tình ám chỉ bác sĩ
+          // "không đủ chuyên môn" — gây lo lắng mà không giúp họ chọn.
+          const canSeeConcerns =
+            viewerRole === 'supervisor' || viewerRole === 'therapist' || viewerRole === 'admin';
+          const serialized = filtered.map((c) => {
+            const { concerns, penaltyTotal, requiresSupervision, breakdown, ...rest } = c;
+            return canSeeConcerns
+              ? { ...rest, concerns, penaltyTotal, requiresSupervision, breakdown }
+              : { ...rest, breakdown };
+          });
+
           return {
-            counselors: filtered,
+            counselors: serialized,
             specialtyNeeded,
             populations,
             excludedDeclinedCount: declinedIds.size,
+            /**
+             * Client chưa làm đánh giá thì chưa nên xem gợi ý — mọi thứ chỉ là
+             * "đa chuyên môn". FE dùng cờ này để chặn và mời làm `/client/intake`
+             * thay vì hiện danh sách chung chung.
+             */
+            hasIntake: savedIntake !== null && savedIntake.completedAt !== null,
           };
         },
         120, // 2 phut

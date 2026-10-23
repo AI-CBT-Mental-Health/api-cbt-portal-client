@@ -27,7 +27,7 @@ export type ChatSenderRole = 'client' | 'counselor';
 export interface ChatThreadRecord {
   id: string;
   clientId: string;
-  counselorId: string;
+  counselorId: string | null;
   clientAlias: string;
   lastMessageAt: string | null;
   clientUnreadCount: number;

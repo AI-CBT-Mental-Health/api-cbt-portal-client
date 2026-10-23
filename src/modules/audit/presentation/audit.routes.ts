@@ -34,8 +34,10 @@ export function createAuditRouter(db: Db): Router {
     validate({ query: listSchema }),
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof listSchema> }).validatedQuery;
-      const rows = await service.list(q);
-      res.json({ auditLogs: rows, count: rows.length });
+      // `count` = TỔNG số bản ghi khớp filter (không bị `limit` cắt), nên UI
+      // hiển thị đúng "đang xem N / tổng M" thay vì luôn "50 / 50".
+      const { rows, total } = await service.listWithTotal(q);
+      res.json({ auditLogs: rows, count: total });
     }),
   );
 
