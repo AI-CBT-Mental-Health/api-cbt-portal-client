@@ -1,18 +1,18 @@
 /**
  * Admin module — runtime toggle cho rate-limit.
  *
- * Endpoint admin tam thoi tat rate-limit (general / auth / clinical).
- * Moi thao tac deu ghi audit log va update 3 tier cache (DB + Redis +
- * hot cache in-memory) de ap dung ngay cho toan bo Node instance.
+ * Endpoint admin tạm thời tắt rate-limit (general / auth / clinical).
+ * Mỗi thao tác đều ghi audit log và update 3 tier cache (DB + Redis +
+ * hot cache in-memory) để áp dụng ngay cho toàn bộ Node instance.
  *
- * Role: chi `admin` moi duoc phep (admin/supervisor KHONG — supervisor
- * can xem stats, nhung khong duoc override policy bao mat).
+ * Role: chỉ `admin` mới được phép (admin/supervisor KHÔNG — supervisor
+ * có xem stats, nhưng không được override policy bảo mật).
  *
- * Luu y bao mat:
- * - Reason bat buoc (>= 5 ky tu, <= 500) → audit trail day du.
- * - exp xỉrpiry optional, nhung neu co thi khong du qua khu (< 1 phut)
- *   tranh user dat lo luon sai.
- * - Kham sat IP + User-Agent de truy vet.
+ * Lưu ý bảo mật:
+ * - Reason bắt buộc (>= 5 ký tự, <= 500) → audit trail đầy đủ.
+ * - expiry optional, nhưng nếu có thì không được quá khứ (< 1 phút)
+ *   tránh user đặt lỗ luôn sai.
+ * - Khám sát IP + User-Agent để truy vết.
  *
  * ## Pha 2 — đã migrate sang Drizzle
  *
@@ -54,14 +54,14 @@ const toggleSchema = z.object({
   key: z.enum(RATE_LIMIT_KEYS),
   enabled: z.boolean(),
   reason: z.string().min(5).max(500),
-  /** ISO datetime — neu dat phai it nhat 60 giay trong tuong lai. */
+  /** ISO datetime — nếu đặt phải ít nhất 60 giây trong tương lai. */
   expiresAt: z
     .string()
     .datetime()
     .optional()
     .refine(
       (v) => !v || new Date(v).getTime() > Date.now() + 60_000,
-      { message: 'expiresAt phai cach hien tai it nhat 60 giay' },
+      { message: 'expiresAt phải cách hiện tại ít nhất 60 giây' },
     ),
 });
 
@@ -93,7 +93,7 @@ export function createRateLimitAdminRouter(db: Db): Router {
 
   /**
    * GET /api/v1/admin/rate-limit/config
-   * Tra ve state hien tai cua ca 3 limiter (DB read-through).
+   * Trả về state hiện tại của cả 3 limiter (DB read-through).
    */
   router.get(
     '/config',
@@ -137,7 +137,7 @@ export function createRateLimitAdminRouter(db: Db): Router {
    * 2. UPSERT row trong DB.
    * 3. SET Redis key `ratelimit:config:<key>` voi TTL 10 phut.
    * 4. Ghi audit log qua `AuditService.record`.
-   * 5. Tra ve state moi.
+   * 5. Trả về state mới.
    */
   router.patch(
     '/toggle',
@@ -148,13 +148,13 @@ export function createRateLimitAdminRouter(db: Db): Router {
       const body = req.body as ToggleInput;
       const actor = req.user;
       if (!actor) {
-        // requireAuth da dam bao, nhung TypeScript can guard.
+        // requireAuth đã đảm bảo, nhưng TypeScript cần guard.
         throw new Error('req.user missing — requireAuth must run before this handler');
       }
 
-      // 1. UPSERT row DB. expiresAt co the undefined → SQL null.
-      //    Dùng raw SQL de upsert (migration da seed 3 row fixed id,
-      //    nen can UPDATE neu ton tai, INSERT neu chua).
+      // 1. UPSERT row DB. expiresAt có thể undefined → SQL null.
+      //    Dùng raw SQL để upsert (migration đã seed 3 row fixed id,
+      //    nên cần UPDATE nếu tồn tại, INSERT nếu chưa).
       const expiresAtSql = body.expiresAt
         ? new Date(body.expiresAt).toISOString()
         : null;
@@ -190,9 +190,9 @@ export function createRateLimitAdminRouter(db: Db): Router {
         END
       `);
 
-      // 2. Cap nhat hot cache + Redis.
+      // 2. Cập nhật hot cache + Redis.
       const expiresAtMs = body.expiresAt ? new Date(body.expiresAt).getTime() : null;
-      // Update hot cache thong qua dynamic import (tranh vong import module).
+      // Update hot cache thông qua dynamic import (tránh vòng import module).
       const cfg = await import('../../../core/http/rateLimitConfig.js');
       cfg.setRateLimitState(body.key, {
         isDisabled: body.enabled,
@@ -211,7 +211,7 @@ export function createRateLimitAdminRouter(db: Db): Router {
         } catch (err) {
           logger.warn(
             { err: (err as Error).message, key: body.key },
-            'rate-limit toggle: Redis SETEX failed (hot cache van dang active)',
+            'rate-limit toggle: Redis SETEX failed (hot cache vẫn đang active)',
           );
         }
       }
@@ -284,7 +284,7 @@ function serializeState(row: RateLimitRow | undefined): SerializedState {
   };
 }
 
-/** Lay IP tu trusted proxy (Express `trust proxy` da set 1). */
+/** Lấy IP từ trusted proxy (Express `trust proxy` đã set 1). */
 function getClientIp(req: { headers: Record<string, string | string[] | undefined> }): string | null {
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.length > 0) return xff.split(',')[0]?.trim() ?? null;

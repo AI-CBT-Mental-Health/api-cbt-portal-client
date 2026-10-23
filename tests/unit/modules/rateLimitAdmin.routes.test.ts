@@ -1,15 +1,15 @@
 /**
  * Admin route `/admin/rate-limit` — unit test (mock route handler level).
  *
- * Vi du khong can DB that. Test:
+ * Ví dụ không cần DB thật. Test:
  * - Validation: reason < 5 ky tu → 400.
- * - Validation: key khong hop le → 400.
- * - Validation: expiresAt khong phai ISO datetime → 400.
+ * - Validation: key không hợp lệ → 400.
+ * - Validation: expiresAt không phải ISO datetime → 400.
  * - Service toggle duoc goi voi payload da normalize.
- * - GET service tra ve day du 3 state.
+ * - GET service trả về đầy đủ 3 state.
  *
- * NOTE: File nay test PURE validation schema va service contract, khong
- * test full Express stack (do PREFIX + CSRF + supertest can integration
+ * NOTE: File này test PURE validation schema và service contract, không
+ * test full Express stack (do PREFIX + CSRF + supertest cần integration
  * test that — duoc cover boi harness). Viết bằng schema parse + mock
  * service để test nhanh, deterministic.
  *
@@ -27,7 +27,7 @@ const ToggleSchema = z.object({
 });
 
 const GetConfigSchema = z.object({
-  // GET khong co body, schema rong de test future query params.
+  // GET không có body, schema rỗng để test future query params.
 }).strict();
 
 const toggleSpy = vi.fn();
@@ -121,12 +121,12 @@ describe('toggle schema validation', () => {
 });
 
 describe('GET config contract (service layer)', () => {
-  it('service tra 3 key, schema cho phep query string rong', () => {
+  it('service trả 3 key, schema cho phép query string rỗng', () => {
     const q = GetConfigSchema.safeParse({});
     expect(q.success).toBe(true);
   });
 
-  it('service getAllState tra shape day du 3 key (contract)', async () => {
+  it('service getAllState trả shape đầy đủ 3 key (contract)', async () => {
     const out = await fakeService.getAllState();
     for (const k of ['general', 'auth', 'clinical']) {
       expect(out).toHaveProperty(k);
@@ -155,7 +155,7 @@ describe('PATCH toggle contract (service layer)', () => {
     expect(toggleSpy).toHaveBeenCalledWith(body);
   });
 
-  it('response shape tra ve state day du', async () => {
+  it('response shape trả về state đầy đủ', async () => {
     const out = await fakeService.toggle({
       key: 'general',
       enabled: true,

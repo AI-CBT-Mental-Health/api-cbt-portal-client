@@ -1,11 +1,11 @@
 /**
  * DB loader cho `rateLimitConfig.refreshRateLimitConfig`.
  *
- * Lay 1 row tu bang `rate_limit_settings`, map sang `RateLimitHotState`.
+ * Lấy 1 row từ bảng `rate_limit_settings`, map sang `RateLimitHotState`.
  *
  * Tach rieng de:
- * - Unit test khong can DB that (mock loader).
- * - Worker auto re-enable co the goi truc tiep khong qua cache layer.
+ * - Unit test không cần DB thật (mock loader).
+ * - Worker auto re-enable có thể gọi trực tiếp không qua cache layer.
  *
  * ## Pha 2 — đã migrate sang Drizzle
  *
@@ -31,7 +31,7 @@ import {
 } from '../../database/rateLimitKeys.js';
 import type { RateLimitHotState } from './rateLimitConfig.js';
 
-/** Doc 1 row tu DB, tra null neu khong ton tai. */
+/** Đọc 1 row từ DB, trả null nếu không tồn tại. */
 export async function loadKeyFromDb(
   db: Db,
   key: RateLimitKey,
@@ -55,7 +55,7 @@ export async function loadKeyFromDb(
   return rowToState(row);
 }
 
-/** Doc tat ca 3 key 1 query (parallel-friendly qua Promise.all). */
+/** Đọc tất cả 3 key trong 1 query (parallel-friendly qua Promise.all). */
 export async function loadAllFromDb(
   db: Db,
 ): Promise<Array<{ key: RateLimitKey; state: RateLimitHotState | null }>> {
@@ -79,7 +79,7 @@ function rowToState(row: {
 }
 
 /**
- * Functional loader (Closure capture `Db`) dung cho
+ * Functional loader (Closure capture `Db`) dùng cho
  * `rateLimitConfig.refreshRateLimitConfig({ loadFromDb })`.
  */
 export function makeDbLoader(
@@ -89,7 +89,7 @@ export function makeDbLoader(
 }
 
 /**
- * Default loader — phai setup sau khi `Db` san sang. Route handler
+ * Default loader — phải setup sau khi `Db` sẵn sàng. Route handler
  * module-level config goi `setDefaultDb()` luc startup.
  */
 let _db: Db | null = null;
@@ -98,8 +98,8 @@ export function setDefaultDb(db: Db): void {
 }
 
 /**
- * Lazy functional loader su dung default `Db`. Tra ve state enabled
- * neu `Db` chua san (fail-open — an toan hon fail-closed).
+ * Lazy functional loader sử dụng default `Db`. Trả về state enabled
+ * nếu `Db` chưa sẵn sàng (fail-open — an toàn hơn fail-closed).
  */
 export async function loadFromDb(
   key: RateLimitKey,

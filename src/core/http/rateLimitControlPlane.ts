@@ -12,6 +12,16 @@
  * endpoint toggle vẫn nên đi qua bình thường — chúng là request quản trị,
  * không phải traffic người dùng.
  *
+ * ## Vì sao `/auth/csrf` cũng phải miễn
+ *
+ * FE lấy CSRF token qua `GET /auth/csrf` trước mọi request đổi state
+ * (signed double-submit cookie). Endpoint này **không** nằm trong
+ * `CSRF_EXEMPT_PATHS` (chỉ exempt CSRF *check*, không exempt *limiter*).
+ *
+ * Nếu `/auth/csrf` bị general limiter chặn → không lấy được token → mọi PATCH
+ * đổi state trả 403 "CSRF token không hợp lệ" → admin vẫn không bật lại
+ * được. Đây là deadlock thứ 2, cùng gốc với deadlock thứ 1.
+ *
  * ## Cách sửa
  *
  * Route bảo vệ (control-plane) được miễn trừ khỏi `general` limiter. Các
@@ -21,8 +31,8 @@
  * ## Tại sao không dùng `req.user.role === 'admin'`
  *
  * Nếu miễn trừ theo role thì kẻ tấn công đã đăng nhập (bất kỳ admin nào) đều
- * né được limiter. Miễn trừ theo **path** giữ hẹp: chỉ đúng 2 endpoint
- * quản lý rate-limit là bypass, mọi request khác vẫn bị đếm.
+ * né được limiter. Miễn trừ theo **path** giữ hẹp: chỉ đúng vài endpoint
+ * quản trị là bypass, mọi request khác vẫn bị đếm.
  */
 
 /**
@@ -34,6 +44,8 @@
 const CONTROL_PLANE_PATHS = [
   '/admin/rate-limit/config',
   '/admin/rate-limit/toggle',
+  /** Cấp CSRF token — dependency bắt buộc của PATCH toggle. */
+  '/auth/csrf',
 ] as const;
 
 /** Prefix API để so khớp path tuyệt đối. */

@@ -5,7 +5,7 @@
  * 1. REDIS_ENABLED=false (set lai trong setup) — `refreshRateLimitConfig`
  *    se load thang DB (mock qua `dataSource.query`).
  * 2. REDIS OFF → skip middleware check still works (always-disabled = false).
- * 3. REDIS ON + ioredis-mock → refresh doc dung key tren Redis.
+ * 3. REDIS ON + ioredis-mock → refresh đọc đúng key trên Redis.
  *
  * isRateLimitDisabled / setRateLimitState test doc/ghi hot cache in-memory.
  *
@@ -51,26 +51,26 @@ describe('rateLimitConfig — hot cache (in-memory)', () => {
     resetRateLimitHotCache();
   });
 
-  it('isRateLimitDisabled tra false khi cache rong (mac dinh enabled)', () => {
+  it('isRateLimitDisabled trả false khi cache rỗng (mặc định enabled)', () => {
     for (const k of RATE_LIMIT_KEYS) {
       expect(isRateLimitDisabled(k)).toBe(false);
     }
   });
 
-  it('setRateLimitState(isDisabled=true) → isRateLimitDisabled tra true', () => {
+  it('setRateLimitState(isDisabled=true) → isRateLimitDisabled trả true', () => {
     setRateLimitState('general', { isDisabled: true, expiresAt: null });
     expect(isRateLimitDisabled('general')).toBe(true);
-    expect(isRateLimitDisabled('auth')).toBe(false); // key khac khong bi anh huong
+    expect(isRateLimitDisabled('auth')).toBe(false); // key khác không bị ảnh hưởng
   });
 
-  it('3 key don lap — set 1, 2 con lai khong bi anh huong', () => {
+  it('3 key độc lập — set 1, 2 còn lại không bị ảnh hưởng', () => {
     setRateLimitState('auth', { isDisabled: true, expiresAt: null });
     expect(isRateLimitDisabled('general')).toBe(false);
     expect(isRateLimitDisabled('auth')).toBe(true);
     expect(isRateLimitDisabled('clinical')).toBe(false);
   });
 
-  it('expiresAt da qua → tra false (auto re-enabled)', () => {
+  it('expiresAt đã qua → trả false (auto re-enabled)', () => {
     setRateLimitState('clinical', {
       isDisabled: true,
       expiresAt: Date.now() - 1_000, // 1 giay truoc
@@ -78,7 +78,7 @@ describe('rateLimitConfig — hot cache (in-memory)', () => {
     expect(isRateLimitDisabled('clinical')).toBe(false);
   });
 
-  it('expiresAt chua qua → tra true', () => {
+  it('expiresAt chưa qua → trả true', () => {
     setRateLimitState('general', {
       isDisabled: true,
       expiresAt: Date.now() + 60_000, // 1 phut sau
@@ -86,18 +86,18 @@ describe('rateLimitConfig — hot cache (in-memory)', () => {
     expect(isRateLimitDisabled('general')).toBe(true);
   });
 
-  it('expiresAt=null → tra true (khong co auto re-enable)', () => {
+  it('expiresAt=null → trả true (không có auto re-enable)', () => {
     setRateLimitState('auth', { isDisabled: true, expiresAt: null });
     expect(isRateLimitDisabled('auth')).toBe(true);
   });
 
-  it('setRateLimitState(isDisabled=false) → clear → isRateLimitDisabled tra false', () => {
+  it('setRateLimitState(isDisabled=false) → clear → isRateLimitDisabled trả false', () => {
     setRateLimitState('general', { isDisabled: true, expiresAt: null });
     setRateLimitState('general', { isDisabled: false, expiresAt: null });
     expect(isRateLimitDisabled('general')).toBe(false);
   });
 
-  it('getAllRateLimitStates tra snapshot cho 3 key', () => {
+  it('getAllRateLimitStates trả snapshot cho 3 key', () => {
     setRateLimitState('general', { isDisabled: true, expiresAt: null });
     const states = getAllRateLimitStates();
     expect(states).toHaveLength(3);
@@ -116,8 +116,8 @@ describe('rateLimitConfig — refresh (Redis cache layer)', () => {
     resetRateLimitHotCache();
   });
 
-  it('refresh doc dung key tren Redis cho 3 limiter', async () => {
-    // Mock Redis tra payload disabled cho `general`, con lai enabled.
+  it('refresh đọc đúng key trên Redis cho 3 limiter', async () => {
+    // Mock Redis trả payload disabled cho `general`, còn lại enabled.
     mockRedisGet.mockImplementation((key: string) => {
       if (key === 'ratelimit:config:general') {
         return Promise.resolve(
@@ -137,7 +137,7 @@ describe('rateLimitConfig — refresh (Redis cache layer)', () => {
 
     await refreshRateLimitConfig();
 
-    // Verify Redis da bi query dung 3 key.
+    // Verify Redis đã bị query đúng 3 key.
     const queriedKeys = mockRedisGet.mock.calls.map((c) => c[0]);
     expect(queriedKeys).toContain('ratelimit:config:general');
     expect(queriedKeys).toContain('ratelimit:config:auth');
@@ -148,7 +148,7 @@ describe('rateLimitConfig — refresh (Redis cache layer)', () => {
     expect(isRateLimitDisabled('clinical')).toBe(true);
   });
 
-  it('refresh khong throw khi Redis tra null (miss), fallback giu state enabled', async () => {
+  it('refresh không throw khi Redis trả null (miss), fallback giữ state enabled', async () => {
     mockRedisGet.mockResolvedValue(null); // Redis miss toan bo
     await expect(refreshRateLimitConfig()).resolves.toBeUndefined();
     expect(isRateLimitDisabled('general')).toBe(false);

@@ -1,12 +1,12 @@
 /**
  * Rate-limit middleware.
  *
- * 3 limiter cho 3 nhom route: `general` (toan API), `auth` (chong
- * brute-force), `clinical` (ghi du lieu lam sang — bien dong).
+ * 3 limiter cho 3 nhóm route: `general` (toàn API), `auth` (chống
+ * brute-force), `clinical` (ghi dữ liệu lâm sàng — biến động).
  *
- * Moi limiter co the bi admin tam tat qua UI (xem
+ * Mỗi limiter có thể bị admin tạm tắt qua UI (xem
  * `src/modules/admin/presentation/rateLimitAdmin.routes.ts`). Gate
- * `skip()` la O(1) (doc `Map` in-memory) — khong query DB moi request.
+ * `skip()` là O(1) (đọc `Map` in-memory) — không query DB mỗi request.
  */
 import { rateLimit, type RateLimitRequestHandler } from 'express-rate-limit';
 import type { Request, Response } from 'express';
@@ -25,14 +25,14 @@ function buildLimiter(
     windowMs: env.RATE_LIMIT_WINDOW_MINUTES * 60 * 1000,
     limit: max,
     /**
-     * Admin toggle: neu `isRateLimitDisabled(key)` → bo qua middleware hoan
-     * toan, request di tiep. Default (cache rong) → false → ap dung limiter
-     * nhu cu. Tra O(1) vi doc `Map` in-memory, khong I/O.
+     * Admin toggle: nếu `isRateLimitDisabled(key)` → bỏ qua middleware hoàn
+     * toàn, request đi tiếp. Default (cache rỗng) → false → áp dụng limiter
+     * như cũ. Trả O(1) vì đọc `Map` in-memory, không I/O.
      *
-     * `general` limiter la global (`app.use`) → apply cho ca control-plane
-     * endpoint `/admin/rate-limit/*`. Neu khong mien tru, admin da vuot quota
-     * se bi chan 429 ngay tai endpoint bo rate-limit → deadlock (khong tai
-     * bat lai duoc). Xem `rateLimitControlPlane.ts`.
+     * `general` limiter là global (`app.use`) → áp cho cả control-plane
+     * endpoint `/admin/rate-limit/*` và `/auth/csrf`. Nếu không miễn trừ,
+     * admin đã vượt quota sẽ bị chặn 429 ngay tại endpoint bỏ rate-limit →
+     * deadlock (không tài bật lại được). Xem `rateLimitControlPlane.ts`.
      */
     skip: (req) =>
       isRateLimitDisabled(key) ||
@@ -45,23 +45,23 @@ function buildLimiter(
   });
 }
 
-/** Limiter chung cho toan API. */
+/** Limiter chung cho toàn API. */
 export const generalLimiter = buildLimiter(
   'general',
   env.RATE_LIMIT_MAX,
-  'Ban thao tac qua nhanh, vui long thu lai sau',
+  'Bạn thao tác quá nhanh, vui lòng thử lại sau',
 );
 
-/** Limiter rieng cho /auth/* — chong brute-force dang nhap. */
+/** Limiter riêng cho /auth/* — chống brute-force đăng nhập. */
 export const authLimiter = buildLimiter(
   'auth',
   env.AUTH_RATE_LIMIT_MAX,
-  'So lan thu dang nhap qua nhieu, vui long thu lai sau',
+  'Số lần thử đăng nhập quá nhiều, vui lòng thử lại sau',
 );
 
-/** Limiter rieng cho ghi du lieu lam sang — bien dong, can canh giac. */
+/** Limiter riêng cho ghi dữ liệu lâm sàng — biến động, cần cảnh giác. */
 export const clinicalLimiter = buildLimiter(
   'clinical',
   env.CLINICAL_RATE_LIMIT_MAX,
-  'Ban cap nhat du lieu lam sang qua nhanh, vui long thu lai sau',
+  'Bạn cập nhật dữ liệu lâm sàng quá nhanh, vui lòng thử lại sau',
 );
