@@ -13,6 +13,7 @@ import type { Request, Response } from 'express';
 import { AppError, ERROR_CODES } from '../errors/AppError.js';
 import { env } from '../../config/env.js';
 import { isRateLimitDisabled } from './rateLimitConfig.js';
+import { isRateLimitControlPlane } from './rateLimitControlPlane.js';
 import type { RateLimitKey } from '../../database/rateLimitKeys.js';
 
 function buildLimiter(
@@ -27,8 +28,15 @@ function buildLimiter(
      * Admin toggle: neu `isRateLimitDisabled(key)` → bo qua middleware hoan
      * toan, request di tiep. Default (cache rong) → false → ap dung limiter
      * nhu cu. Tra O(1) vi doc `Map` in-memory, khong I/O.
+     *
+     * `general` limiter la global (`app.use`) → apply cho ca control-plane
+     * endpoint `/admin/rate-limit/*`. Neu khong mien tru, admin da vuot quota
+     * se bi chan 429 ngay tai endpoint bo rate-limit → deadlock (khong tai
+     * bat lai duoc). Xem `rateLimitControlPlane.ts`.
      */
-    skip: () => isRateLimitDisabled(key),
+    skip: (req) =>
+      isRateLimitDisabled(key) ||
+      (key === 'general' && isRateLimitControlPlane(req.originalUrl)),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     handler: (_req: Request, _res: Response, next) => {

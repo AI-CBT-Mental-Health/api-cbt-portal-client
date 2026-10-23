@@ -388,7 +388,14 @@ describe('Pha 3 — crisis (Drizzle)', () => {
       expect(result.severity).toBe('high');
       expect(result.hotlines[0]?.id).toBe('hotline-115');
       expect(result.hotlines[1]?.id).toBe('hotline-tong-dai-111');
-      expect(result.hotlines.length).toBe(HOTLINES.length);
+      // Không assert `length === HOTLINES.length` — bảng `crisis_resources`
+      // có thể chứa thêm hotline thật từ `npm run seed` (8 row: 115, 111,
+      // 1800-1567, 1900-1533, bvtt-dn, bvtt-hcm, bvtt-hn, text-crisis).
+      // Chỉ cần chứng minh **không lọc** ⇒ mọi hotline trong DB đều được trả.
+      expect(result.hotlines.length).toBeGreaterThanOrEqual(HOTLINES.length);
+      for (const h of HOTLINES) {
+        expect(result.hotlines.map((x) => x.id)).toContain(h.id);
+      }
     });
   });
 
