@@ -1,35 +1,30 @@
 /**
- * Quiz module — ngan hang cau hoi, gan bai, cham diem.
+ * Quiz module — ngân hàng câu hỏi, gán bài, chấm điểm.
  *
- * Client chi lam bai duoc bai duoc gan cho chinh minh va KHONG duoc xem
- * dap an truocc khi nop. `payload` cua cau chi duoc gui khi da nop xong va
- * quiz cho phep feedback (`showFeedback`).
+ * Client chỉ làm bài được bài được gán cho chính mình và KHÔNG được xem
+ * đáp án trước khi nộp. `payload` của câu chỉ được gửi khi đã nộp xong và
+ * quiz cho phép feedback (`showFeedback`).
+ *
+ * ## Pha 3 — đã migrate sang Drizzle
+ *
+ * Route giờ chỉ validate → gọi `QuizService` → trả DTO. Trước đây chứa
+ * `createQueryBuilder().getMany()`, `relations: { quiz: true }` và các
+ * transaction gán bài hàng loạt. Xem `QuizService.ts` cho bảng ánh xạ đầy đủ
+ * hành vi TypeORM → Drizzle.
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-import { AppError } from '../../../core/errors/AppError.js';
-import { AuditService } from '../../audit/application/AuditService.js';
-import { Quiz, QuizAssignment, QuizAttempt, QuizQuestion, User } from '../../../database/entities/index.js';
-import { gradeQuiz } from '../domain/grader.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
+import { type Db } from '../../../database/db.js';
+import { QuizService } from '../application/QuizService.js';
 import { QUIZ_QUESTION_TYPES } from '../../../config/constants.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
-
-/**
- * `quiz-assignments.json` cua FE luu slug ngan (`depression-cbt`) trong khi
- * curriculum trong DB dung id day du. Seed giu nguyen gia tri nen route dich 1
- * chieu de FE khong phai ghep 2 he id bang tay.
- */
-const FE_COURSE_ID_ALIASES: Record<string, string> = {
-  'depression-cbt': 'curriculum-depression-001',
-  'anxiety-cbt': 'curriculum-anxiety-001',
-  'ptsd-cbt': 'curriculum-panic-ptsd-001',
-};
 
 const listQuizSchema = z.object({
   quizId: z.string().max(64).optional(),
@@ -83,39 +78,10 @@ const createQuizSchema = z.object({
   questions: z.array(questionSchema).min(1),
 });
 
-/**
- * Cau hoi gui cho client phai che dap an.
- * Chi gui payload khi `reveal` = true (sau khi nop va quiz cho feedback).
- */
-function toPublicQuestion(q: QuizQuestion, reveal: boolean): Record<string, unknown> {
-  if (reveal) return { ...q };
-  const payload = { ...(q.payload ?? {}) };
-  delete payload.correctOptionId;
-  delete payload.correctOptionIds;
-  delete payload.correct;
-  delete payload.correctOrder;
-  delete payload.correctSequence;
-  delete payload.correctHotspotIds;
-  delete payload.correctAnswers;
-  return {
-    id: q.id,
-    quizId: q.quizId,
-    type: q.type,
-    prompt: q.prompt,
-    points: q.points,
-    topic: q.topic,
-    payload,
-  };
-}
-
-export function createQuizRouter(dataSource: DataSource): Router {
+export function createQuizRouter(db: Db): Router {
   const router = Router();
-  const quizRepo = dataSource.getRepository(Quiz);
-  const questionRepo = dataSource.getRepository(QuizQuestion);
-  const assignmentRepo = dataSource.getRepository(QuizAssignment);
-  const attemptRepo = dataSource.getRepository(QuizAttempt);
-  const userRepo = dataSource.getRepository(User);
-  const audit = new AuditService(dataSource);
+  const service = new QuizService(db);
+  const audit = new DrizzleAuditService(db);
 
   /** GET /api/v1/quizzes — danh sach quiz + so cau. */
   router.get(
@@ -123,17 +89,8 @@ export function createQuizRouter(dataSource: DataSource): Router {
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (_req, res) => {
-      const quizzes = await quizRepo.find({ relations: { questions: true } });
-      res.json({
-        quizzes: quizzes.map((q) => ({
-          id: q.id,
-          title: q.title,
-          description: q.description,
-          passingScore: q.passingScore,
-          showFeedback: q.showFeedback,
-          questionCount: q.questions?.length ?? 0,
-        })),
-      });
+      const quizzes = await service.listQuizzes();
+      res.json({ quizzes });
     }),
   );
 
@@ -144,32 +101,19 @@ export function createQuizRouter(dataSource: DataSource): Router {
     ALL_ROLES,
     validate({ query: listQuizSchema }),
     asyncHandler(async (req, res) => {
-      const q = (req as unknown as { validatedQuery: z.infer<typeof listQuizSchema> }).validatedQuery;
+      const q = (req as unknown as { validatedQuery: z.infer<typeof listQuizSchema> })
+        .validatedQuery;
 
-      const where: Record<string, unknown> = {};
-      if (req.user!.role === 'client') {
-        where.clientId = req.user!.id;
-      } else if (q.clientId) {
-        where.clientId = q.clientId;
-      }
-      if (q.quizId) where.quizId = q.quizId;
-      if (q.status) where.status = q.status;
-
-      const assignments = await assignmentRepo.find({
-        where: where as never,
-        relations: { quiz: true },
-        order: { createdAt: 'DESC' },
-        take: q.limit,
-      } as never);
-
-      res.json({
-        assignments: assignments.map((a) => ({
-          ...a,
-          // FE hien `courseId` de gan bai theo curriculum cua buoi hoc.
-          courseId: FE_COURSE_ID_ALIASES[a.courseId ?? ''] ?? a.courseId,
-          quizTitle: a.quiz?.title ?? null,
-        })),
+      const assignments = await service.listAssignments({
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        clientId: q.clientId,
+        quizId: q.quizId,
+        status: q.status,
+        limit: q.limit,
       });
+
+      res.json({ assignments });
     }),
   );
 
@@ -182,24 +126,10 @@ export function createQuizRouter(dataSource: DataSource): Router {
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (req, res) => {
-      const quizId = req.params.id as string;
-      const quiz = await quizRepo.findOneBy({ id: quizId });
-      if (!quiz) throw AppError.notFound('quiz');
-
-      if (req.user!.role === 'client') {
-        const assigned = await assignmentRepo.exists({
-          where: { quizId, clientId: req.user!.id },
-        });
-        if (!assigned) {
-          throw AppError.forbidden('Ban chua duoc gan bai kiem tra nay');
-        }
-      }
-
-      const questions = await questionRepo.find({
-        where: { quizId },
-        order: { createdAt: 'ASC' },
+      const { quiz, questions } = await service.getQuizForClient(req.params.id as string, {
+        id: req.user!.id,
+        role: req.user!.role,
       });
-
       res.json({
         quiz: {
           id: quiz.id,
@@ -208,7 +138,7 @@ export function createQuizRouter(dataSource: DataSource): Router {
           passingScore: quiz.passingScore,
           showFeedback: quiz.showFeedback,
         },
-        questions: questions.map((q) => toPublicQuestion(q, false)),
+        questions,
       });
     }),
   );
@@ -221,55 +151,19 @@ export function createQuizRouter(dataSource: DataSource): Router {
     validate({ body: assignSchema }),
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof assignSchema>;
-
-      if (!(await quizRepo.exists({ where: { id: body.quizId } }))) {
-        throw AppError.notFound('quiz');
-      }
+      const therapistId = req.user?.id ?? null;
 
       // `clientIds` (gán cả nhóm) được ưu tiên; fallback `clientId` cho client cũ.
       const clientIds = body.clientIds ?? (body.clientId ? [body.clientId] : []);
-      // Loại trùng để một bệnh nhân không nhận 2 bài giống nhất trong cùng lần gán.
-      const uniqueClientIds = [...new Set(clientIds)];
 
-      // Kiểm tra tồn tại trước khi mở transaction: báo 404 rõ ràng cho client
-      // sai thay vì để FK constraint nổ lên thành lỗi 500.
-      const foundClients = await userRepo
-        .createQueryBuilder('u')
-        .where('u.id IN (:...ids)', { ids: uniqueClientIds })
-        .getMany();
-      const foundIds = new Set(foundClients.map((u) => u.id));
-      const missing = uniqueClientIds.filter((id) => !foundIds.has(id));
-      if (missing.length > 0) {
-        throw AppError.notFound(`client: ${missing.join(', ')}`);
-      }
-
-      const questions = await questionRepo.find({ where: { quizId: body.quizId } });
-      const maxScore = questions.reduce((sum, q) => sum + q.points, 0);
-
-      // Gán trong transaction: nếu một client sai làm cả lô rollback, không để
-      // lọt ra trạng thái "đã giao cho N/người" mà UI báo thành công.
-      const therapistId = req.user?.id ?? null;
-      const now = Date.now();
-      const assignments = await dataSource.transaction(async (manager) => {
-        const created = await manager.getRepository(QuizAssignment).save(
-          uniqueClientIds.map((clientId, index) =>
-            manager.getRepository(QuizAssignment).create({
-              id: `qa-${now}-${index}-${Math.random().toString(36).slice(2, 7)}`,
-              therapistId,
-              clientId,
-              clientName: body.clientName ?? null,
-              courseId: FE_COURSE_ID_ALIASES[body.courseId ?? ''] ?? body.courseId ?? null,
-              sessionId: body.sessionId ?? null,
-              quizId: body.quizId,
-              dueDate: body.dueDate ?? null,
-              status: 'assigned',
-              score: null,
-              maxScore,
-              completedAt: null,
-            }),
-          ),
-        );
-        return created;
+      const assignments = await service.assign({
+        quizId: body.quizId,
+        clientIds,
+        clientName: body.clientName ?? null,
+        courseId: body.courseId ?? null,
+        sessionId: body.sessionId ?? null,
+        dueDate: body.dueDate ? body.dueDate.toISOString() : null,
+        therapistId,
       });
 
       await audit.record({
@@ -280,8 +174,8 @@ export function createQuizRouter(dataSource: DataSource): Router {
         metadata: {
           quizId: body.quizId,
           clientCount: assignments.length,
-          clientIds: uniqueClientIds,
-          maxScore,
+          clientIds: [...new Set(clientIds)],
+          maxScore: assignments[0]?.maxScore ?? 0,
         },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
@@ -309,67 +203,14 @@ export function createQuizRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof submitSchema>;
 
-      const assignment = await assignmentRepo.findOne({
-        where: { id: body.assignmentId },
-        relations: { quiz: true },
+      const result = await service.submit({
+        assignmentId: body.assignmentId,
+        answers: body.answers,
+        startedAt: body.startedAt ? body.startedAt.toISOString() : null,
+        actor: { id: req.user!.id, role: req.user!.role },
       });
-      if (!assignment) throw AppError.notFound('quiz assignment');
 
-      if (req.user!.role === 'client' && assignment.clientId !== req.user!.id) {
-        throw AppError.forbidden('Ban chi duoc nop bai cua chinh minh');
-      }
-
-      const questions = await questionRepo.find({ where: { quizId: assignment.quizId } });
-      const result = gradeQuiz(
-        questions,
-        body.answers,
-        { passingScore: assignment.quiz?.passingScore ?? 70 },
-      );
-
-      const attemptId = `qat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const attempt = await attemptRepo.save(
-        attemptRepo.create({
-          id: attemptId,
-          assignmentId: assignment.id,
-          startedAt: body.startedAt ?? null,
-          submittedAt: new Date(),
-          score: result.score,
-          maxScore: result.total,
-          passed: result.passed,
-          // Dap an benh nhan la du lieu lam sang — chi luu trong DB, khong vao log.
-          responses: body.answers,
-        }),
-      );
-
-      // Assignment giu diem % de danh sach bai nhanh.
-      await assignmentRepo.update(
-        { id: assignment.id },
-        {
-          status: 'completed',
-          score: result.percent,
-          maxScore: 100,
-          completedAt: new Date(),
-        } as never,
-      );
-
-      const reveal = assignment.quiz?.showFeedback !== 'never';
-
-      res.status(201).json({
-        attemptId: attempt.id,
-        score: result.score,
-        maxScore: result.total,
-        percent: result.percent,
-        passed: result.passed,
-        perQuestion: reveal
-          ? result.perQuestion
-          : result.perQuestion.map((p) => ({
-              id: p.id,
-              type: p.type,
-              isCorrect: p.isCorrect,
-              earned: p.earned,
-              points: p.points,
-            })),
-      });
+      res.status(201).json(result);
     }),
   );
 
@@ -382,47 +223,41 @@ export function createQuizRouter(dataSource: DataSource): Router {
     validate({ body: createQuizSchema }),
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof createQuizSchema>;
-      const id = `qz-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      const quiz = await quizRepo.save(
-        quizRepo.create({
-          id,
-          title: body.title,
-          description: body.description ?? null,
-          passingScore: body.passingScore,
-          showFeedback: body.showFeedback,
-        }),
-      );
-
-      await questionRepo.save(
-        body.questions.map((q, index) =>
-          questionRepo.create({
-            id: `${id}-q${index + 1}`,
-            quizId: id,
-            type: q.type,
-            prompt: q.prompt,
-            points: q.points,
-            explanation: q.explanation ?? null,
-            topic: q.topic ?? null,
-            // Cau cua counselor chi danh cho chinh counselor do xem.
-            scope: req.user!.id,
-            payload: q.payload,
-            createdById: req.user!.id ?? null,
-          }),
-        ),
-      );
+      const created = await service.createQuiz({
+        title: body.title,
+        description: body.description ?? null,
+        passingScore: body.passingScore,
+        showFeedback: body.showFeedback,
+        questions: body.questions.map((q) => ({
+          type: q.type,
+          prompt: q.prompt,
+          points: q.points,
+          explanation: q.explanation ?? null,
+          topic: q.topic ?? null,
+          payload: q.payload,
+        })),
+        createdBy: req.user!.id,
+      });
 
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',
         entity: 'quiz',
-        entityId: id,
-        metadata: { questionCount: body.questions.length },
+        entityId: created.id,
+        metadata: { questionCount: created.questionCount },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      res.status(201).json({ ...quiz, questionCount: body.questions.length });
+      res.status(201).json({
+        id: created.id,
+        title: body.title,
+        description: body.description ?? null,
+        passingScore: body.passingScore,
+        showFeedback: body.showFeedback,
+        questionCount: created.questionCount,
+      });
     }),
   );
 
@@ -432,25 +267,25 @@ export function createQuizRouter(dataSource: DataSource): Router {
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (req, res) => {
-      const id = req.params.id as string;
-      const assignment = await assignmentRepo.findOne({
-        where: { id },
-        relations: { quiz: true, attempts: true },
+      const detail = await service.getAssignment(req.params.id as string, {
+        id: req.user!.id,
+        role: req.user!.role,
       });
-      if (!assignment) throw AppError.notFound('quiz assignment');
 
-      if (req.user!.role === 'client' && assignment.clientId !== req.user!.id) {
-        throw AppError.forbidden('Ban chi duoc xem bai cua chinh minh');
-      }
-
-      res.json({ assignment });
+      res.json({
+        assignment: {
+          ...detail.assignment,
+          quiz: detail.quiz,
+          attempts: detail.attempts,
+        },
+      });
     }),
   );
 
   /**
    * GET /api/v1/quizzes/assignments/:id/result — cham lai bai da nop.
    *
-   * Van de: `QuizAttempt` luu diem + `responses` nhung KHONG luu `perQuestion`.
+   * Van de: `QuizAttempt` luu diem + `responses` nhug KHONG luu `perQuestion`.
    * Tham vien can xem chi tiet tung cau de ngoi chuyen sau buoi, nen phai cham
    * lai tu `responses` bang chinh `gradeQuiz` — dung bo cham, khong viet them
    * mot `gradeQuiz` thu hai (hai ban se lech nhau ngay thoi diem dau tien).
@@ -464,55 +299,11 @@ export function createQuizRouter(dataSource: DataSource): Router {
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (req, res) => {
-      const id = req.params.id as string;
-      const assignment = await assignmentRepo.findOne({
-        where: { id },
-        relations: { quiz: true, attempts: true },
+      const result = await service.getResult(req.params.id as string, {
+        id: req.user!.id,
+        role: req.user!.role,
       });
-      if (!assignment) throw AppError.notFound('quiz assignment');
-
-      if (req.user!.role === 'client' && assignment.clientId !== req.user!.id) {
-        throw AppError.forbidden('Ban chi duoc xem ket qua cua chinh minh');
-      }
-
-      const attempts = [...(assignment.attempts ?? [])].sort(
-        (a, b) => new Date(b.submittedAt ?? 0).getTime() - new Date(a.submittedAt ?? 0).getTime(),
-      );
-      const latest = attempts[0] ?? null;
-
-      if (!latest) {
-        // Chua nop → khong phai loi, chi la chua co du lieu.
-        res.json({ result: null, attemptCount: 0 });
-        return;
-      }
-
-      const questions = await questionRepo.find({
-        where: { quizId: assignment.quizId },
-        order: { createdAt: 'ASC' },
-      });
-      const graded = gradeQuiz(questions, latest.responses, {
-        passingScore: assignment.quiz?.passingScore ?? 70,
-      });
-      const reveal = assignment.quiz?.showFeedback !== 'never';
-
-      res.json({
-        attemptId: latest.id,
-        submittedAt: latest.submittedAt,
-        score: graded.score,
-        total: graded.total,
-        percent: graded.percent,
-        passed: graded.passed,
-        perQuestion: reveal
-          ? graded.perQuestion
-          : graded.perQuestion.map((p) => ({
-              id: p.id,
-              type: p.type,
-              isCorrect: p.isCorrect,
-              earned: p.earned,
-              points: p.points,
-            })),
-        attemptCount: attempts.length,
-      });
+      res.json(result);
     }),
   );
 

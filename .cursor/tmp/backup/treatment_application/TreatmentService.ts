@@ -1,0 +1,697 @@
+/**
+ * Treatment service — curricula, sessions, enrollments.
+ *
+ * ## Pha 3 — đã migrate sang Drizzle
+ *
+ * Nhận `Db` thay vì `DataSource`. Năm hành vi của TypeORM phải viết tay:
+ *
+ * | Hành vi TypeORM | Cách làm ở đây |
+ * | --- | --- |
+ * | `@DeleteDateColumn` tự thêm `deleted_at IS NULL` | `isNull(deletedAt)` **tường minh** ở mọi query đọc |
+ * | `relations: { sessions: true }` | 2 query: curriculum + `curriculum_sessions` theo `curriculumId` (`IN` + map) |
+ * | `relations: { client: true }` (enrollment) | `innerJoin(users)` để lấy `fullName` — nhưng **không** dùng `.top()` sau join |
+ * | `simple-json` (`targetSpecialty`, `techniques`, `objectives`, `agenda`, `populationSuitability`) | `ntext` → `JSON.stringify` khi ghi, `parseJsonArray()` khi đọc |
+ * | `softDelete()` | UPDATE `deleted_at` — **không** xoá hẳn (dữ liệu đã gán cho bệnh nhân) |
+ *
+ * ## Vì sao `curriculum_sessions` đọc bằng 2 query thay vì join
+ *
+ * Driver MSSQL của Drizzle 1.0 RC không expose `.top()`/`.limit()` trên select
+ * có `join` (xem `QuizService` — cùng lỗi type). Ngoài ra `sessions` là quan
+ * hệ 1-N, join sẽ nhân bản row curriculum theo số buổi. Đọc 2 query rồi
+ * ghép trong JS vừa tránh lỗi type vừa rẻ hơn.
+ *
+ * ## Cache
+ *
+ * Route giữ nguyên lớp cache (`cachedRead` / `cacheInvalidate`) — service
+ * chỉ lo phần truy cận DB. Cache key và TTL không đổi.
+ */
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+
+import { AppError } from '../../../core/errors/AppError.js';
+import { type Db, withTx } from '../../../database/db.js';
+import {
+  curriculumSessions,
+  curriculumTemplates,
+  enrollments,
+  handoutSubmissions,
+  treatmentCurricula,
+  users,
+} from '../../../database/drizzle/schema.js';
+import {
+  calculateCurriculumProgress,
+  nextSessionAfter,
+  recommendCurricula,
+  recommendSessionCount,
+  type Curriculum as CurriculumShape,
+} from '../domain/curriculum.js';
+
+/** Row `treatment_curricula` đọc từ DB. */
+export type CurriculumRow = typeof treatmentCurricula.$inferSelect;
+/** Row `curriculum_sessions` đọc từ DB. */
+export type CurriculumSessionRow = typeof curriculumSessions.$inferSelect;
+/** Row `curriculum_templates` đọc từ DB. */
+export type CurriculumTemplateRow = typeof curriculumTemplates.$inferSelect;
+/** Row `enrollments` đọc từ DB. */
+export type EnrollmentRow = typeof enrollments.$inferSelect;
+
+/** Curriculum kèm sessions — shape trả về cho client. */
+export interface CurriculumWithSessions extends Record<string, unknown> {
+  id: string;
+  title: string;
+  sessions: CurriculumSessionRow[];
+}
+
+export class TreatmentService {
+  constructor(private readonly db: Db) {}
+
+  /* ------------------------------------------------------------- curricula */
+
+  /**
+   * Danh sách curriculum kèm sessions.
+   *
+   * @param filter.mine - chỉ curriculum do counselor đang đăng nhập soạn.
+   * @param filter.counselorId - lọc theo tác giả (ghi đè `mine` nếu có).
+   * @param filter.limit - `take` của TypeORM → `.top(limit)`.
+   */
+  async listCurricula(filter: {
+    mine: boolean;
+    counselorId?: string;
+    actorId: string;
+    limit: number;
+  }): Promise<CurriculumWithSessions[]> {
+    const conditions = [isNull(treatmentCurricula.deletedAt)];
+
+    // `mine` và `counselorId` cùng lọc theo `authorCounselorId` — `counselorId`
+    // ưu tiên vì cụ thể hơn.
+    const authorId = filter.counselorId ?? (filter.mine ? filter.actorId : undefined);
+    if (authorId) conditions.push(eq(treatmentCurricula.authorCounselorId, authorId));
+
+    const rows = await this.db
+      .select()
+      .top(filter.limit)
+      .from(treatmentCurricula)
+      .where(and(...conditions))
+      .orderBy(asc(treatmentCurricula.createdAt));
+
+    return this.attachSessions(rows);
+  }
+
+  /** Chi tiết curriculum + enrollment của nó. */
+  async getCurriculum(id: string): Promise<{
+    curriculum: CurriculumWithSessions;
+    enrollments: Array<{
+      id: string;
+      clientId: string;
+      clientName: string | null;
+      status: string;
+      progress: number;
+      startedAt: string | null;
+    }>;
+  }> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(treatmentCurricula)
+      .where(and(eq(treatmentCurricula.id, id), isNull(treatmentCurricula.deletedAt)));
+
+    const curriculum = rows[0];
+    if (!curriculum) throw AppError.notFound('curriculum');
+
+    const [withSessions] = await this.attachSessions([curriculum]);
+    const enrollmentRows = await this.listEnrollmentsByCurriculum(id);
+
+    return { curriculum: withSessions!, enrollments: enrollmentRows };
+  }
+
+  /**
+   * Ranking curriculum theo client.
+   *
+   * `hasCrisis=true` bị đánh dấu không phù hợp (Provider Guide: cần ổn định
+   * trước, Brief CBT không phải là can thiệp khủng hoảng).
+   */
+  async recommend(input: {
+    phq9Score?: number;
+    populations: string[];
+    specialtyNeeded: string[];
+    preferredFormat?: string;
+    hasCrisis: boolean;
+    limit: number;
+  }): Promise<{
+    recommendations: Array<{ curriculum: unknown; score: number; validation: unknown }>;
+    sessionCount: ReturnType<typeof recommendSessionCount> | null;
+  }> {
+    const rows = await this.db
+      .select()
+      .from(treatmentCurricula)
+      .where(isNull(treatmentCurricula.deletedAt));
+
+    const withSessions = await this.attachSessions(rows);
+    const recommendations = recommendCurricula(
+      withSessions.map((c) => toShape(c)),
+      {
+        phq9Score: input.phq9Score,
+        populations: input.populations,
+        specialtyNeeded: input.specialtyNeeded,
+        preferredFormat: input.preferredFormat,
+        hasCrisis: input.hasCrisis,
+      },
+      input.limit,
+    );
+
+    return {
+      recommendations: recommendations.map((r) => ({
+        curriculum: withSessions.find((c) => c.id === r.curriculum.id) ?? r.curriculum,
+        score: r.score,
+        validation: r.validation,
+      })),
+      sessionCount: input.phq9Score != null ? recommendSessionCount(input.phq9Score) : null,
+    };
+  }
+
+  /** Template curriculum để clone. */
+  async listTemplates(): Promise<CurriculumTemplateRow[]> {
+    return this.db
+      .select()
+      .from(curriculumTemplates)
+      .where(isNull(curriculumTemplates.deletedAt));
+  }
+
+  /* -------------------------------------------------------------- sessions */
+
+  /**
+   * Buổi tiếp theo cho 1 client đã enroll.
+   *
+   * Một bài nộp = một buổi đã xong. Dùng curriculum session của bài nộp gần
+   * nhất để suy ra số buổi.
+   */
+  async nextSession(curriculumId: string, clientId: string): Promise<{
+    nextSession: number;
+    reason: string;
+    progress: number;
+    objectives: string[];
+  }> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(treatmentCurricula)
+      .where(and(eq(treatmentCurricula.id, curriculumId), isNull(treatmentCurricula.deletedAt)));
+
+    const curriculum = rows[0];
+    if (!curriculum) throw AppError.notFound('curriculum');
+
+    const [withSessions] = await this.attachSessions([curriculum]);
+
+    const submissions = await this.db
+      .select()
+      .from(handoutSubmissions)
+      .where(
+        and(eq(handoutSubmissions.clientId, clientId), isNull(handoutSubmissions.deletedAt)),
+      )
+      .orderBy(asc(handoutSubmissions.createdAt));
+
+    const completed = submissions.map((s, index) => ({
+      sessionNumber: index + 1,
+      status: s.status === 'draft' ? 'draft' : 'submitted',
+    }));
+
+    const next = nextSessionAfter(toShape(withSessions!), completed);
+    const session = withSessions!.sessions.find((s) => s.number === next.nextSession);
+
+    return {
+      ...next,
+      progress: calculateCurriculumProgress(toShape(withSessions!), completed),
+      objectives: session ? parseJsonArray<string>(session.objectives) : [],
+    };
+  }
+
+  /* ---------------------------------------------------------------- write */
+
+  /**
+   * Tạo curriculum + sessions.
+   *
+   * Ghi trong `withTx`: curriculum và sessions phải cùng có hoặc cùng không —
+   * curriculum không có buổi thì `/next` không xác định được buổi kế tiếp.
+   */
+  async createCurriculum(params: {
+    title: string;
+    shortTitle: string | null;
+    summary: string | null;
+    targetSpecialty: string[];
+    minSeverity: string;
+    maxSeverity: string;
+    populationSuitability: string[];
+    sessionDurationMin: number;
+    format: string;
+    techniques: string[];
+    source: string | null;
+    sessions: Array<{
+      number: number;
+      title: string;
+      durationMin: number | null;
+      objectives: string[];
+      agenda: string[];
+    }>;
+    authorCounselorId: string | null;
+  }): Promise<CurriculumWithSessions> {
+    const id = `cur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+
+    await withTx(async (tx) => {
+      await tx.insert(treatmentCurricula).values({
+        id,
+        title: params.title,
+        shortTitle: params.shortTitle,
+        summary: params.summary,
+        targetSpecialty: JSON.stringify(params.targetSpecialty),
+        minSeverity: params.minSeverity,
+        maxSeverity: params.maxSeverity,
+        populationSuitability: JSON.stringify(params.populationSuitability),
+        sessionCount: params.sessions.length,
+        sessionDurationMin: params.sessionDurationMin,
+        format: params.format,
+        techniques: JSON.stringify(params.techniques),
+        source: params.source,
+        templateId: null,
+        authorCounselorId: params.authorCounselorId,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await tx.insert(curriculumSessions).values(
+        params.sessions.map((s) => ({
+          id: `cs-${id}-${s.number}`,
+          curriculumId: id,
+          number: s.number,
+          title: s.title,
+          durationMin: s.durationMin ?? params.sessionDurationMin,
+          objectives: JSON.stringify(s.objectives),
+          agenda: JSON.stringify(s.agenda),
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+    });
+
+    const [curriculum] = await this.attachSessions([await this.requireCurriculumRow(id)]);
+    return curriculum!;
+  }
+
+  /**
+   * Clone curriculum template.
+   *
+   * `sessions` của template nằm trong cột `ntext` (JSON) — parse trước khi
+   * dùng.
+   */
+  async cloneTemplate(templateId: string, authorCounselorId: string | null): Promise<{
+    curriculum: CurriculumWithSessions;
+  }> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(curriculumTemplates)
+      .where(and(eq(curriculumTemplates.id, templateId), isNull(curriculumTemplates.deletedAt)));
+
+    const template = rows[0];
+    if (!template) throw AppError.notFound('curriculum template');
+
+    const rawSessions = parseJsonArray<{
+      number?: number;
+      title?: string;
+      durationMin?: number | null;
+      objectives?: string[];
+      agenda?: string[];
+    }>(template.sessions);
+
+    const id = `cur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+
+    await withTx(async (tx) => {
+      await tx.insert(treatmentCurricula).values({
+        id,
+        title: template.name,
+        shortTitle: template.shortTitle,
+        summary: template.description,
+        targetSpecialty: JSON.stringify(parseJsonArray<string>(template.targetSpecialty)),
+        minSeverity: template.minSeverity,
+        maxSeverity: template.maxSeverity,
+        populationSuitability: JSON.stringify(
+          parseJsonArray<string>(template.populationSuitability),
+        ),
+        sessionCount: template.sessionCount,
+        sessionDurationMin: template.sessionDurationMin,
+        format: 'video',
+        techniques: JSON.stringify(parseJsonArray<string>(template.techniques)),
+        source: template.source,
+        templateId,
+        authorCounselorId,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      if (rawSessions.length > 0) {
+        await tx.insert(curriculumSessions).values(
+          rawSessions.map((s, index) => {
+            const number = s.number ?? index + 1;
+            return {
+              id: `cs-${id}-${number}`,
+              curriculumId: id,
+              number,
+              title: s.title ?? `Buoi ${number}`,
+              durationMin: s.durationMin ?? template.sessionDurationMin,
+              objectives: JSON.stringify(s.objectives ?? []),
+              agenda: JSON.stringify(s.agenda ?? []),
+              createdAt: now,
+              updatedAt: now,
+            };
+          }),
+        );
+      }
+    });
+
+    const row = await this.findCurriculumRow(id);
+    if (!row) throw AppError.notFound('curriculum');
+    const [curriculum] = await this.attachSessions([row]);
+    return { curriculum: curriculum! };
+  }
+
+  /**
+   * Sửa curriculum.
+   *
+   * Chỉ tác giả được sửa (admin sửa được tất cả). Curriculum seed (không có
+   * `authorCounselorId`) là read-only với counselor.
+   *
+   * `sessions` gửi lên thì **thay thế toàn bộ** danh sách; không gửi thì giữ
+   * nguyên.
+   */
+  async updateCurriculum(
+    id: string,
+    body: Record<string, unknown>,
+    actor: { id: string; role: string },
+  ): Promise<CurriculumWithSessions> {
+    const existing = await this.findCurriculumRow(id);
+    if (!existing) throw AppError.notFound('curriculum');
+
+    if (actor.role !== 'admin' && existing.authorCounselorId !== actor.id) {
+      throw AppError.forbidden('Chi tac gia curriculum moi sua duoc ban nay');
+    }
+
+    const { sessions, ...scalars } = body;
+
+    await withTx(async (tx) => {
+      if (Object.keys(scalars).length > 0) {
+        await tx
+          .update(treatmentCurricula)
+          .set({ ...encodeCurriculumFields(scalars), updatedAt: new Date().toISOString() })
+          .where(eq(treatmentCurricula.id, id));
+      }
+
+      if (sessions !== undefined) {
+        const list = sessions as Array<{
+          number: number;
+          title: string;
+          durationMin?: number | null;
+          objectives?: string[];
+          agenda?: string[];
+        }>;
+        // Xoá hết session cũ (kể cả đã soft-delete) rồi ghi lại — `number` là
+        // khoá nghiệp vụ nên thay thế cả đơn giản hơn diff.
+        await tx.delete(curriculumSessions).where(eq(curriculumSessions.curriculumId, id));
+
+        if (list.length > 0) {
+          await tx.insert(curriculumSessions).values(
+            list.map((s) => ({
+              id: `cs-${id}-${s.number}`,
+              curriculumId: id,
+              number: s.number,
+              title: s.title,
+              durationMin: s.durationMin ?? existing.sessionDurationMin,
+              objectives: JSON.stringify(s.objectives ?? []),
+              agenda: JSON.stringify(s.agenda ?? []),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            })),
+          );
+        }
+
+        await tx
+          .update(treatmentCurricula)
+          .set({ sessionCount: list.length, updatedAt: new Date().toISOString() })
+          .where(eq(treatmentCurricula.id, id));
+      }
+    });
+
+    const [curriculum] = await this.attachSessions([await this.requireCurriculumRow(id)]);
+    return curriculum!;
+  }
+
+  /**
+   * Xoá curriculum (soft delete).
+   *
+   * Dữ liệu đã gán cho bệnh nhân nên không xoá hẳn.
+   */
+  async softDeleteCurriculum(
+    id: string,
+    actor: { id: string; role: string },
+  ): Promise<void> {
+    const existing = await this.findCurriculumRow(id);
+    if (!existing) throw AppError.notFound('curriculum');
+
+    if (actor.role !== 'admin' && existing.authorCounselorId !== actor.id) {
+      throw AppError.forbidden('Chi tac gia curriculum moi xoa duoc ban nay');
+    }
+
+    const now = new Date().toISOString();
+    await this.db
+      .update(treatmentCurricula)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(eq(treatmentCurricula.id, id));
+  }
+
+  /* ----------------------------------------------------------- enrollments */
+
+  /**
+   * Kéo bệnh nhân vào curriculum.
+   *
+   * Idempotent: nếu đã có row enrollment (bất kể `active`/`completed`/
+   * `paused`/`dropped`) thì trả về row cũ với status 200 — counselor bấm
+   * "Giao" 2 lần liên tiếp không được tạo 2 row trùng.
+   */
+  async enroll(params: {
+    curriculumId: string;
+    clientId: string;
+    counselorId: string | null;
+  }): Promise<{ enrollment: EnrollmentRow; created: boolean }> {
+    const clientRows = await this.db
+      .select({ id: users.id })
+      .top(1)
+      .from(users)
+      .where(and(eq(users.id, params.clientId), isNull(users.deletedAt)));
+    if (clientRows.length === 0) throw AppError.notFound('client');
+
+    const curriculumRows = await this.db
+      .select({ id: treatmentCurricula.id })
+      .top(1)
+      .from(treatmentCurricula)
+      .where(
+        and(eq(treatmentCurricula.id, params.curriculumId), isNull(treatmentCurricula.deletedAt)),
+      );
+    if (curriculumRows.length === 0) throw AppError.notFound('curriculum');
+
+    const existing = await this.db
+      .select()
+      .top(1)
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.clientId, params.clientId),
+          eq(enrollments.curriculumId, params.curriculumId),
+          isNull(enrollments.deletedAt),
+        ),
+      )
+      .orderBy(desc(enrollments.createdAt));
+
+    const found = existing[0];
+    if (found) return { enrollment: found, created: false };
+
+    const id = `en-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+
+    await this.db.insert(enrollments).values({
+      id,
+      clientId: params.clientId,
+      curriculumId: params.curriculumId,
+      counselorId: params.counselorId,
+      status: 'active',
+      progress: 0,
+      startedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(enrollments)
+      .where(eq(enrollments.id, id));
+
+    return { enrollment: rows[0] as EnrollmentRow, created: true };
+  }
+
+  /** Enrollment của 1 client. */
+  async listEnrollmentsByClient(clientId: string): Promise<EnrollmentRow[]> {
+    return this.db
+      .select()
+      .from(enrollments)
+      .where(and(eq(enrollments.clientId, clientId), isNull(enrollments.deletedAt)))
+      .orderBy(desc(enrollments.createdAt));
+  }
+
+  /* ---------------------------------------------------------------- private */
+
+  /** Curriculum row (chưa xoá). */
+  private async findCurriculumRow(id: string): Promise<CurriculumRow | null> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(treatmentCurricula)
+      .where(and(eq(treatmentCurricula.id, id), isNull(treatmentCurricula.deletedAt)));
+    return (rows[0]) ?? null;
+  }
+
+  /**
+   * Curriculum row (chưa xoá) — ném 404 nếu không có.
+   *
+   * Dùng sau khi ghi: row vừa `insert` chắc chắn tồn tại, nhưng nếu có
+   * trigger/constraint nào đó xoá nó thì phải trả 404 chứ không trả `null` cho
+   * route (route sẽ crash khi đọc `.sessions`).
+   */
+  private async requireCurriculumRow(id: string): Promise<CurriculumRow> {
+    const row = await this.findCurriculumRow(id);
+    if (!row) throw AppError.notFound('curriculum');
+    return row;
+  }
+
+  /**
+   * Gắn sessions cho danh sách curriculum.
+   *
+   * 2 query thay vì join: driver MSSQL không cho `.top()` sau join, và join 1-N
+   * sẽ nhân bản row curriculum.
+   */
+  private async attachSessions(rows: CurriculumRow[]): Promise<CurriculumWithSessions[]> {
+    if (rows.length === 0) return [];
+
+    const ids = rows.map((r) => r.id);
+    const sessions = await this.db
+      .select()
+      .from(curriculumSessions)
+      .where(and(inArray(curriculumSessions.curriculumId, ids), isNull(curriculumSessions.deletedAt)))
+      .orderBy(asc(curriculumSessions.number));
+
+    const byCurriculum = new Map<string, CurriculumSessionRow[]>();
+    for (const s of sessions) {
+      const list = byCurriculum.get(s.curriculumId) ?? [];
+      list.push(s);
+      byCurriculum.set(s.curriculumId, list);
+    }
+
+    return rows.map((r) => ({ ...r, sessions: byCurriculum.get(r.id) ?? [] }));
+  }
+
+  /** Enrollment của curriculum, kèm tên client. */
+  private async listEnrollmentsByCurriculum(curriculumId: string): Promise<
+    Array<{
+      id: string;
+      clientId: string;
+      clientName: string | null;
+      status: string;
+      progress: number;
+      startedAt: string | null;
+    }>
+  > {
+    // Tách 2 query: select có `join` thì không dùng được `.top()`.
+    const rows = await this.db
+      .select()
+      .from(enrollments)
+      .where(
+        and(eq(enrollments.curriculumId, curriculumId), isNull(enrollments.deletedAt)),
+      );
+
+    const clientIds = [...new Set(rows.map((e) => e.clientId))];
+    const nameRows =
+      clientIds.length > 0
+        ? await this.db
+            .select({ id: users.id, fullName: users.fullName })
+            .from(users)
+            .where(inArray(users.id, clientIds))
+        : [];
+    const nameById = new Map(nameRows.map((u) => [u.id, u.fullName]));
+
+    return rows.map((e) => ({
+      id: e.id,
+      clientId: e.clientId,
+      clientName: nameById.get(e.clientId) ?? null,
+      status: e.status,
+      progress: e.progress,
+      startedAt: e.startedAt,
+    }));
+  }
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+/**
+ * Row curriculum → shape mà `domain/curriculum.ts` mong đợi.
+ *
+ * `targetSpecialty`/`populationSuitability` là `ntext` (JSON) nên phải parse.
+ */
+function toShape(c: CurriculumWithSessions): CurriculumShape {
+  return {
+    id: c.id,
+    minSeverity: c.minSeverity as string,
+    maxSeverity: c.maxSeverity as string,
+    populationSuitability: parseJsonArray<string>(c.populationSuitability as string | null),
+    targetSpecialty: parseJsonArray<string>(c.targetSpecialty as string | null),
+    format: c.format as string,
+    sessionCount: c.sessionCount as number,
+    sessions: ((c.sessions ?? [])).map((s) => ({
+      number: s.number,
+      title: s.title,
+      durationMin: s.durationMin ?? undefined,
+      objectives: parseJsonArray<string>(s.objectives),
+    })),
+  };
+}
+
+/**
+ * `ntext` chứa JSON array → array.
+ *
+ * Nuốt lỗi parse: dữ liệu JSON hỏng không được làm sập endpoint danh sách
+ * curriculum — phần còn lại vẫn dùng được.
+ */
+export function parseJsonArray<T>(raw: string | null | undefined): T[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Serialize các cột `ntext` của curriculum trước khi ghi.
+ *
+ * `simple-json` của TypeORM tự làm bước này; Drizzle ghi thẳng nên nếu bỏ qua
+ * sẽ lưu chuỗi `"a,b"` (do `String(array)`) thay vì JSON hợp lệ.
+ */
+function encodeCurriculumFields(
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...fields };
+  for (const col of ['targetSpecialty', 'populationSuitability', 'techniques'] as const) {
+    const value = out[col];
+    if (value === undefined || value === null) continue;
+    out[col] = JSON.stringify(value);
+  }
+  return out;
+}

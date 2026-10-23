@@ -4,29 +4,24 @@
  * Curriculum khong chua bai tap soan san: Provider Guide quy dinh bai tap
  * phu thuoc benh nhan va do bac si quyet dinh o tung buoi. `nextSessionAfter()`
  * chi xac dinh buoi ke tiep, KHONG gan bai tap.
+ *
+ * ## Pha 3 — đã migrate sang Drizzle
+ *
+ * Nhận `Db` thay vì `DataSource`. Route giờ chỉ validate → gọi
+ * `TreatmentService` → trả DTO. Xem `TreatmentService.ts` cho bảng ánh xạ đầy
+ * đủ hành vi TypeORM → Drizzle.
+ *
+ * Lớp cache (`cachedRead` / `cacheInvalidate`) **giữ nguyên** — service chỉ lo
+ * phần truy cận DB, cache key và TTL không đổi.
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-import { AppError } from '../../../core/errors/AppError.js';
-import { AuditService } from '../../audit/application/AuditService.js';
-import {
-  CurriculumSession,
-  CurriculumTemplate,
-  Enrollment,
-  HandoutSubmission,
-  TreatmentCurriculum,
-  User,
-} from '../../../database/entities/index.js';
-import {
-  calculateCurriculumProgress,
-  nextSessionAfter,
-  recommendCurricula,
-  recommendSessionCount,
-  type Curriculum as CurriculumShape,
-} from '../domain/curriculum.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
+import { type Db } from '../../../database/db.js';
+import { TreatmentService } from '../application/TreatmentService.js';
 import {
   cachedRead,
   cacheInvalidate,
@@ -50,10 +45,9 @@ const listSchema = z.object({
  * `schedule.json` / `quiz-assignments.json` của FE từng dùng slug ngắn làm
  * `courseId` (`depression-cbt`) trong khi `curricula.json` dùng id đầy đủ
  * (`curriculum-depression-001`). Seed giữ nguyên giá trị trong cột nên hai hệ
- * id vẫn còn lẫn lộn trong DB. Module `therapy-sessions` da co helper
- * `resolveCourseId` de dich 1 chieu, nen module nay khong can nua.
+ * id vẫn còn lẫn lộn trong DB. Module `therapy-sessions` đã có helper
+ * `resolveCourseId` để dịch 1 chiều, nên module này không cần nữa.
  */
-
 const recommendSchema = z.object({
   clientId: z.string().max(64).optional(),
   phq9Score: z.coerce.number().int().min(0).max(27).optional(),
@@ -70,6 +64,14 @@ const recommendSchema = z.object({
   limit: z.coerce.number().int().min(1).max(10).default(3),
 });
 
+const sessionSchema = z.object({
+  number: z.number().int().min(1),
+  title: z.string().min(1).max(500),
+  durationMin: z.number().int().min(5).max(240).nullable().optional(),
+  objectives: z.array(z.string().max(1000)).default([]),
+  agenda: z.array(z.string().max(1000)).default([]),
+});
+
 const createSchema = z.object({
   title: z.string().min(1).max(500),
   shortTitle: z.string().max(255).nullable().optional(),
@@ -82,17 +84,7 @@ const createSchema = z.object({
   format: z.string().max(32).default('video'),
   techniques: z.array(z.string().max(200)).default([]),
   source: z.string().max(500).nullable().optional(),
-  sessions: z
-    .array(
-      z.object({
-        number: z.number().int().min(1),
-        title: z.string().min(1).max(500),
-        durationMin: z.number().int().min(5).max(240).nullable().optional(),
-        objectives: z.array(z.string().max(1000)).default([]),
-        agenda: z.array(z.string().max(1000)).default([]),
-      }),
-    )
-    .min(1),
+  sessions: z.array(sessionSchema).min(1),
 });
 
 const updateSchema = z.object({
@@ -107,18 +99,7 @@ const updateSchema = z.object({
   format: z.string().max(32).optional(),
   techniques: z.array(z.string().max(200)).optional(),
   source: z.string().max(500).nullable().optional(),
-  sessions: z
-    .array(
-      z.object({
-        number: z.number().int().min(1),
-        title: z.string().min(1).max(500),
-        durationMin: z.number().int().min(5).max(240).nullable().optional(),
-        objectives: z.array(z.string().max(1000)).default([]),
-        agenda: z.array(z.string().max(1000)).default([]),
-      }),
-    )
-    .min(1)
-    .optional(),
+  sessions: z.array(sessionSchema).min(1).optional(),
 });
 
 const enrollSchema = z.object({
@@ -127,31 +108,10 @@ const enrollSchema = z.object({
   counselorId: z.string().max(64).nullable().optional(),
 });
 
-export function createTreatmentRouter(dataSource: DataSource): Router {
+export function createTreatmentRouter(db: Db): Router {
   const router = Router();
-  const curriculumRepo = dataSource.getRepository(TreatmentCurriculum);
-  const sessionRepo = dataSource.getRepository(CurriculumSession);
-  const templateRepo = dataSource.getRepository(CurriculumTemplate);
-  const enrollmentRepo = dataSource.getRepository(Enrollment);
-  const submissionRepo = dataSource.getRepository(HandoutSubmission);
-  const userRepo = dataSource.getRepository(User);
-  const audit = new AuditService(dataSource);
-
-  const toShape = (c: TreatmentCurriculum): CurriculumShape => ({
-    id: c.id,
-    minSeverity: c.minSeverity,
-    maxSeverity: c.maxSeverity,
-    populationSuitability: c.populationSuitability ?? [],
-    targetSpecialty: c.targetSpecialty ?? [],
-    format: c.format,
-    sessionCount: c.sessionCount,
-    sessions: (c.sessions ?? []).map((s) => ({
-      number: s.number,
-      title: s.title,
-      durationMin: s.durationMin ?? undefined,
-      objectives: s.objectives ?? [],
-    })),
-  });
+  const service = new TreatmentService(db);
+  const audit = new DrizzleAuditService(db);
 
   /**
    * Invalidate toan bo cache lien quan den curricula (sau khi write xong).
@@ -189,15 +149,12 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const { data } = await cachedRead(
         cacheKey,
         async () => {
-          const curricula = await curriculumRepo.find({
-            where: {
-              ...(q.mine ? { authorCounselorId: req.user!.id } : {}),
-              ...(q.counselorId ? { authorCounselorId: q.counselorId } : {}),
-            },
-            relations: { sessions: true },
-            order: { createdAt: 'ASC' },
-            take: q.limit,
-          } as never);
+          const curricula = await service.listCurricula({
+            mine: q.mine,
+            counselorId: q.counselorId,
+            actorId: req.user!.id,
+            limit: q.limit,
+          });
           return { curricula };
         },
         600, // 10 phut
@@ -215,7 +172,7 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const { data } = await cachedRead(
         'curricula:templates',
         async () => {
-          const templates = await templateRepo.find();
+          const templates = await service.listTemplates();
           return { templates };
         },
         1800, // 30 phut
@@ -242,27 +199,15 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const { data } = await cachedRead(
         cacheKey,
         async () => {
-          const curricula = await curriculumRepo.find({ relations: { sessions: true } });
-          const recommendations = recommendCurricula(
-            curricula.map((c) => toShape(c)),
-            {
-              phq9Score: q.phq9Score,
-              populations: q.populations,
-              specialtyNeeded: q.specialtyNeeded,
-              preferredFormat: q.preferredFormat,
-              hasCrisis: q.hasCrisis,
-            },
-            q.limit,
-          );
-
-          return {
-            recommendations: recommendations.map((r) => ({
-              curriculum: curricula.find((c) => c.id === r.curriculum.id) ?? r.curriculum,
-              score: r.score,
-              validation: r.validation,
-            })),
-            sessionCount: q.phq9Score != null ? recommendSessionCount(q.phq9Score) : null,
-          };
+          const result = await service.recommend({
+            phq9Score: q.phq9Score,
+            populations: q.populations,
+            specialtyNeeded: q.specialtyNeeded,
+            preferredFormat: q.preferredFormat,
+            hasCrisis: q.hasCrisis,
+            limit: q.limit,
+          });
+          return result;
         },
         120, // 2 phut
       );
@@ -282,28 +227,7 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const { data } = await cachedRead(
         cacheKey,
         async () => {
-          const curriculum = await curriculumRepo.findOne({
-            where: { id },
-            relations: { sessions: true },
-          });
-          if (!curriculum) throw AppError.notFound('curriculum');
-
-          const enrollments = await enrollmentRepo.find({
-            where: { curriculumId: id },
-            relations: { client: true },
-          });
-
-          return {
-            curriculum,
-            enrollments: enrollments.map((e) => ({
-              id: e.id,
-              clientId: e.clientId,
-              clientName: e.client?.fullName ?? null,
-              status: e.status,
-              progress: e.progress,
-              startedAt: e.startedAt,
-            })),
-          };
+          return await service.getCurriculum(id);
         },
         600, // 10 phut
       );
@@ -321,31 +245,8 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
       const clientId =
         typeof req.query.clientId === 'string' ? req.query.clientId : req.user!.id;
 
-      const curriculum = await curriculumRepo.findOne({
-        where: { id: curriculumId },
-        relations: { sessions: true },
-      });
-      if (!curriculum) throw AppError.notFound('curriculum');
-
-      const submissions = await submissionRepo.find({
-        where: { clientId },
-        order: { createdAt: 'ASC' },
-      } as never);
-
-      // Mot bai nop = mot buoi da xong. Dung curriculum session cua ban ghi
-      // gan nhat de suy ra so buoi.
-      const completed = submissions.map((s, index) => ({
-        sessionNumber: index + 1,
-        status: s.status === 'draft' ? 'draft' : 'submitted',
-      }));
-
-      const next = nextSessionAfter(toShape(curriculum), completed);
-
-      res.json({
-        ...next,
-        progress: calculateCurriculumProgress(toShape(curriculum), completed),
-        objectives: curriculum.sessions.find((s) => s.number === next.nextSession)?.objectives ?? [],
-      });
+      const result = await service.nextSession(curriculumId, clientId);
+      res.json(result);
     }),
   );
 
@@ -357,56 +258,43 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     validate({ body: createSchema }),
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof createSchema>;
-      const id = `cur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-      const curriculum = await curriculumRepo.save(
-        curriculumRepo.create({
-          id,
-          title: body.title,
-          shortTitle: body.shortTitle ?? null,
-          summary: body.summary ?? null,
-          targetSpecialty: body.targetSpecialty,
-          minSeverity: body.minSeverity,
-          maxSeverity: body.maxSeverity,
-          populationSuitability: body.populationSuitability,
-          sessionCount: body.sessions.length,
-          sessionDurationMin: body.sessionDurationMin,
-          format: body.format,
-          techniques: body.techniques,
-          source: body.source ?? null,
-          templateId: null,
-          authorCounselorId: req.user?.id ?? null,
-        }),
-      );
-
-      const sessions = await sessionRepo.save(
-        body.sessions.map((s) =>
-          sessionRepo.create({
-            id: `cs-${id}-${s.number}`,
-            curriculumId: id,
-            number: s.number,
-            title: s.title,
-            durationMin: s.durationMin ?? curriculum.sessionDurationMin,
-            objectives: s.objectives,
-            agenda: s.agenda,
-          }),
-        ),
-      );
+      const curriculum = await service.createCurriculum({
+        title: body.title,
+        shortTitle: body.shortTitle ?? null,
+        summary: body.summary ?? null,
+        targetSpecialty: body.targetSpecialty,
+        minSeverity: body.minSeverity,
+        maxSeverity: body.maxSeverity,
+        populationSuitability: body.populationSuitability,
+        sessionDurationMin: body.sessionDurationMin,
+        format: body.format,
+        techniques: body.techniques,
+        source: body.source ?? null,
+        sessions: body.sessions.map((s) => ({
+          number: s.number,
+          title: s.title,
+          durationMin: s.durationMin ?? null,
+          objectives: s.objectives,
+          agenda: s.agenda,
+        })),
+        authorCounselorId: req.user?.id ?? null,
+      });
 
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',
         entity: 'treatment_curriculum',
-        entityId: id,
-        metadata: { sessionCount: sessions.length },
+        entityId: curriculum.id,
+        metadata: { sessionCount: curriculum.sessions.length },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
       // Write-through: invalidate list + recommended + templates (clone moi).
-      void invalidateAllCurricula(id);
+      void invalidateAllCurricula(curriculum.id);
 
-      res.status(201).json({ ...curriculum, sessions });
+      res.status(201).json(curriculum);
     }),
   );
 
@@ -417,66 +305,21 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     COUNSELOR_UP,
     asyncHandler(async (req, res) => {
       const templateId = req.params.templateId as string;
-      const template = await templateRepo.findOneBy({ id: templateId });
-      if (!template) throw AppError.notFound('curriculum template');
 
-      const id = `cur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const rawSessions = (template.sessions ?? []) as Array<{
-        number?: number;
-        title?: string;
-        durationMin?: number | null;
-        objectives?: string[];
-        agenda?: string[];
-      }>;
-
-      const curriculum = await curriculumRepo.save(
-        curriculumRepo.create({
-          id,
-          title: template.name,
-          shortTitle: template.shortTitle ?? null,
-          summary: template.description ?? null,
-          targetSpecialty: template.targetSpecialty ?? [],
-          minSeverity: template.minSeverity,
-          maxSeverity: template.maxSeverity,
-          populationSuitability: template.populationSuitability ?? [],
-          sessionCount: template.sessionCount,
-          sessionDurationMin: template.sessionDurationMin,
-          format: 'video',
-          techniques: template.techniques ?? [],
-          source: template.source,
-          templateId,
-          authorCounselorId: req.user?.id ?? null,
-        }),
-      );
-
-      if (rawSessions.length > 0) {
-        await sessionRepo.save(
-          rawSessions.map((s, index) =>
-            sessionRepo.create({
-              id: `cs-${id}-${s.number ?? index + 1}`,
-              curriculumId: id,
-              number: s.number ?? index + 1,
-              title: s.title ?? `Buoi ${(s.number ?? index + 1)}`,
-              durationMin: s.durationMin ?? template.sessionDurationMin,
-              objectives: s.objectives ?? [],
-              agenda: s.agenda ?? [],
-            }),
-          ),
-        );
-      }
+      const { curriculum } = await service.cloneTemplate(templateId, req.user?.id ?? null);
 
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'clone',
         entity: 'curriculum_template',
-        entityId: id,
+        entityId: curriculum.id,
         metadata: { templateId },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
       // Write-through: clone sinh curriculum moi → invalidate het list/rec/templates.
-      void invalidateAllCurricula(id);
+      void invalidateAllCurricula(curriculum.id);
 
       res.status(201).json(curriculum);
     }),
@@ -496,60 +339,23 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     validate({ body: updateSchema }),
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
-      const body = req.body as z.infer<typeof updateSchema>;
+      const body = req.body as Record<string, unknown>;
 
-      const existing = await curriculumRepo.findOne({
-        where: { id },
-        relations: { sessions: true },
+      const updated = await service.updateCurriculum(id, body, {
+        id: req.user!.id,
+        role: req.user!.role,
       });
-      if (!existing) throw AppError.notFound('curriculum');
-      // Admin được sửa mọi curriculum (kể cả curriculum seed do không có author),
-      // counselor chỉ được sửa curriculum do chính mình tạo.
-      if (req.user!.role !== 'admin' && existing.authorCounselorId !== req.user!.id) {
-        throw AppError.forbidden('Chi tac gia curriculum moi sua duoc ban nay');
-      }
-
-      const { sessions, ...scalars } = body;
-      const patch: Record<string, unknown> = { ...scalars };
-      if (sessions) {
-        patch.sessionCount = sessions.length;
-      }
-      if (Object.keys(patch).length > 0) {
-        await curriculumRepo.update({ id }, patch);
-      }
-
-      if (sessions) {
-        // Xoa het session cu (ke ca dang soft-delete truoc do) roi ghi lai —
-        // `number` la khoa nghiep vu nen thay the ca duoi don gian hon diff.
-        await sessionRepo.delete({ curriculumId: id });
-        await sessionRepo.save(
-          sessions.map((s) =>
-            sessionRepo.create({
-              id: `cs-${id}-${s.number}`,
-              curriculumId: id,
-              number: s.number,
-              title: s.title,
-              durationMin: s.durationMin ?? existing.sessionDurationMin,
-              objectives: s.objectives,
-              agenda: s.agenda,
-            }),
-          ),
-        );
-      }
 
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'update',
         entity: 'treatment_curriculum',
         entityId: id,
-        metadata: { fields: Object.keys(body) },
+        // Chỉ liệt kê field **thật sự** được gửi — body có key `undefined` vẫn
+        // bị đếm là "đã đổi" nếu dùng `Object.keys(body)`.
+        metadata: { fields: Object.keys(body).filter((k) => body[k] !== undefined) },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
-      });
-
-      const updated = await curriculumRepo.findOne({
-        where: { id },
-        relations: { sessions: true },
       });
 
       // Write-through: PATCH doi noi dung → invalidate detail + list + recommended.
@@ -571,15 +377,8 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     COUNSELOR_UP,
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
-      const existing = await curriculumRepo.findOneBy({ id });
-      if (!existing) throw AppError.notFound('curriculum');
-      // Admin được xoá mọi curriculum (kể cả curriculum seed), counselor chỉ
-      // được xoá curriculum do chính mình tạo.
-      if (req.user!.role !== 'admin' && existing.authorCounselorId !== req.user!.id) {
-        throw AppError.forbidden('Chi tac gia curriculum moi xoa duoc ban nay');
-      }
 
-      await curriculumRepo.softDelete({ id });
+      await service.softDeleteCurriculum(id, { id: req.user!.id, role: req.user!.role });
 
       await audit.record({
         actorId: req.user?.id ?? null,
@@ -599,49 +398,29 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
 
   /** POST /api/v1/curricula/enroll — keo lai benh nhan vao curriculum. */
   router.post(
-    '/enroll',    requireAuth,
+    '/enroll',
+    requireAuth,
     COUNSELOR_UP,
     validate({ body: enrollSchema }),
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof enrollSchema>;
-      if (!(await userRepo.exists({ where: { id: body.clientId } }))) {
-        throw AppError.notFound('client');
-      }
-      if (!(await curriculumRepo.exists({ where: { id: body.curriculumId } }))) {
-        throw AppError.notFound('curriculum');
-      }
 
-      // Tránh duplicate enrollments: counselor bấm "Giao" 2 lần liên tiếp
-      // không được tạo 2 row enrollment trùng `clientId+curriculumId`. Nếu
-      // đã có row active/completed/paused/dropped → trả về 200 + row cũ
-      // (idempotent). Nếu không có → tạo mới ở trạng thái 'active'.
-      const existing = await enrollmentRepo.findOne({
-        where: { clientId: body.clientId, curriculumId: body.curriculumId },
-        order: { createdAt: 'DESC' },
+      const { enrollment, created } = await service.enroll({
+        curriculumId: body.curriculumId,
+        clientId: body.clientId,
+        counselorId: body.counselorId ?? req.user?.id ?? null,
       });
-      if (existing) {
-        // Idempotent: trả về row hiện tại, status 200 (không phải 201).
-        return res.status(200).json(existing);
-      }
 
-      const id = `en-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const enrollment = await enrollmentRepo.save(
-        enrollmentRepo.create({
-          id,
-          clientId: body.clientId,
-          curriculumId: body.curriculumId,
-          counselorId: body.counselorId ?? req.user?.id ?? null,
-          status: 'active',
-          progress: 0,
-          startedAt: new Date(),
-        }),
-      );
+      if (!created) {
+        // Idempotent: trả về row hiện tại, status 200 (không phải 201).
+        return res.status(200).json(enrollment);
+      }
 
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',
         entity: 'enrollment',
-        entityId: id,
+        entityId: enrollment.id,
         metadata: { clientId: body.clientId, curriculumId: enrollment.curriculumId },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
@@ -657,11 +436,8 @@ export function createTreatmentRouter(dataSource: DataSource): Router {
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (req, res) => {
-      const rows = await enrollmentRepo.find({
-        where: { clientId: req.params.clientId as string },
-        order: { createdAt: 'DESC' },
-      });
-      res.json({ enrollments: rows });
+      const enrollments = await service.listEnrollmentsByClient(req.params.clientId as string);
+      res.json({ enrollments });
     }),
   );
 
