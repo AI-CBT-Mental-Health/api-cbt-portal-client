@@ -10,16 +10,44 @@
  *  - Moi truong input deu qua Zod `.strict()` → chan mass-assignment.
  *  - `id` do server sinh, khong tin client.
  *  - Soft delete qua `deleted_at` (co s san trong moi bang).
+ *
+ * ## Pha 3 — đã migrate sang Drizzle
+ *
+ * Nhận `Db` thay vì `DataSource`. Ba điểm khác biệt so với TypeORM:
+ *
+ * | Điều TypeORM làm | Cách làm ở đây |
+ * | --- | --- |
+ * | `getRepository(spec.table)` với tên bảng là chuỗi | registry `CONTENT_WRITABLE` map tên → table object (allowlist đóng) |
+ * | `@DeleteDateColumn` tự lọc row đã xoá | `isNull(deletedAt)` tường minh ở mọi query đọc |
+ * | `dataSource.transaction()` cho reorder | `withTx(db, …)` |
+ *
+ * Cột `ntext` (`fields`, `outcomes`, `languages`, `sessions`, `payload`) phải
+ * `JSON.stringify` khi ghi và parse khi đọc — TypeORM dùng `simple-json` nên
+ * tự làm việc này, Drizzle thì không.
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { AuditService } from '../../audit/application/AuditService.js';
-import { QuizQuestion } from '../../../database/entities/index.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
+import { type Db, withTx } from '../../../database/db.js';
+import {
+  articles,
+  courses,
+  counselorProfiles,
+  crisisResources,
+  faq,
+  handoutDefinitions,
+  howItWorks,
+  partners,
+  platformStats,
+  quizQuestions,
+  testimonials,
+} from '../../../database/drizzle/schema.js';
 import { QUIZ_QUESTION_TYPES, type Role } from '../../../config/constants.js';
 
 /** Chi quan tri vien va giam sat duoc sua noi dung dung chung. */
@@ -28,8 +56,27 @@ const CONTENT_EDITOR = roleGuard('admin', 'supervisor');
 /**
  * Shape 1 cau hoi ngan hang tra ve frontend.
  */
-function toBankQuestion(q: QuizQuestion): Record<string, unknown> {
-  const payload = (q.payload ?? {});
+type BankQuestionRow = {
+  id: string;
+  type: string;
+  prompt: string;
+  points: number;
+  explanation: string | null;
+  topic: string | null;
+  scope: string;
+  createdBy: string | null;
+  /** Cột `ntext` — chuỗi JSON thô, parse trước khi trả. */
+  payload: string | null;
+};
+
+/**
+ * Chuẩn hoá row `quiz_questions` → shape FE đọc.
+ *
+ * `payload` được `...spread` **cuối cùng** để các key trong payload có thể
+ * ghi đè field gốc — giữ đúng hành vi của bản TypeORM (cũng spread cuối).
+ */
+function toBankQuestion(q: BankQuestionRow): Record<string, unknown> {
+  const payload = parseJsonObject(q.payload);
   return {
     id: q.id,
     type: q.type,
@@ -38,20 +85,12 @@ function toBankQuestion(q: QuizQuestion): Record<string, unknown> {
     explanation: q.explanation,
     topic: q.topic,
     scope: q.scope,
-    createdBy: q.createdById ?? null,
-    status: (payload.status) ?? 'published',
-    clonedFrom: (payload.clonedFrom) ?? null,
+    // Entity TypeORM gọi cột `created_by` là `createdById`; FE đọc `createdBy`.
+    createdBy: q.createdBy ?? null,
+    status: payload.status ?? 'published',
+    clonedFrom: payload.clonedFrom ?? null,
     ...payload,
   };
-}
-
-/** Bang + schema viet, dinh nghia duy nhat cho route nao duoc ghi. */
-interface ContentTableSpec {
-  table: string;
-  key: string;
-  create: z.ZodType<Record<string, unknown>>;
-  update: z.ZodType<Record<string, unknown>>;
-  writer?: ReturnType<typeof roleGuard>;
 }
 
 /**
@@ -59,17 +98,91 @@ interface ContentTableSpec {
  * {key, label, type, required?, placeholder?}. Schema cu (z.record) không
  * khớp dữ liệu thật trong DB — fix ngày 19/10/2026 khi smoke test Part 4.
  */
-const handoutFieldSchema = z.object({
-  key: z.string().min(1).max(100),
-  label: z.string().min(1).max(255),
-  type: z.string().min(1).max(50),
-  required: z.boolean().optional(),
-  placeholder: z.string().max(500).optional(),
-}).strict();
+const handoutFieldSchema = z
+  .object({
+    key: z.string().min(1).max(100),
+    label: z.string().min(1).max(255),
+    type: z.string().min(1).max(50),
+    required: z.boolean().optional(),
+    placeholder: z.string().max(500).optional(),
+  })
+  .strict();
 
-const CONTENT_TABLES: Record<string, ContentTableSpec> = {
+/**
+ * Bảng được phép ghi → table object của schema Drizzle.
+ *
+ * `as const` giữ literal type để `CONTENT_TABLES[path].create` ép được kiểu.
+ * Đây cũng là allowlist bảo mật: route không nhận tên bảng tùy ý từ client.
+ */
+const WRITABLE_TABLES = {
+  articles,
+  faq,
+  how_it_works: howItWorks,
+  handouts: handoutDefinitions,
+  partners,
+  testimonials,
+  courses,
+  counselors: counselorProfiles,
+  platform_stats: platformStats,
+  crisis_resources: crisisResources,
+} as const;
+
+/** Union table trong allowlist — `insert()/update()` nhận giá trị này. */
+type WritableTable = (typeof WRITABLE_TABLES)[keyof typeof WRITABLE_TABLES];
+
+/**
+ * Tên bảng trong DB — dùng cho audit `entity` và JSON columns.
+ *
+ * Khoá của `WRITABLE_TABLES` **đã** là tên bảng thật trong DB, nên không
+ * cần map dịch: `platform-stats` (URL) → `platform_stats` (DB) được đổi
+ * tên ngay ở khoá.
+ */
+type TableName = keyof typeof WRITABLE_TABLES;
+
+/** Cột JSON của từng bảng: tên cột → cần serialize không. */
+const JSON_COLUMNS: Record<TableName, readonly string[]> = {
+  articles: [],
+  faq: [],
+  how_it_works: [],
+  handouts: ['fields'],
+  partners: [],
+  testimonials: [],
+  courses: ['outcomes'],
+  counselors: ['specialty', 'languages', 'certifications'],
+  platform_stats: [],
+  crisis_resources: ['languages'],
+};
+
+/**
+ * Serialize các cột `ntext` chứa array trong body trước khi ghi.
+ *
+ * `simple-json` của TypeORM tự làm bước này; Drizzle ghi thẳng nên nếu bỏ
+ * qua sẽ lưu chuỗi `"a,b"` (do `String(array)`) thay vì JSON hợp lệ.
+ */
+function encodeJsonColumns(table: TableName, body: Record<string, unknown>): Record<string, unknown> {
+  const jsonCols = JSON_COLUMNS[table];
+  if (jsonCols.length === 0) return body;
+
+  const out: Record<string, unknown> = { ...body };
+  for (const col of jsonCols) {
+    const value = out[col];
+    // `undefined` = không gửi field này (không đụng DB); `null` = xoá hẳn.
+    if (value === undefined || value === null) continue;
+    out[col] = JSON.stringify(value);
+  }
+  return out;
+}
+
+/** Chi tiet tung bang: schema Zod cho create/update + ai duoc ghi. */
+interface ContentTableSpec {
+  key: string;
+  create: z.ZodType<Record<string, unknown>>;
+  update: z.ZodType<Record<string, unknown>>;
+  writer?: ReturnType<typeof roleGuard>;
+}
+
+const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
   articles: {
-    table: 'articles',
     key: 'articles',
     create: z
       .object({
@@ -102,7 +215,6 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
   },
 
   faq: {
-    table: 'faq',
     key: 'faqs',
     create: z
       .object({
@@ -120,8 +232,7 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
       .strict(),
   },
 
-  'how-it-works': {
-    table: 'how_it_works',
+  how_it_works: {
     key: 'steps',
     create: z
       .object({
@@ -142,7 +253,6 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
   },
 
   handouts: {
-    table: 'handout_definitions',
     key: 'handouts',
     create: z
       .object({
@@ -167,7 +277,6 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
   },
 
   partners: {
-    table: 'partners',
     key: 'partners',
     writer: roleGuard('admin'),
     create: z
@@ -195,7 +304,6 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
   },
 
   testimonials: {
-    table: 'testimonials',
     key: 'testimonials',
     writer: roleGuard('admin'),
     create: z
@@ -221,7 +329,6 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
   },
 
   courses: {
-    table: 'courses',
     key: 'courses',
     create: z
       .object({
@@ -266,7 +373,6 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
   },
 
   counselors: {
-    table: 'counselor_profiles',
     key: 'counselors',
     writer: roleGuard('admin'),
     create: z
@@ -300,8 +406,7 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
       .strict(),
   },
 
-  'platform-stats': {
-    table: 'platform_stats',
+  platform_stats: {
     key: 'stats',
     writer: roleGuard('admin'),
     create: z
@@ -325,8 +430,7 @@ const CONTENT_TABLES: Record<string, ContentTableSpec> = {
       .strict(),
   },
 
-  'crisis-resources': {
-    table: 'crisis_resources',
+  crisis_resources: {
     key: 'hotlines',
     create: z
       .object({
@@ -367,9 +471,9 @@ function generateId(prefix: string): string {
 }
 
 /** Vien de ghi noi dung dung chung — gan `requireAuth` + `roleGuard` + limiter. */
-export function createContentAdminRouter(dataSource: DataSource): Router {
+export function createContentAdminRouter(db: Db): Router {
   const router = Router();
-  const audit = new AuditService(dataSource);
+  const audit = new DrizzleAuditService(db);
 
   /**
    * ─── Reorder bang noi dung co truong `position` ────────────────
@@ -390,9 +494,14 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
    *   - Hanh vi reorder giong nhau giua cac bang
    *   - Them bang moi chi can push vao REORDER_TABLES, khong sua route
    */
-  const REORDER_TABLES: ReadonlyArray<{ path: string; table: string; key: string }> = [
-    { path: 'faq', table: 'faq', key: 'faqs' },
-    { path: 'how-it-works', table: 'how_it_works', key: 'steps' },
+  const REORDER_TABLES: ReadonlyArray<{
+    path: 'faq' | 'how-it-works';
+    tableName: string;
+    table: typeof faq | typeof howItWorks;
+    key: string;
+  }> = [
+    { path: 'faq', tableName: 'faq', table: faq, key: 'faqs' },
+    { path: 'how-it-works', tableName: 'how_it_works', table: howItWorks, key: 'steps' },
   ];
 
   // `.passthrough()` de tranh reject neu client gui them field phu (vd tu
@@ -404,7 +513,7 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     })
     .passthrough();
 
-  for (const { path, table, key } of REORDER_TABLES) {
+  for (const { path, tableName, table, key } of REORDER_TABLES) {
     router.put(
       `/${path}/_reorder`,
       requireAuth,
@@ -413,14 +522,13 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       validate({ body: reorderSchema }),
       asyncHandler(async (req, res) => {
         const ids = (req.body as { ids: string[] }).ids;
-        const repo = dataSource.getRepository(table);
 
         // Verify tat ca id ton tai (chua soft-delete) — tranh stale id.
-        const existing = (await repo
-          .createQueryBuilder('r')
-          .where('r.id IN (:...ids)', { ids })
-          .andWhere('r.deleted_at IS NULL')
-          .getMany()) as Array<{ id: string }>;
+        const existing = await db
+          .select({ id: table.id })
+          .from(table)
+          .where(and(inArray_(table.id, ids), isNull(table.deletedAt)));
+
         if (existing.length !== ids.length) {
           throw AppError.validation(
             { providedIds: ids, foundIds: existing.map((r) => r.id) },
@@ -429,17 +537,21 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
         }
 
         // Gan position 0..N-1, transaction de all-or-nothing.
-        await dataSource.transaction(async (tx) => {
-          const r = tx.getRepository(table);
+        await withTx(async (tx) => {
           for (let i = 0; i < ids.length; i++) {
-            await r.update({ id: ids[i] }, { position: i });
+            const rowId = ids[i];
+            if (rowId === undefined) continue;
+            await tx
+              .update(table)
+              .set({ position: i })
+              .where(eq(table.id, rowId));
           }
         });
 
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'reorder',
-          entity: table,
+          entity: tableName,
           // `entity_id` column la nvarchar(64) — ids.join(',') co the vuot
           // qua (vd 10 items × ~8 chars = 79 chars). Truncate de khong bi
           // TDS protocol mismatch (`0xE7` error). Day du thong tin van
@@ -455,9 +567,11 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     );
   }
 
-  for (const [path, spec] of Object.entries(CONTENT_TABLES)) {
+  for (const [path, spec] of Object.entries(CONTENT_TABLES) as Array<
+    [TableName, ContentTableSpec]
+  >) {
     const writer = spec.writer ?? CONTENT_EDITOR;
-    const repo = dataSource.getRepository(spec.table);
+    const table = WRITABLE_TABLES[path];
 
     /** POST /:path — tao moi. */
     router.post(
@@ -473,25 +587,29 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
         // Slug uniqueness check (chi ap dung cho cac spec co `slug`).
         const incomingSlug = body.slug;
         if (typeof incomingSlug === 'string' && incomingSlug.length > 0) {
-          const dup = await repo
-            .createQueryBuilder('r')
-            .where('r.slug = :slug AND r.deleted_at IS NULL', { slug: incomingSlug })
-            .getOne();
+          const dup = await findBySlug(db, table, incomingSlug);
           if (dup) {
             throw AppError.conflict(`Slug "${incomingSlug}" đã được dùng cho bài viết khác`);
           }
         }
 
-        const saved = await repo.save(repo.create({ id, ...body }));
+        const now = new Date().toISOString();
+        await db.insert(table).values({
+          id,
+          ...encodeJsonColumns(tableNameFor(path), body),
+          createdAt: now,
+          updatedAt: now,
+        } as never);
+
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'create',
-          entity: spec.table,
+          entity: tableNameFor(path),
           entityId: id,
           ipAddress: req.ip,
           userAgent: req.headers['user-agent'],
         });
-        res.status(201).json(saved);
+        res.status(201).json({ id, ...body });
       }),
     );
 
@@ -505,34 +623,32 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       asyncHandler(async (req, res) => {
         const id = req.params.id as string;
         const body = req.body as Record<string, unknown>;
-        const existing = await repo.findOneBy({ id });
+        const existing = await findById(db, table, id);
         if (!existing) throw AppError.notFound(spec.key);
 
         // Slug uniqueness check khi sua.
         const incomingSlug = body.slug;
         if (typeof incomingSlug === 'string' && incomingSlug.length > 0) {
-          const dup = await repo
-            .createQueryBuilder('r')
-            .where('r.slug = :slug AND r.id != :id AND r.deleted_at IS NULL', {
-              slug: incomingSlug,
-              id,
-            })
-            .getOne();
+          const dup = await findBySlug(db, table, incomingSlug, id);
           if (dup) {
             throw AppError.conflict(`Slug "${incomingSlug}" đã được dùng cho bài viết khác`);
           }
         }
 
-        await repo.update({ id }, body);
+        await db
+          .update(table)
+          .set({ ...encodeJsonColumns(tableNameFor(path), body), updatedAt: new Date().toISOString() })
+          .where(eq(table.id, id));
+
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'update',
-          entity: spec.table,
+          entity: tableNameFor(path),
           entityId: id,
           ipAddress: req.ip,
           userAgent: req.headers['user-agent'],
         });
-        const updated = await repo.findOneBy({ id });
+        const updated = await findById(db, table, id);
         res.json(updated);
       }),
     );
@@ -545,14 +661,20 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       clinicalLimiter,
       asyncHandler(async (req, res) => {
         const id = req.params.id as string;
-        const existing = await repo.findOneBy({ id });
+        const existing = await findById(db, table, id);
         if (!existing) throw AppError.notFound(spec.key);
 
-        await repo.update({ id }, { deletedAt: new Date() });
+        // Soft delete: UPDATE `deleted_at` thay vì DELETE — cùng hành vi
+        // `repo.update({ id }, { deletedAt: new Date() })` của TypeORM.
+        await db
+          .update(table)
+          .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+          .where(eq(table.id, id));
+
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'delete',
-          entity: spec.table,
+          entity: tableNameFor(path),
           entityId: id,
           ipAddress: req.ip,
           userAgent: req.headers['user-agent'],
@@ -567,7 +689,6 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
    *
    * Khong dua vao `CONTENT_TABLES` vi co quy tac so huu rieng.
    */
-  const questionRepo = dataSource.getRepository(QuizQuestion);
   const questionPayload = z.object({
     type: z.enum(QUIZ_QUESTION_TYPES),
     prompt: z.string().min(1).max(2000),
@@ -587,17 +708,19 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     roleGuard('therapist', 'supervisor', 'admin'),
     asyncHandler(async (req, res) => {
       const actorId = req.user!.id;
-      const rows = await questionRepo
-        .createQueryBuilder('q')
-        .where('q.quiz_id IS NULL')
-        .andWhere('(q.scope = :global OR q.createdById = :actorId)', {
-          global: 'global',
-          actorId,
-        })
-        .orderBy('q.created_at', 'DESC')
-        .getMany();
+      const rows = await db
+        .select()
+        .from(quizQuestions)
+        .where(
+          and(
+            isNull(quizQuestions.quizId),
+            isNull(quizQuestions.deletedAt),
+            or(eq(quizQuestions.scope, 'global'), eq(quizQuestions.createdBy, actorId)),
+          ),
+        )
+        .orderBy(desc(quizQuestions.createdAt));
 
-      res.json({ questions: rows.map(toBankQuestion) });
+      res.json({ questions: (rows as BankQuestionRow[]).map(toBankQuestion) });
     }),
   );
 
@@ -606,8 +729,7 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     actorId: string | undefined,
     actorRole: Role | undefined,
   ): void => {
-    const scope: 'global' | 'personal' =
-      question.scope === 'global' ? 'global' : 'personal';
+    const scope: 'global' | 'personal' = question.scope === 'global' ? 'global' : 'personal';
     if (scope === 'global' && actorRole !== 'admin') {
       throw AppError.forbidden('Chi quan tri vien moi sua duoc kho cau hoi chung');
     }
@@ -629,24 +751,30 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
       assertCanWriteQuestion({ scope, createdBy }, req.user?.id, req.user?.role);
 
       const id = generateId('qqp');
-      const saved = await questionRepo.save(
-        questionRepo.create({
-          id,
-          quizId: null,
-          type: body.type,
-          prompt: body.prompt,
-          points: body.points,
-          explanation: body.explanation ?? null,
-          topic: body.topic ?? null,
-          scope,
-          payload: {
-            ...body.payload,
-            status: body.status,
-            clonedFrom: body.clonedFrom ?? null,
-          },
-          createdById: createdBy,
-        }),
-      );
+      const now = new Date().toISOString();
+      const payload = {
+        ...body.payload,
+        status: body.status,
+        clonedFrom: body.clonedFrom ?? null,
+      };
+
+      await db.insert(quizQuestions).values({
+        id,
+        quizId: null,
+        type: body.type,
+        prompt: body.prompt,
+        points: body.points,
+        explanation: body.explanation ?? null,
+        topic: body.topic ?? null,
+        scope,
+        // Cột `ntext` — TypeORM `simple-json` tự serialize, Drizzle thì tự.
+        payload: JSON.stringify(payload),
+        // Entity TypeORM: `createdById` → cột DB `created_by`.
+        createdBy,
+        createdAt: now,
+        updatedAt: now,
+      });
+
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'create',
@@ -656,7 +784,9 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
-      res.status(201).json(toBankQuestion(saved));
+
+      const row = await findQuestionById(db, id);
+      res.status(201).json(toBankQuestion(row));
     }),
   );
 
@@ -669,34 +799,36 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
       const body = req.body as Partial<z.infer<typeof questionPayload>>;
-      const existing = await questionRepo.findOneBy({ id });
+      const existing = await findQuestionById(db, id);
       if (!existing) throw AppError.notFound('question');
 
       assertCanWriteQuestion(
-        { scope: body.scope ?? existing.scope, createdBy: existing.createdById },
+        { scope: body.scope ?? existing.scope, createdBy: existing.createdBy },
         req.user?.id,
         req.user?.role,
       );
 
-      const mergedPayload = {
-        ...(existing.payload ?? {}),
-        ...(body.payload ?? {}),
-      };
+      // Merge payload thay vì ghi đè: `status`/`clonedFrom` sống trong
+      // `payload` (cột ntext) chứ không phải cột riêng.
+      const currentPayload = parseJsonObject(existing.payload);
+      const mergedPayload = { ...currentPayload, ...(body.payload ?? {}) };
       if (body.status) mergedPayload.status = body.status;
       if (body.clonedFrom !== undefined) mergedPayload.clonedFrom = body.clonedFrom;
 
-      await questionRepo.update(
-        { id },
-        {
+      await db
+        .update(quizQuestions)
+        .set({
           ...(body.type ? { type: body.type } : {}),
           ...(body.prompt ? { prompt: body.prompt } : {}),
           ...(body.points !== undefined ? { points: body.points } : {}),
           ...(body.explanation !== undefined ? { explanation: body.explanation } : {}),
           ...(body.topic !== undefined ? { topic: body.topic } : {}),
           ...(body.scope ? { scope: body.scope } : {}),
-          payload: mergedPayload,
-        } as never,
-      );
+          payload: JSON.stringify(mergedPayload),
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(quizQuestions.id, id));
+
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'update',
@@ -705,8 +837,8 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
-      const updated = await questionRepo.findOneBy({ id });
-      res.json(toBankQuestion(updated!));
+      const updated = await findQuestionById(db, id);
+      res.json(toBankQuestion(updated));
     }),
   );
 
@@ -717,18 +849,22 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
     clinicalLimiter,
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
-      const existing = await questionRepo.findOneBy({ id });
+      const existing = await findQuestionById(db, id);
       if (!existing) throw AppError.notFound('question');
       assertCanWriteQuestion(
-        { scope: existing.scope, createdBy: existing.createdById },
+        { scope: existing.scope, createdBy: existing.createdBy },
         req.user?.id,
         req.user?.role,
       );
 
-      await questionRepo.update(
-        { id },
-        { payload: { ...(existing.payload ?? {}), status: 'archived' } },
-      );
+      // Xoá câu hỏi = **archive** (đổi `payload.status`), không soft delete —
+      // giữ đúng hành vi bản TypeORM để câu đã dùng trong quiz cũ vẫn còn.
+      const mergedPayload = { ...parseJsonObject(existing.payload), status: 'archived' };
+      await db
+        .update(quizQuestions)
+        .set({ payload: JSON.stringify(mergedPayload), updatedAt: new Date().toISOString() })
+        .where(eq(quizQuestions.id, id));
+
       await audit.record({
         actorId: req.user?.id ?? null,
         action: 'archive',
@@ -742,4 +878,83 @@ export function createContentAdminRouter(dataSource: DataSource): Router {
   );
 
   return router;
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+/** Path URL → tên bảng trong DB (dùng cho audit `entity` + JSON columns). */
+function tableNameFor(path: TableName): TableName {
+  return path;
+}
+
+/** `IN (...)` — MSSQL yêu cầu danh sách không rỗng, caller đã validate `.min(1)`. */
+function inArray_(column: unknown, values: readonly string[]) {
+  return inArray(column as never, values as never[]);
+}
+
+/** Đọc 1 row theo id, loại trừ soft-delete. */
+async function findById(db: Db, table: WritableTable, id: string): Promise<Record<string, unknown> | null> {
+  const rows = await db
+    .select()
+    .top(1)
+    .from(table)
+    .where(and(eq(table.id, id), isNull(table.deletedAt)));
+  return (rows[0] as Record<string, unknown> | undefined) ?? null;
+}
+
+/** Đọc 1 row `quiz_questions` theo id (chưa xoá). */
+async function findQuestionById(db: Db, id: string): Promise<BankQuestionRow> {
+  const rows = await db
+    .select()
+    .top(1)
+    .from(quizQuestions)
+    .where(and(eq(quizQuestions.id, id), isNull(quizQuestions.deletedAt)));
+  const row = rows[0] as BankQuestionRow | undefined;
+  if (!row) throw AppError.notFound('question');
+  return row;
+}
+
+/**
+ * Slug uniqueness check.
+ *
+ * Bản TypeORM chạy `WHERE slug = :slug AND deleted_at IS NULL`. Bảng không
+ * phải bảng nào cũng có `slug` — chỉ `articles` — nên hàm nhận table và
+ * trả `null` nếu bảng không có cột `slug`.
+ */
+async function findBySlug(
+  db: Db,
+  table: WritableTable,
+  slug: string,
+  excludeId?: string,
+): Promise<{ id: string } | null> {
+  const columns = table as unknown as { slug?: unknown; id: unknown; deletedAt?: unknown };
+  if (!columns.slug) return null;
+
+  const conditions = [eq(columns.slug as never, slug), isNull(columns.deletedAt as never)];
+  // Khi sửa, chính row đang sửa không tính là trùng.
+  if (excludeId) conditions.push(ne(columns.id as never, excludeId));
+
+  const rows = await db
+    .select({ id: columns.id as never })
+    .top(1)
+    .from(table)
+    .where(and(...conditions));
+  return rows[0] ? { id: rows[0].id } : null;
+}
+
+/**
+ * `ntext` chứa JSON → object.
+ *
+ * Nuốt lỗi parse: payload hỏng không được làm sập endpoint kho câu hỏi.
+ */
+function parseJsonObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
 }

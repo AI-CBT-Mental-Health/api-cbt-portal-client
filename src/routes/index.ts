@@ -148,11 +148,11 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   });
 
   // 11 resource GET public — khop 1-1 voi ten file trong public/data cua frontend
-  router.use('/', createContentRouter(dataSource));
+  router.use('/', createContentRouter(db));
   // Route GHI noi dung. Mount rieng o /content-admin de tranh conflict voi
   // GET router o tren (Express 5 merge stack ky hon Express 4 khi 2 router
   // cung prefix '/' lien tiep). Caller FE them `/content-admin` prefix.
-  router.use('/content-admin', createContentAdminRouter(dataSource));
+  router.use('/content-admin', createContentAdminRouter(db));
   router.use('/counselors', createCounselorsRouter(dataSource));
   router.use('/clients', createClientsRouter(dataSource));
   router.use('/curricula', createTreatmentRouter(dataSource));

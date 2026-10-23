@@ -1,10 +1,32 @@
+/**
+ * Noi dung public (marketing) — resource GET.
+ *
+ * Ten duong dan khop 1-1 voi ten file trong `cbt-portal-client/public/data/`
+ * de frontend chi can doi adapter tu `fetch('/data/x.json')` sang
+ * `GET /api/v1/x`.
+ *
+ * Luu y: `/clients`, `/alerts`, `/counselors`, `/schedule`, `/exercises`,
+ * `/moods`, `/therapy-sessions`, `/admins` KHONG o day — chung duoc mount boi
+ * module rieng de co the bao ve bang `requireAuth` + `roleGuard`.
+ *
+ * ## Pha 3 — đã migrate sang Drizzle
+ *
+ * Nhận `Db` thay vì `DataSource`; đọc bảng qua `ContentService` (allowlist
+ * tên bảng → table object của schema Drizzle).
+ *
+ * Shape trả về **không đổi**: TypeORM trả key là tên property entity, schema
+ * Drizzle sinh từ `drizzle-kit pull` dùng đúng tên property đó (chỉ khác tên
+ * cột trong DB), nên client không cần sửa adapter.
+ */
 import { Router } from 'express';
-import type { DataSource } from 'typeorm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
+
 import { asyncHandler } from '../../../core/http/validate.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
 import { ContentService } from '../application/ContentService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-import { QuizQuestion } from '../../../database/entities/index.js';
+import { type Db } from '../../../database/db.js';
+import { quizQuestions } from '../../../database/drizzle/schema.js';
 
 /** Shape of a how-it-works step returned to the client. */
 interface HowItWorksStepDto {
@@ -16,37 +38,27 @@ interface HowItWorksStepDto {
   step: number; // 1-based, not stored in DB
 }
 
-/**
- * Noi dung public (marketing) — 11 resource GET.
- *
- * Ten duong dan khop 1-1 voi ten file trong `cbt-portal-client/public/data/`
- * de frontend chi can doi adapter tu `fetch('/data/x.json')` sang
- * `GET /api/v1/x`.
- *
- * Luu y: `/clients`, `/alerts`, `/counselors`, `/schedule`, `/exercises`,
- * `/moods`, `/therapy-sessions`, `/admins` KHONG o day — chung duoc mount boi
- * module rieng de co the bao ve bang `requireAuth` + `roleGuard`.
- */
-export function createContentRouter(dataSource: DataSource): Router {
+export function createContentRouter(db: Db): Router {
   const router = Router();
-  const service = new ContentService(dataSource);
+  const service = new ContentService(db);
 
-  const resource = (
-    path: string,
-    table: string,
-    key: string,
-    options?: { relations?: Record<string, boolean>; where?: Record<string, unknown> },
-  ): void => {
+  /**
+   * Đăng ký GET resource theo tên bảng + key envelope.
+   *
+   * `table` phải có trong allowlist của `ContentService`, nếu không service
+   * ném lỗi ngay khi request tới — an toàn hơn là im lặng đọc bảng khác.
+   */
+  const resource = (path: string, table: string, key: string): void => {
     router.get(
       path,
       asyncHandler(async (_req, res) => {
-        const result = await service.list<typeof key, unknown>(table, key, options);
+        const result = await service.list<typeof key, unknown>(table, key);
         res.json(result);
       }),
     );
   };
 
-  // HowItWorks: DB luu `position` (0-based) nhung FE render số bước 1-based.
+  // HowItWorks: DB luu `position` (0-based) nhug FE render số bước 1-based.
   // Map tại đây để client không phải tự tính lại và không phụ thuộc schema entity.
   router.get(
     '/how-it-works',
@@ -107,22 +119,28 @@ export function createContentRouter(dataSource: DataSource): Router {
     roleGuard('therapist', 'supervisor', 'admin'),
     asyncHandler(async (req, res) => {
       const actorId = req.user!.id;
-      const repo = dataSource.getRepository(QuizQuestion);
-      const rows = await repo
-        .createQueryBuilder('q')
-        .where('q.quiz_id IS NULL')
-        .andWhere('(q.scope = :global OR q.createdById = :actorId)', {
-          global: 'global',
-          actorId,
-        })
-        .orderBy('q.created_at', 'DESC')
-        .getMany();
 
-      // Map sang shape mà FE `useQuestionBank` đang expect — giống hàm
-      // `toBankQuestion` trong contentAdmin.routes.ts. Inline ở đây thay vì
-      // import để tránh coupling giữa 2 router.
+      // `quiz_id IS NULL` = câu trong kho chung, không thuộc quiz nào.
+      // `(scope = 'global' OR created_by = actorId)` = thấy câu chung **và**
+      // câu cá nhân của chính mình — không thấy câu của counselor khác.
+      //
+      // `isNull(deletedAt)` thay cho `@DeleteDateColumn` của TypeORM.
+      const rows = await db
+        .select()
+        .from(quizQuestions)
+        .where(
+          and(
+            isNull(quizQuestions.quizId),
+            isNull(quizQuestions.deletedAt),
+            or(eq(quizQuestions.scope, 'global'), eq(quizQuestions.createdBy, actorId)),
+          ),
+        )
+        .orderBy(desc(quizQuestions.createdAt));
+
+      // `payload` là cột `ntext` (TypeORM khai báo `simple-json` nên client
+      // từng nhận object) → parse tại đây để khớp shape cũ.
       const questions = rows.map((q) => {
-        const payload = q.payload ?? {};
+        const payload = parseJsonObject(q.payload);
         return {
           id: q.id,
           type: q.type,
@@ -131,7 +149,8 @@ export function createContentRouter(dataSource: DataSource): Router {
           explanation: q.explanation,
           topic: q.topic,
           scope: q.scope,
-          createdBy: q.createdById ?? null,
+          // Entity TypeORM gọi cột này là `createdById`; FE đọc `createdBy`.
+          createdBy: q.createdBy ?? null,
           status: (payload.status as string) ?? 'published',
           clonedFrom: (payload.clonedFrom as string) ?? null,
           ...payload,
@@ -142,4 +161,22 @@ export function createContentRouter(dataSource: DataSource): Router {
   );
 
   return router;
+}
+
+/**
+ * `ntext` chứa JSON → object.
+ *
+ * Nuốt lỗi parse và trả `{}`: câu hỏi hỏng payload không được làm sập
+ * endpoint của cả kho câu hỏi — bank picker sẽ render được phần còn lại.
+ */
+function parseJsonObject(raw: string | null): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
 }
