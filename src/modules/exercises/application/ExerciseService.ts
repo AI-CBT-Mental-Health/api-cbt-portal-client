@@ -168,10 +168,10 @@ export class ExerciseService {
       });
 
     const row = rows[0];
-    if (!row) throw new Error('[exercises] INSERT khong tra ve row');
+    if (!row) throw new Error('[exercises] INSERT returned no row');
 
     const [record] = await this.attachSessionNumbers([row]);
-    if (!record) throw new Error('[exercises] Khong map duoc row vua insert');
+    if (!record) throw new Error('[exercises] Could not map the freshly inserted row');
     return record;
   }
 
@@ -264,7 +264,7 @@ export class ExerciseService {
     if (!row) throw AppError.notFound('exercise');
 
     const [record] = await this.attachSessionNumbers([row]);
-    if (!record) throw new Error('[exercises] Khong map duoc row vua update');
+    if (!record) throw new Error('[exercises] Could not map the freshly updated row');
     return record;
   }
 

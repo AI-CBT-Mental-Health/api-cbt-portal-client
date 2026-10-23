@@ -191,7 +191,7 @@ export class HandoutCatalogService {
 
     const row = rows[0];
     if (!row) {
-      throw new Error('[handout-catalog] INSERT khong tra ve row');
+      throw new Error('[handout-catalog] INSERT returned no row');
     }
     return toRecord(row);
   }
@@ -252,7 +252,7 @@ export class HandoutCatalogService {
     const row = rows[0];
     if (!row) {
       // Race: row bị xoá cứng giữa lúc đọc và lúc update.
-      throw new Error(`[handout-catalog] Khong tim thay row id=${id} de cap nhat`);
+      throw new Error(`[handout-catalog] No row found for id=${id} to update`);
     }
     return toRecord(row);
   }

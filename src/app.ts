@@ -70,7 +70,7 @@ export function createApp(dataSource: DataSource, db: Db): Express {
           callback(null, true);
           return;
         }
-        callback(new Error(`Origin khong duoc phep: ${origin}`));
+        callback(new Error(`Origin is not allowed: ${origin}`));
       },
       credentials: true,
       exposedHeaders: ['RateLimit', 'RateLimit-Policy'],

@@ -68,7 +68,7 @@ async function bootstrap(): Promise<void> {
     }
   } else {
     logger.warn(
-      'DB_LEGACY_TYPEORM_ENABLED=false — module chưa migrate (Pha 2–5) sẽ không hoạt động',
+      'DB_LEGACY_TYPEORM_ENABLED=false — modules not yet migrated (Phase 2-5) will not work',
     );
   }
 
@@ -211,7 +211,7 @@ async function bootstrap(): Promise<void> {
 
     // Khong cho request treo lam server khong tat duoc.
     setTimeout(() => {
-      logger.error('Force exit sau 10s');
+      logger.error('Force exit after 10s');
       process.exit(1);
     }, 10_000).unref();
   };

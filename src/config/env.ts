@@ -14,7 +14,7 @@ const envSchema = z
     DB_HOST: z.string().min(1).default('localhost'),
     DB_PORT: z.coerce.number().int().positive().default(1433),
     DB_USER: z.string().min(1).default('sa'),
-    DB_PASSWORD: z.string().min(1, 'DB_PASSWORD là bắt buộc'),
+    DB_PASSWORD: z.string().min(1, 'DB_PASSWORD is required'),
     DB_NAME: z.string().min(1).default('cbt_portal'),
     DB_LOGGING: z
       .enum(['true', 'false'])
@@ -36,16 +36,16 @@ const envSchema = z
       .default('true')
       .transform((value) => value === 'true'),
 
-    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET phải >= 32 ký tự'),
+    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
     JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
-    JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET phải >= 32 ký tự'),
+    JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
     JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
 
     // ─── Cookie phiên ────────────────────────────────────────────────
     // Access/refresh token nằm trong httpOnly cookie nên JS không đọc được:
     // XSS không lấy được token. Đổ lại là phải bảo vệ CSRF.
     /** Khoá HMAC cho CSRF token (signed double-submit cookie). */
-    CSRF_SECRET: z.string().min(32, 'CSRF_SECRET phải >= 32 ký tự'),
+    CSRF_SECRET: z.string().min(32, 'CSRF_SECRET must be at least 32 characters'),
     /** `true` khi chạy HTTPS. Local dev HTTP phải để `false`. */
     COOKIE_SECURE: z
       .enum(['true', 'false'])
@@ -167,7 +167,8 @@ const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['COOKIE_SAME_SITE'],
-        message: 'COOKIE_SAME_SITE=none yêu cầu COOKIE_SECURE=true (browser chặn cookie non-secure)',
+        message:
+          'COOKIE_SAME_SITE=none requires COOKIE_SECURE=true (browsers reject non-secure cookies)',
       });
     }
 
@@ -177,7 +178,7 @@ const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['JWT_REFRESH_SECRET'],
-        message: 'JWT_REFRESH_SECRET phải khác JWT_ACCESS_SECRET ở production',
+        message: 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET in production',
       });
     }
 
@@ -185,7 +186,8 @@ const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['COOKIE_SECURE'],
-        message: 'COOKIE_SECURE phải là true ở production (cookie phiên không được gửi qua HTTP)',
+        message:
+          'COOKIE_SECURE must be true in production (session cookies must not be sent over HTTP)',
       });
     }
 
@@ -194,7 +196,7 @@ const envSchema = z
         ctx.addIssue({
           code: 'custom',
           path: [secret],
-          message: `${secret} vẫn là giá trị mẫu, phải thay bằng chuỗi bí mật thật`,
+          message: `${secret} is still a placeholder; replace it with a real secret value`,
         });
       }
     }
@@ -203,7 +205,8 @@ const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['KEY_SERVER_SECRET'],
-        message: 'KEY_SERVER_SECRET vẫn là giá trị mẫu, phải thay bằng chuỗi bí mật thật ở production',
+        message:
+          'KEY_SERVER_SECRET is still a placeholder; replace it with a real secret value in production',
       });
     }
 
@@ -217,7 +220,7 @@ const envSchema = z
           ctx.addIssue({
             code: 'custom',
             path: [secret],
-            message: `${secret} vẫn là giá trị mẫu ở production`,
+            message: `${secret} is still a placeholder in production`,
           });
         }
       }
@@ -235,7 +238,7 @@ const envSchema = z
         code: 'custom',
         path: ['REDIS_URL'],
         message:
-          'REDIS_URL trỏ về localhost ở production — chắc chắn Redis container chạy trong cùng docker network (redis://redis:6379) hoặc sidecar đã được mount',
+          'REDIS_URL points to localhost in production — make sure the Redis container runs in the same docker network (redis://redis:6379) or a sidecar is mounted',
       });
     }
   });

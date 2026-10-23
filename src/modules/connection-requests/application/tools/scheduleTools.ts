@@ -291,7 +291,7 @@ export async function createProposedSessionTool(
     .getCount();
   if (overlap > 0) {
     throw new Error(
-      `Counselor ${draft.counselorId} da co buoi khac overlap voi ${draft.startsAt}`,
+      `Counselor ${draft.counselorId} already has a session overlapping ${draft.startsAt}`,
     );
   }
 
@@ -307,7 +307,7 @@ export async function createProposedSessionTool(
     )
     .getCount();
   if (clientOverlap > 0) {
-    throw new Error(`Client ${draft.clientId} da co buoi khac overlap voi ${draft.startsAt}`);
+    throw new Error(`Client ${draft.clientId} already has a session overlapping ${draft.startsAt}`);
   }
 
   const id = `ses-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;

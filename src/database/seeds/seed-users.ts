@@ -47,7 +47,7 @@ const DEMO_ACCOUNTS: readonly DemoAccount[] = [
 
 export async function seedUsers(): Promise<{ created: number; existing: number }> {
   if (env.NODE_ENV === 'production') {
-    throw new Error('KHONG duoc chay seed o production');
+    throw new Error('Refusing to run seed in production');
   }
 
   const passwordHash = await hash(env.SEED_DEMO_PASSWORD, env.BCRYPT_ROUNDS);

@@ -58,7 +58,7 @@ async function tick(dataSource: DataSource): Promise<void> {
 
 export function startRetentionCron(dataSource: DataSource): void {
   if (intervalHandle !== null) {
-    logger.warn('Retention cron da chay, khong start lai');
+    logger.warn('Retention cron already running; ignoring duplicate start');
     return;
   }
 

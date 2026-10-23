@@ -205,7 +205,7 @@ export class TherapySessionService {
       });
 
     const row = rows[0];
-    if (!row) throw new Error('[therapy-sessions] INSERT khong tra ve row');
+    if (!row) throw new Error('[therapy-sessions] INSERT returned no row');
     return mapSession(row);
   }
 

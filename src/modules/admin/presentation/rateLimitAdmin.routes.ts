@@ -149,7 +149,7 @@ export function createRateLimitAdminRouter(db: Db): Router {
       const actor = req.user;
       if (!actor) {
         // requireAuth da dam bao, nhung TypeScript can guard.
-        throw new Error('req.user mat — requireAuth khong chay truoc');
+        throw new Error('req.user missing — requireAuth must run before this handler');
       }
 
       // 1. UPSERT row DB. expiresAt co the undefined → SQL null.

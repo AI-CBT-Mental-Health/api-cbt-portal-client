@@ -20,7 +20,7 @@ let intervalHandle: NodeJS.Timeout | null = null;
 /** Bat dau cron. Idempotent (chi start 1 lan). */
 export function startRaceTimeoutCron(dataSource: DataSource): void {
   if (intervalHandle !== null) {
-    logger.warn('Race timeout cron da chay, khong start lai');
+    logger.warn('Race timeout cron already running; ignoring duplicate start');
     return;
   }
 
@@ -32,7 +32,7 @@ export function startRaceTimeoutCron(dataSource: DataSource): void {
       if (count > 0) {
         logger.info({ count }, 'Race timeout cron: escalated races');
       } else {
-        logger.debug('Race timeout cron: khong co race timeout');
+        logger.debug('Race timeout cron: no timed-out races found');
       }
     } catch (err) {
       logger.error({ err }, 'Race timeout cron error');

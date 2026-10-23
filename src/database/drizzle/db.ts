@@ -78,7 +78,7 @@ function buildConnectionString(): string {
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length > 0) {
     throw new Error(
-      `[drizzle] Thiếu biến môi trường: ${missing.join(', ')}`,
+      `[drizzle] Missing environment variables: ${missing.join(', ')}`,
     );
   }
   const user = encodeURIComponent(process.env.DB_USER!);
@@ -189,7 +189,7 @@ export async function closeDb(): Promise<void> {
     logger.info('[drizzle] Pool closed');
   } catch (err) {
     // Pool chưa từng được tạo (không có query nào chạy) → không cần đóng.
-    logger.debug({ err }, '[drizzle] Pool chưa khởi tạo, bỏ qua close');
+    logger.debug({ err }, '[drizzle] Pool was never initialized; skipping close');
   }
 }
 

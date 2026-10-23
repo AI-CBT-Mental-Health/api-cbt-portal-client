@@ -43,7 +43,10 @@ export async function ensureDatabase(): Promise<boolean> {
         await AppDataSource.initialize();
         typeormConnected = true;
       } catch (error) {
-        logger.warn({ err: error }, 'Integration test: khong ket noi duoc MSSQL — se skip');
+        logger.warn(
+          { err: error },
+          'Integration test: could not connect to MSSQL — will skip',
+        );
         return false;
       }
     }
@@ -56,7 +59,7 @@ export async function ensureDatabase(): Promise<boolean> {
       await getDb();
       drizzleConnected = true;
     } catch (error) {
-      logger.warn({ err: error }, 'Integration test: Drizzle client khong khoi tao duoc');
+      logger.warn({ err: error }, 'Integration test: Drizzle client could not be initialized');
       return false;
     }
   }

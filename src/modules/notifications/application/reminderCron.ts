@@ -176,7 +176,7 @@ async function tick(dataSource: DataSource): Promise<void> {
 
 export function startReminderCron(dataSource: DataSource): void {
   if (intervalHandle !== null) {
-    logger.warn('Reminder cron da chay, khong start lai');
+    logger.warn('Reminder cron already running; ignoring duplicate start');
     return;
   }
 

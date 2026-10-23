@@ -192,7 +192,7 @@ export class HomeVideoService {
     const row = rows[0];
     if (!row) {
       // Race: row bị xoá cứng giữa lúc đọc và lúc update.
-      throw new Error(`[home-videos] Khong tim thay row id=${id} de cap nhat`);
+      throw new Error(`[home-videos] No row found for id=${id} to update`);
     }
     return toDto(row);
   }
@@ -223,7 +223,7 @@ export class HomeVideoService {
 
     const row = rows[0];
     if (!row) {
-      throw new Error('[home-videos] INSERT khong tra ve row');
+      throw new Error('[home-videos] INSERT returned no row');
     }
     return toDto(row);
   }

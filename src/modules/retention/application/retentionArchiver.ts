@@ -98,7 +98,10 @@ export class RetentionArchiver {
       const policyRepo = this.dataSource.getRepository(DataRetentionPolicy);
       await policyRepo.update({ entity: rule.entity }, { lastRunAt: now, lastRowCount: rowCount });
     } catch (err) {
-      logger.debug({ err, rule }, 'Update data_retention_policies last_run_at failed (co the chua seed)');
+      logger.debug(
+        { err, rule },
+        'Update data_retention_policies last_run_at failed (row may not be seeded yet)',
+      );
     }
 
     return { entity: rule.entity, action: rule.action, rowCount, cutoff, durationMs };

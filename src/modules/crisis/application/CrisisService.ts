@@ -337,7 +337,7 @@ export class CrisisService {
       });
 
     const row = rows[0];
-    if (!row) throw new Error('[crisis] INSERT safety_plans khong tra ve row');
+    if (!row) throw new Error('[crisis] INSERT safety_plans returned no row');
 
     return { plan: mapPlan(row), validation, completionPercent: completion };
   }

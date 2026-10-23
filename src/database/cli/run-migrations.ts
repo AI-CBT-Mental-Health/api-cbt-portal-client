@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   if (await dataSource.showMigrations()) {
     logger.warn('There are still pending migrations');
   } else {
-    logger.info('Schema da dung moi nhat');
+    logger.info('Schema is already up to date');
   }
 
   await dataSource.destroy();

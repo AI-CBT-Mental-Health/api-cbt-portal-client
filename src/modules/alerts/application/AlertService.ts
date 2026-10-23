@@ -158,7 +158,7 @@ export class AlertService {
       });
 
     const row = rows[0];
-    if (!row) throw new Error('[alerts] INSERT khong tra ve row');
+    if (!row) throw new Error('[alerts] INSERT returned no row');
     return mapRow(row);
   }
 

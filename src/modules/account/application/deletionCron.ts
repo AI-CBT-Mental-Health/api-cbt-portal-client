@@ -34,7 +34,7 @@ async function tick(dataSource: DataSource): Promise<void> {
 
 export function startDeletionCron(dataSource: DataSource): void {
   if (intervalHandle !== null) {
-    logger.warn('Deletion cron da chay, khong start lai');
+    logger.warn('Deletion cron already running; ignoring duplicate start');
     return;
   }
 

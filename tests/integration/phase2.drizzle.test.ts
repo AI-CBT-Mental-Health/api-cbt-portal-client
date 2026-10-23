@@ -234,7 +234,7 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
       .where(eq(rateLimitSettings.settingKey, key));
 
     const before = original[0];
-    if (!before) throw new Error(`khong tao duoc row cho setting_key='${key}'`);
+    if (!before) throw new Error(`Could not create row for setting_key='${key}'`);
 
     await db
       .update(rateLimitSettings)

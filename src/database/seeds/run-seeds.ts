@@ -57,7 +57,7 @@ const FIXTURES_DIR = resolve(HERE, './fixtures/data');
 function readFe<T>(file: string): T {
   const path = resolve(FIXTURES_DIR, `${file}.json`);
   if (!existsSync(path)) {
-    throw new Error(`Khong tim thay file seed fixture: ${path}`);
+    throw new Error(`Seed fixture file not found: ${path}`);
   }
   return JSON.parse(readFileSync(path, 'utf8')) as T;
 }
@@ -108,7 +108,7 @@ const CONTENT_TABLES_TRUNCATE_ORDER = [
 
 export async function runSeeds(): Promise<void> {
   if (env.NODE_ENV === 'production') {
-    throw new Error('KHONG duoc chay seed o production');
+    throw new Error('Refusing to run seed in production');
   }
 
   const password = env.SEED_DEMO_PASSWORD;
@@ -433,7 +433,7 @@ export async function runSeeds(): Promise<void> {
     console.log(`    ${account.role.padEnd(11)} ${account.email}`);
   }
   console.log(`\n  Image/avatar/logo: all NULL (text-only seed)`);
-  console.log(`  Users + profiles + audit_logs: PRESERVED (chỉ xoá content tables)\n`);
+  console.log(`  Users + profiles + audit_logs: PRESERVED (content tables cleared only)\n`);
 }
 
 /* ─── Auto-invoke khi chạy trực tiếp `npm run seed` ────────────────── */
