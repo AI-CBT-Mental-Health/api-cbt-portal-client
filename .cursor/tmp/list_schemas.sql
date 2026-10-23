@@ -1,2 +1,0 @@
-SET NOCOUNT ON;
-SELECT name FROM sys.schemas ORDER BY 1;
