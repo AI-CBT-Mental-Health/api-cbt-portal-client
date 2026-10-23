@@ -179,8 +179,10 @@ describe('enum khop giua entity va migration', () => {
  */
 describe('route dung dung tap gia tri DB', () => {
   /** Chuoi so sanh voi gia tri enum, theo bang. */
+  // Sau khi tach service (Pha 3), logic so sanh enum nam trong
+  // `*Service.ts` chu khong con nam trong route. Phai cap nhat ca hai.
   const LITERALS = [
-    { file: 'src/modules/dashboard/presentation/dashboard.routes.ts', value: 'in_progress' },
+    { file: 'src/modules/dashboard/application/DashboardService.ts', value: 'in_progress' },
     { file: 'src/modules/quiz/presentation/quiz.routes.ts', value: 'in_progress' },
   ];
 

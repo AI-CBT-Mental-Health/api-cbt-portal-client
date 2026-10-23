@@ -160,7 +160,7 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   router.use('/quizzes', createQuizRouter(dataSource));
   router.use('/crisis', createCrisisRouter(dataSource));
   router.use('/alerts', createAlertsRouter(db));
-  router.use('/dashboard', createDashboardRouter(dataSource));
+  router.use('/dashboard', createDashboardRouter(db));
   router.use('/audit', createAuditRouter(dataSource));
   router.use('/admins', createAdminsRouter(dataSource));
   // Admin — thong ke + danh sach phien dieu tri (Phase 6).
