@@ -6,7 +6,8 @@
  * nen chuyen ra module rieng va bat buoc `requireAuth` + `roleGuard`.
  */
 import { Router } from 'express';
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
+import { adminProfiles } from '../../../database/drizzle/schema.js';
 import { asyncHandler } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { getCacheStats } from '../../../core/cache/index.js';
@@ -14,17 +15,16 @@ import { getCacheStats } from '../../../core/cache/index.js';
 /** Chi quan tri vien va giam sat duoc xem danh sach ho so quan tri. */
 const ADMIN_ROLES = roleGuard('admin', 'supervisor');
 
-export function createAdminsRouter(dataSource: DataSource): Router {
+export function createAdminsRouter(db: Db): Router {
   const router = Router();
 
-  /** GET /api/v1/admins — danh sach ho so quan tri vien. */
+     /** GET /api/v1/admins — danh sach ho so quan tri vien. */
   router.get(
     '/',
     requireAuth,
     ADMIN_ROLES,
     asyncHandler(async (_req, res) => {
-      const repo = dataSource.getRepository('admin_profiles');
-      const admins = await repo.find();
+      const admins = await db.select().from(adminProfiles);
       res.json({ admins });
     }),
   );

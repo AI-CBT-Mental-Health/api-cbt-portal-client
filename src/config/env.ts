@@ -21,21 +21,6 @@ const envSchema = z
       .default('false')
       .transform((value) => value === 'true'),
 
-    /**
-     * Cờ bật/tắt client TypeORM (Pha 1–5 của plan migrate-to-drizzle).
-     *
-     * `true` (mặc định) — TypeORM chạy song song với Drizzle; module chưa
-     * migrate dùng nó. `false` — bỏ qua `AppDataSource.initialize()`, chỉ
-     * còn Drizzle. Dùng cờ này để cô lập lỗi: nếu app chết khi bật cả 2
-     * client thì tắt TypeORM để xác nhận nguyên nhân nằm ở đâu.
-     *
-     * Sẽ bị gỡ hoàn toàn ở Pha 5 (khi xoá `typeorm` khỏi deps).
-     */
-    DB_LEGACY_TYPEORM_ENABLED: z
-      .enum(['true', 'false'])
-      .default('true')
-      .transform((value) => value === 'true'),
-
     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
     JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
     JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),

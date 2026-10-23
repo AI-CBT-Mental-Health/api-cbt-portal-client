@@ -19,18 +19,17 @@
 import type { Server as HttpServer } from 'node:http';
 import type { Socket } from 'socket.io';
 import { Server as IOServer } from 'socket.io';
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import { verifyAccessToken, type AccessTokenPayload } from '../../auth/domain/token.js';
-import type { ChatService } from '../domain/chatService.js';
+import type { ChatService, ChatMessageRecord } from '../domain/chatService.js';
 import { chatRateLimitMiddleware } from './chatRateLimit.js';
 import { logger } from '../../../core/logger/logger.js';
 import { env as appEnv } from '../../../config/env.js';
 import { CryptoKeyService } from '../../crypto/domain/cryptoKeyService.js';
-import type { ChatMessage } from '../../../database/entities/ChatMessage.js';
 
 export interface ChatSocketDeps {
   httpServer: HttpServer;
-  dataSource: DataSource;
+  db: Db;
   chatService: ChatService;
   corsOrigins: string[];
 }
@@ -39,8 +38,8 @@ export interface ChatSocketDeps {
  * Tao va khoi dong socket.io server.
  * Tra IOServer de server.ts co the lay server tham chieu.
  */
-export function createChatSocket({ httpServer, dataSource, chatService, corsOrigins }: ChatSocketDeps): IOServer {
-  const cryptoKeyService = new CryptoKeyService(dataSource);
+export function createChatSocket({ httpServer, db, chatService, corsOrigins }: ChatSocketDeps): IOServer {
+  const cryptoKeyService = new CryptoKeyService(db);
   const io = new IOServer(httpServer, {
     path: '/chat',
     // transports: [websocket, polling] — auto-fallback cho corporate proxy
@@ -314,7 +313,7 @@ export interface SerializedMessage {
 }
 
 /** Serialize ChatMessage for socket emission. */
-export function serializeMessage(msg: ChatMessage): SerializedMessage {
+export function serializeMessage(msg: ChatMessageRecord): SerializedMessage {
   return {
     id: msg.id,
     threadId: msg.threadId,
@@ -322,11 +321,11 @@ export function serializeMessage(msg: ChatMessage): SerializedMessage {
     senderRole: msg.senderRole,
     body: msg.body,
     clientMessageId: msg.clientMessageId,
-    readAt: msg.readAt ? msg.readAt.toISOString() : null,
+    readAt: msg.readAt,
     ciphertext: msg.ciphertext ? Buffer.from(msg.ciphertext).toString('base64') : null,
     nonce: msg.nonce ? Buffer.from(msg.nonce).toString('base64') : null,
-    senderPubkeyId: msg.senderPubkeyId ?? null,
-    createdAt: msg.createdAt.toISOString(),
-    updatedAt: msg.updatedAt.toISOString(),
+    senderPubkeyId: msg.senderPubkeyId,
+    createdAt: msg.createdAt,
+    updatedAt: msg.updatedAt,
   };
 }

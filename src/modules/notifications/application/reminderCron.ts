@@ -11,13 +11,16 @@
  * Moi cap (session, reminder-type) chi gui 1 lan / phut (dedup qua query range).
  * Tuy nhien de tranh gui trung neu cron restart nhieu lan trong range, them:
  *   - Kiem tra NotificationLog trong 1h gan day cho (userId, event).
- *
- * Dung dotQueryBuilder de lay session + user trong 1 query (join).
  */
 
-import type { DataSource } from 'typeorm';
+import { and, count, eq, gte, isNotNull, isNull, lt } from 'drizzle-orm';
 import { logger } from '../../../core/logger/logger.js';
-import { TherapySession, User, NotificationLog } from '../../../database/entities/index.js';
+import { type Db } from '../../../database/db.js';
+import {
+  notificationLogs,
+  therapySessions,
+  users,
+} from '../../../database/drizzle/schema.js';
 import { NotificationService } from '../domain/notificationService.js';
 
 const CRON_INTERVAL_MS = 5 * 60 * 1000;
@@ -27,7 +30,7 @@ let intervalHandle: NodeJS.Timeout | null = null;
 
 interface UpcomingSession {
   id: string;
-  scheduledAt: Date | null;
+  scheduledAt: string | null;
   counselorId: string | null;
   clientId: string | null;
   type: string;
@@ -39,65 +42,86 @@ interface UpcomingSession {
  * Bo qua row co scheduledAt null (tranh test data seed loi).
  */
 async function findSessionsInWindow(
-  dataSource: DataSource,
+  db: Db,
   from: Date,
   to: Date,
 ): Promise<UpcomingSession[]> {
-  const rows = await dataSource
-    .getRepository(TherapySession)
-    .createQueryBuilder('s')
-    .select(['s.id', 's.scheduledAt', 's.counselorId', 's.clientId', 's.type', 's.title'])
-    .where('s.status = :status', { status: 'scheduled' })
-    .andWhere('s.deletedAt IS NULL')
-    .andWhere('s.scheduledAt IS NOT NULL')
-    .andWhere('s.scheduledAt >= :from', { from })
-    .andWhere('s.scheduledAt < :to', { to })
-    .getMany();
-  return rows.filter((r): r is TherapySession & { scheduledAt: Date } => r.scheduledAt !== null);
+  const rows = await db
+    .select({
+      id: therapySessions.id,
+      scheduledAt: therapySessions.scheduledAt,
+      counselorId: therapySessions.counselorId,
+      clientId: therapySessions.clientId,
+      type: therapySessions.type,
+      title: therapySessions.title,
+    })
+    .from(therapySessions)
+    .where(
+      and(
+        eq(therapySessions.status, 'scheduled'),
+        isNull(therapySessions.deletedAt),
+        isNotNull(therapySessions.scheduledAt),
+        gte(therapySessions.scheduledAt, from.toISOString()),
+        lt(therapySessions.scheduledAt, to.toISOString()),
+      ),
+    );
+  return rows.filter((r): r is UpcomingSession & { scheduledAt: string } => r.scheduledAt !== null);
 }
 
-async function findProposedSessions(dataSource: DataSource, beforeDate: Date): Promise<UpcomingSession[]> {
-  const rows = await dataSource
-    .getRepository(TherapySession)
-    .createQueryBuilder('s')
-    .select(['s.id', 's.scheduledAt', 's.counselorId', 's.clientId', 's.type', 's.title'])
-    .where('s.status = :status', { status: 'proposed' })
-    .andWhere('s.deletedAt IS NULL')
-    .andWhere('s.scheduledAt IS NOT NULL')
-    .andWhere('s.scheduledAt < :before', { before: beforeDate })
-    .getMany();
-  return rows.filter((r): r is TherapySession & { scheduledAt: Date } => r.scheduledAt !== null);
+async function findProposedSessions(db: Db, beforeDate: Date): Promise<UpcomingSession[]> {
+  const rows = await db
+    .select({
+      id: therapySessions.id,
+      scheduledAt: therapySessions.scheduledAt,
+      counselorId: therapySessions.counselorId,
+      clientId: therapySessions.clientId,
+      type: therapySessions.type,
+      title: therapySessions.title,
+    })
+    .from(therapySessions)
+    .where(
+      and(
+        eq(therapySessions.status, 'proposed'),
+        isNull(therapySessions.deletedAt),
+        isNotNull(therapySessions.scheduledAt),
+        lt(therapySessions.scheduledAt, beforeDate.toISOString()),
+      ),
+    );
+  return rows.filter((r): r is UpcomingSession & { scheduledAt: string } => r.scheduledAt !== null);
 }
 
 /** Kiem tra trong N phut gan day da co log cho (user, event, sessionId) chua. */
 async function hasRecentLog(
-  dataSource: DataSource,
+  db: Db,
   userId: string,
   eventType: string,
   sessionId: string,
   windowMs: number,
 ): Promise<boolean> {
-  const since = new Date(Date.now() - windowMs);
-  const count = await dataSource
-    .getRepository(NotificationLog)
-    .createQueryBuilder('nl')
-    .where('nl.userId = :userId', { userId })
-    .andWhere('nl.eventType = :eventType', { eventType })
-    .andWhere('nl.errorMessage = :sid', { sid: sessionId }) // reuse errorMessage lam reference
-    .andWhere('nl.createdAt >= :since', { since })
-    .getCount();
-  return count > 0;
+  const since = new Date(Date.now() - windowMs).toISOString();
+  const rows = await db
+    .select({ n: count() })
+    .from(notificationLogs)
+    .where(
+      and(
+        eq(notificationLogs.userId, userId),
+        eq(notificationLogs.eventType, eventType),
+        // reuse errorMessage lam reference
+        eq(notificationLogs.errorMessage, sessionId),
+        gte(notificationLogs.createdAt, since),
+      ),
+    );
+  return Number(rows[0]?.n ?? 0) > 0;
 }
 
 async function dispatchReminder(
-  dataSource: DataSource,
+  db: Db,
   service: NotificationService,
   session: UpcomingSession,
   eventType: 'session_reminder_1h' | 'session_reminder_15m' | 'session_proposed',
 ): Promise<number> {
   if (!session.counselorId && !session.clientId) return 0;
 
-  const userRepo = dataSource.getRepository(User);
   const targets: { userId: string; role: 'counselor' | 'client' }[] = [];
   if (session.counselorId) targets.push({ userId: session.counselorId, role: 'counselor' });
   if (session.clientId) targets.push({ userId: session.clientId, role: 'client' });
@@ -105,14 +129,18 @@ async function dispatchReminder(
   let sent = 0;
   for (const t of targets) {
     // Dedup: skip neu da log trong 10 phut
-    const dup = await hasRecentLog(dataSource, t.userId, eventType, session.id, DEDUPE_WINDOW_MS);
+    const dup = await hasRecentLog(db, t.userId, eventType, session.id, DEDUPE_WINDOW_MS);
     if (dup) continue;
 
     const counterpart = t.role === 'counselor' ? session.clientId : session.counselorId;
     let counterpartName: string | null = null;
     if (counterpart) {
-      const u = await userRepo.findOne({ where: { id: counterpart } });
-      counterpartName = u?.fullName ?? null;
+      const rows = await db
+        .select({ fullName: users.fullName })
+        .top(1)
+        .from(users)
+        .where(and(eq(users.id, counterpart), isNull(users.deletedAt)));
+      counterpartName = rows[0]?.fullName ?? null;
     }
 
     await service.dispatch(eventType, {
@@ -122,7 +150,7 @@ async function dispatchReminder(
       data: {
         sessionId: session.id,
         sessionType: session.title ?? 'Buoi hop',
-        proposedAt: session.scheduledAt!.toISOString(),
+        proposedAt: session.scheduledAt!,
         format: session.type,
         counterpartName: counterpartName ?? 'doi phuong',
         recipientName: '',
@@ -133,28 +161,28 @@ async function dispatchReminder(
   return sent;
 }
 
-async function tick(dataSource: DataSource): Promise<void> {
-  const service = new NotificationService(dataSource);
+async function tick(db: Db): Promise<void> {
+  const service = new NotificationService(db);
   const now = new Date();
 
   // 1h reminder window: [now+55m, now+65m]
   const oneHourFrom = new Date(now.getTime() + 55 * 60_000);
   const oneHourTo = new Date(now.getTime() + 65 * 60_000);
-  const oneHourSessions = await findSessionsInWindow(dataSource, oneHourFrom, oneHourTo);
+  const oneHourSessions = await findSessionsInWindow(db, oneHourFrom, oneHourTo);
 
   // 15m reminder window: [now+10m, now+20m]
   const fifteenFrom = new Date(now.getTime() + 10 * 60_000);
   const fifteenTo = new Date(now.getTime() + 20 * 60_000);
-  const fifteenSessions = await findSessionsInWindow(dataSource, fifteenFrom, fifteenTo);
+  const fifteenSessions = await findSessionsInWindow(db, fifteenFrom, fifteenTo);
 
   // Proposed sessions older than 48h without confirmation
   const proposedBefore = new Date(now.getTime() + 48 * 60 * 60_000);
-  const proposedSessions = await findProposedSessions(dataSource, proposedBefore);
+  const proposedSessions = await findProposedSessions(db, proposedBefore);
 
   let totalSent = 0;
-  for (const s of oneHourSessions) totalSent += await dispatchReminder(dataSource, service, s, 'session_reminder_1h');
-  for (const s of fifteenSessions) totalSent += await dispatchReminder(dataSource, service, s, 'session_reminder_15m');
-  for (const s of proposedSessions) totalSent += await dispatchReminder(dataSource, service, s, 'session_proposed');
+  for (const s of oneHourSessions) totalSent += await dispatchReminder(db, service, s, 'session_reminder_1h');
+  for (const s of fifteenSessions) totalSent += await dispatchReminder(db, service, s, 'session_reminder_15m');
+  for (const s of proposedSessions) totalSent += await dispatchReminder(db, service, s, 'session_proposed');
 
   if (totalSent > 0) {
     logger.info(
@@ -174,15 +202,15 @@ async function tick(dataSource: DataSource): Promise<void> {
   }
 }
 
-export function startReminderCron(dataSource: DataSource): void {
+export function startReminderCron(db: Db): void {
   if (intervalHandle !== null) {
     logger.warn('Reminder cron already running; ignoring duplicate start');
     return;
   }
 
-  setTimeout(() => void tick(dataSource).catch((err) => logger.error({ err }, 'Reminder cron tick error')), 15_000);
+  setTimeout(() => void tick(db).catch((err) => logger.error({ err }, 'Reminder cron tick error')), 15_000);
   intervalHandle = setInterval(
-    () => void tick(dataSource).catch((err) => logger.error({ err }, 'Reminder cron tick error')),
+    () => void tick(db).catch((err) => logger.error({ err }, 'Reminder cron tick error')),
     CRON_INTERVAL_MS,
   );
   logger.info({ intervalMs: CRON_INTERVAL_MS }, 'Reminder cron started');

@@ -18,6 +18,7 @@ export {
 } from './db.js';
 export { relations } from './relations.js';
 export type { Relations } from './relations.js';
+export { rowsAffected, rawRows } from './mssqlResult.js';
 export {
   CK_USERS_ROLE_VALUES,
   CK_USERS_STATUS_VALUES,

@@ -20,8 +20,12 @@
  * LLM tool-calling that (OpenAI function calling format) se duoc add o
  * Phase polish neu can.
  */
-import type { DataSource, Repository } from 'typeorm';
-import { TherapySession, RecurringRule, ClientProfile } from '../../../../database/entities/index.js';
+import { and, eq, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { type Db } from '../../../../database/db.js';
+import {
+  recurringRules,
+  therapySessions,
+} from '../../../../database/drizzle/schema.js';
 
 export interface DateRange {
   /** ISO date string YYYY-MM-DD. */
@@ -145,25 +149,34 @@ function buildCandidateSlots(
  * Phase 4: query that tu DB.
  */
 export async function getCounselorAvailabilityTool(
-  dataSource: DataSource,
+  db: Db,
   counselorId: string,
   dateRange: DateRange,
 ): Promise<{ busy: BusySlot[]; available: AvailableSlot[] }> {
-  const sessionRepo: Repository<TherapySession> = dataSource.getRepository(TherapySession);
-  const ruleRepo: Repository<RecurringRule> = dataSource.getRepository(RecurringRule);
-
-  const rangeStart = new Date(`${dateRange.startDate}T00:00:00.000Z`);
-  const rangeEnd = new Date(`${dateRange.endDate}T23:59:59.999Z`);
+  const rangeStart = new Date(`${dateRange.startDate}T00:00:00.000Z`).toISOString();
+  const rangeEnd = new Date(`${dateRange.endDate}T23:59:59.999Z`).toISOString();
 
   // 1. Existing sessions trong range.
-  const sessions = await sessionRepo
-    .createQueryBuilder('s')
-    .where('s.counselor_id = :cid', { cid: counselorId })
-    .andWhere('s.scheduled_at >= :start', { start: rangeStart })
-    .andWhere('s.scheduled_at <= :end', { end: rangeEnd })
-    .andWhere("s.status IN ('scheduled', 'proposed', 'in_progress')")
-    .andWhere('s.deleted_at IS NULL')
-    .getMany();
+  const sessions = await db
+    .select({
+      scheduledAt: therapySessions.scheduledAt,
+      durationMin: therapySessions.durationMin,
+    })
+    .from(therapySessions)
+    .where(
+      and(
+        eq(therapySessions.counselorId, counselorId),
+        isNotNull(therapySessions.scheduledAt),
+        gte(therapySessions.scheduledAt, rangeStart),
+        lte(therapySessions.scheduledAt, rangeEnd),
+        or(
+          eq(therapySessions.status, 'scheduled'),
+          eq(therapySessions.status, 'proposed'),
+          eq(therapySessions.status, 'in_progress'),
+        ),
+        isNull(therapySessions.deletedAt),
+      ),
+    );
 
   const busy: BusySlot[] = sessions
     .filter((s) => s.scheduledAt != null)
@@ -180,22 +193,35 @@ export async function getCounselorAvailabilityTool(
   // 2. Recurring rules — chỉ rule nào gán cho counselor này (qua sessions
   //    trước đó) thì expand. Phase 4 đơn giản: lấy TẤT CẢ active rules vì
   //    seed hiện không có counselorId trên rule. Phase 5+ sẽ scope chặt hơn.
-  const rules = await ruleRepo
-    .createQueryBuilder('r')
-    .where('r.deleted_at IS NULL')
-    .andWhere('(r.start_date IS NULL OR r.start_date <= :end)', { end: dateRange.endDate })
-    .andWhere('(r.end_date IS NULL OR r.end_date >= :start)', { start: dateRange.startDate })
-    .getMany();
+  const rules = await db
+    .select({
+      byDay: recurringRules.byDay,
+      timeOfDay: recurringRules.timeOfDay,
+      startDate: recurringRules.startDate,
+      endDate: recurringRules.endDate,
+    })
+    .from(recurringRules)
+    .where(
+      and(
+        isNull(recurringRules.deletedAt),
+        or(
+          isNull(recurringRules.startDate),
+          lte(recurringRules.startDate, dateRange.endDate),
+        ),
+        or(isNull(recurringRules.endDate), gte(recurringRules.endDate, dateRange.startDate)),
+      ),
+    );
 
   for (const rule of rules) {
-    if (!rule.timeOfDay || !rule.byDay || rule.byDay.length === 0) continue;
+    const byDay = parseJsonNumberArray(rule.byDay);
+    if (!rule.timeOfDay || byDay.length === 0) continue;
     const [hh, mm] = rule.timeOfDay.split(':').map((n) => Number(n));
     if (Number.isNaN(hh) || Number.isNaN(mm)) continue;
     if (hh === undefined || mm === undefined) continue;
     const days = eachDayInRange(dateRange.startDate, dateRange.endDate);
     for (const day of days) {
       const dayOfWeek = day.getUTCDay();
-      if (!rule.byDay.includes(dayOfWeek)) continue;
+      if (!byDay.includes(dayOfWeek)) continue;
       const start = new Date(day);
       start.setUTCHours(hh, mm, 0, 0);
       const end = new Date(start.getTime() + 50 * 60_000);
@@ -221,19 +247,28 @@ export async function getCounselorAvailabilityTool(
  * `client_profiles.preferred_meeting_times` neu schema co, neu khong thi empty.
  */
 export async function getClientTimeConstraintsTool(
-  dataSource: DataSource,
+  db: Db,
   clientId: string,
 ): Promise<ClientTimeConstraints> {
-  const sessionRepo: Repository<TherapySession> = dataSource.getRepository(TherapySession);
-
-  const sessions = await sessionRepo
-    .createQueryBuilder('s')
-    .where('s.client_id = :cid', { cid: clientId })
-    .andWhere('s.scheduled_at >= :now', { now: new Date() })
-    .andWhere("s.status IN ('scheduled', 'proposed', 'in_progress')")
-    .andWhere('s.deleted_at IS NULL')
-    .orderBy('s.scheduled_at', 'ASC')
-    .getMany();
+  const sessions = await db
+    .select({
+      scheduledAt: therapySessions.scheduledAt,
+      durationMin: therapySessions.durationMin,
+    })
+    .from(therapySessions)
+    .where(
+      and(
+        eq(therapySessions.clientId, clientId),
+        isNotNull(therapySessions.scheduledAt),
+        gte(therapySessions.scheduledAt, new Date().toISOString()),
+        or(
+          eq(therapySessions.status, 'scheduled'),
+          eq(therapySessions.status, 'proposed'),
+          eq(therapySessions.status, 'in_progress'),
+        ),
+        isNull(therapySessions.deletedAt),
+      ),
+    );
 
   const existingSessions = sessions
     .filter((s) => s.scheduledAt != null)
@@ -250,10 +285,6 @@ export async function getClientTimeConstraintsTool(
   // mở rộng schema nếu cần.
   const preferredTimeRanges: ClientTimeConstraints['preferredTimeRanges'] = [];
 
-  // Note: ClientProfile repository reference kept for future extension —
-  // currently no `preferred_meeting_times` column on client_profiles table.
-  void dataSource.getRepository(ClientProfile);
-
   return { clientId, existingSessions, preferredTimeRanges };
 }
 
@@ -266,11 +297,9 @@ export async function getClientTimeConstraintsTool(
  * Returns { sessionId } de caller update connection_request.sessionId.
  */
 export async function createProposedSessionTool(
-  dataSource: DataSource,
+  db: Db,
   draft: ProposedSessionDraft,
 ): Promise<ProposedSessionResult> {
-  const sessionRepo: Repository<TherapySession> = dataSource.getRepository(TherapySession);
-
   const startsAt = new Date(draft.startsAt);
   if (isNaN(startsAt.getTime())) {
     throw new Error('startsAt is invalid');
@@ -279,16 +308,12 @@ export async function createProposedSessionTool(
   const endAt = new Date(startsAt.getTime() + durationMin * 60_000);
 
   // Overlap check: counselor co session nao overlap voi [startsAt, endAt]?
-  const overlap = await sessionRepo
-    .createQueryBuilder('s')
-    .where('s.counselor_id = :cid', { cid: draft.counselorId })
-    .andWhere('s.deleted_at IS NULL')
-    .andWhere("s.status IN ('scheduled', 'proposed', 'in_progress')")
-    .andWhere(
-      `NOT (DATEADD(MINUTE, s.duration_min, s.scheduled_at) <= :start OR s.scheduled_at >= :end)`,
-      { start: startsAt, end: endAt },
-    )
-    .getCount();
+  const overlap = await countOverlappingSessions(db, {
+    column: therapySessions.counselorId,
+    value: draft.counselorId,
+    startsAtIso: startsAt.toISOString(),
+    endAtIso: endAt.toISOString(),
+  });
   if (overlap > 0) {
     throw new Error(
       `Counselor ${draft.counselorId} already has a session overlapping ${draft.startsAt}`,
@@ -296,44 +321,88 @@ export async function createProposedSessionTool(
   }
 
   // Overlap check: client.
-  const clientOverlap = await sessionRepo
-    .createQueryBuilder('s')
-    .where('s.client_id = :cid', { cid: draft.clientId })
-    .andWhere('s.deleted_at IS NULL')
-    .andWhere("s.status IN ('scheduled', 'proposed', 'in_progress')")
-    .andWhere(
-      `NOT (DATEADD(MINUTE, s.duration_min, s.scheduled_at) <= :start OR s.scheduled_at >= :end)`,
-      { start: startsAt, end: endAt },
-    )
-    .getCount();
+  const clientOverlap = await countOverlappingSessions(db, {
+    column: therapySessions.clientId,
+    value: draft.clientId,
+    startsAtIso: startsAt.toISOString(),
+    endAtIso: endAt.toISOString(),
+  });
   if (clientOverlap > 0) {
     throw new Error(`Client ${draft.clientId} already has a session overlapping ${draft.startsAt}`);
   }
 
   const id = `ses-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const saved = await sessionRepo.save(
-    sessionRepo.create({
-      id,
-      clientId: draft.clientId,
-      counselorId: draft.counselorId,
-      scheduledAt: startsAt,
-      durationMin,
-      status: 'proposed' as const,
-      type: 'video',
-      notes: draft.notes ?? null,
-      title: 'Buoi hen lan dau (AI-de xuat)',
-    }),
-  );
+  const now = new Date().toISOString();
+  await db.insert(therapySessions).values({
+    id,
+    clientId: draft.clientId,
+    counselorId: draft.counselorId,
+    scheduledAt: startsAt.toISOString(),
+    durationMin,
+    status: 'proposed',
+    type: 'video',
+    notes: draft.notes ?? null,
+    title: 'Buoi hen lan dau (AI-de xuat)',
+    createdAt: now,
+    updatedAt: now,
+  });
 
   return {
-    sessionId: saved.id,
-    counselorId: saved.counselorId!,
-    clientId: saved.clientId!,
-    startsAt: saved.scheduledAt!.toISOString(),
-    durationMin: saved.durationMin,
-    notes: saved.notes,
+    sessionId: id,
+    counselorId: draft.counselorId,
+    clientId: draft.clientId,
+    startsAt: startsAt.toISOString(),
+    durationMin,
+    notes: draft.notes ?? null,
     status: 'proposed',
   };
+}
+
+/**
+ * Đếm số session của 1 phía (counselor hoặc client) overlap với khoảng
+ * `[startsAt, endAt]`.
+ *
+ * Raw SQL giữ nguyên công thức của bản TypeORM:
+ * `NOT (DATEADD(MINUTE, duration_min, scheduled_at) <= :start OR scheduled_at >= :end)`
+ * ⇒ overlap khi `scheduled_at < end` VÀ `scheduled_at + duration > start`.
+ */
+async function countOverlappingSessions(
+  db: Db,
+  args: {
+    column: typeof therapySessions.counselorId;
+    value: string;
+    startsAtIso: string;
+    endAtIso: string;
+  },
+): Promise<number> {
+  const rows = await db
+    .select({ n: sql<number>`COUNT(*)` })
+    .from(therapySessions)
+    .where(
+      and(
+        eq(args.column, args.value),
+        isNull(therapySessions.deletedAt),
+        or(
+          eq(therapySessions.status, 'scheduled'),
+          eq(therapySessions.status, 'proposed'),
+          eq(therapySessions.status, 'in_progress'),
+        ),
+        sql`NOT (DATEADD(MINUTE, ${therapySessions.durationMin}, ${therapySessions.scheduledAt}) <= ${args.startsAtIso} OR ${therapySessions.scheduledAt} >= ${args.endAtIso})`,
+      ),
+    );
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** `ntext` chứa JSON array → number[]; nuốt lỗi parse. */
+function parseJsonNumberArray(raw: string | null): number[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((v) => Number(v)).filter((v) => !Number.isNaN(v));
+  } catch {
+    return [];
+  }
 }
 
 // ─── Phase 5B: OpenAI function-calling tool schemas ──────────────
@@ -475,10 +544,10 @@ export type ToolName = keyof typeof TOOL_HANDLERS;
  */
 export const TOOL_HANDLERS = {
   get_counselor_availability: async (
-    dataSource: DataSource,
+    db: Db,
     args: { counselorId: string; startDate: string; endDate: string },
   ) => {
-    const result = await getCounselorAvailabilityTool(dataSource, args.counselorId, {
+    const result = await getCounselorAvailabilityTool(db, args.counselorId, {
       startDate: args.startDate,
       endDate: args.endDate,
     });
@@ -486,14 +555,14 @@ export const TOOL_HANDLERS = {
   },
 
   get_client_time_constraints: async (
-    dataSource: DataSource,
+    db: Db,
     args: { clientId: string },
   ) => {
-    return await getClientTimeConstraintsTool(dataSource, args.clientId);
+    return await getClientTimeConstraintsTool(db, args.clientId);
   },
 
   create_proposed_session: async (
-    dataSource: DataSource,
+    db: Db,
     args: {
       counselorId: string;
       clientId: string;
@@ -502,7 +571,7 @@ export const TOOL_HANDLERS = {
       notes?: string;
     },
   ) => {
-    return await createProposedSessionTool(dataSource, {
+    return await createProposedSessionTool(db, {
       counselorId: args.counselorId,
       clientId: args.clientId,
       startsAt: args.startsAt,

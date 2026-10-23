@@ -9,7 +9,7 @@
  * Se migrate sang node-cron neu can them cron jobs khac (retention, reminders, ...).
  */
 import { logger } from '../../../core/logger/logger.js';
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import { RaceService } from './raceService.js';
 
 /** Cron interval: 5 minutes. */
@@ -18,13 +18,13 @@ const CRON_INTERVAL_MS = 5 * 60 * 1000;
 let intervalHandle: NodeJS.Timeout | null = null;
 
 /** Bat dau cron. Idempotent (chi start 1 lan). */
-export function startRaceTimeoutCron(dataSource: DataSource): void {
+export function startRaceTimeoutCron(db: Db): void {
   if (intervalHandle !== null) {
     logger.warn('Race timeout cron already running; ignoring duplicate start');
     return;
   }
 
-  const raceService = new RaceService(dataSource);
+  const raceService = new RaceService(db);
 
   const tick = async (): Promise<void> => {
     try {

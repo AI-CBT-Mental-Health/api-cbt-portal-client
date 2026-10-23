@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { DataSource, Repository } from 'typeorm';
-import { CounselorKey } from '../../../database/entities/CounselorKey.js';
-import { AuditService } from '../../audit/application/AuditService.js';
+import { and, eq, isNull } from 'drizzle-orm';
+import { type Db } from '../../../database/db.js';
+import { counselorKeys } from '../../../database/drizzle/schema.js';
+import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { env as appEnv } from '../../../config/env.js';
 
@@ -19,14 +20,22 @@ const CHALLENGE_HMAC_KEY = appEnv.JWT_ACCESS_SECRET; // reuse strong secret
  *
  * LƯU Ý: BE KHÔNG BAO GIỜ giữ private key. Argon2id + BIP39 derivation
  * chạy 100% trong browser (FE module `cryptoClient.js`).
+ *
+ * ## Ghi chú migrate TypeORM → Drizzle
+ *
+ * - `findOne({ where: { counselorId } })` → `.top(1)` + `and(eq, isNull(deletedAt))`.
+ *   **Không** lọc `isNull(deletedAt)` trước đây (TypeORM tự thêm do
+ *   `@DeleteDateColumn`) — giữ nguyên hành vi bằng cách thêm tường minh.
+ * - `softDelete({ id })` → `UPDATE ... SET deleted_at = <now>` (không xoá hẳn,
+ *   giữ audit trail).
+ * - Cột `varbinary` trả `Buffer` từ driver `mssql` — không cần chuyển đổi.
+ * - `key_creation` là `datetime2` mode string → so sánh/serialize bằng ISO.
  */
 export class CryptoKeyService {
-  private readonly repo: Repository<CounselorKey>;
-  private readonly audit: AuditService;
+  private readonly audit: DrizzleAuditService;
 
-  constructor(dataSource: DataSource) {
-    this.repo = dataSource.getRepository(CounselorKey);
-    this.audit = new AuditService(dataSource);
+  constructor(private readonly db: Db) {
+    this.audit = new DrizzleAuditService(db);
   }
 
   // ─── Challenge ─────────────────────────────────────────────────────────
@@ -88,26 +97,32 @@ export class CryptoKeyService {
     signingPublicKey: string; // base64
     keyCreation: string;
   } | null> {
-    const row = await this.repo.findOne({ where: { counselorId } });
+    const row = await this.findActiveKey(counselorId);
     if (!row) return null;
     return {
       counselorId: row.counselorId,
       publicKey: Buffer.from(row.publicKey).toString('base64'),
       signingPublicKey: Buffer.from(row.signingPublicKey).toString('base64'),
-      keyCreation: row.keyCreation.toISOString(),
+      // `key_creation` là datetime2 → driver trả chuỗi ISO. Bản TypeORM trả
+      // `Date` và `.toISOString()` — client không nhận thấy khác biệt.
+      keyCreation: new Date(row.keyCreation).toISOString(),
     };
   }
 
   /** FE check xem counselor đã setup E2E chưa. */
   async hasKey(counselorId: string): Promise<boolean> {
-    const count = await this.repo.count({ where: { counselorId } });
-    return count > 0;
+    const rows = await this.db
+      .select({ id: counselorKeys.id })
+      .top(1)
+      .from(counselorKeys)
+      .where(and(eq(counselorKeys.counselorId, counselorId), isNull(counselorKeys.deletedAt)));
+    return rows.length > 0;
   }
 
   // ─── Setup ─────────────────────────────────────────────────────────────
 
   /**
-   * Setup key mới (counselor first login) HOẶC rotate (mất device).
+   * Setup key mới (counselor first login) HOẠC rotate (mất device).
    *
    * @param input.publicKey X25519 public key 32 bytes
    * @param input.signingPublicKey Ed25519 public key 32 bytes
@@ -133,28 +148,26 @@ export class CryptoKeyService {
 
     if (input.isRotation) {
       // Soft-delete row cũ (giữ audit trail).
-      const existing = await this.repo.findOne({ where: { counselorId: input.counselorId } });
+      const existing = await this.findActiveKey(input.counselorId);
       if (existing) {
-        existing.rotatedAt = new Date();
-        existing.rotationReason = 'manual_rotate';
-        await this.repo.save(existing);
-        // Soft-delete qua repo's delete (TypeORM soft-delete tự lo nếu có @DeleteDateColumn).
-        await this.repo.softDelete({ id: existing.id });
+        await this.softDeleteKey(existing.id, 'manual_rotate');
       }
     }
 
     const id = `ck-${Date.now()}-${randomBytes(3).toString('hex')}`;
-    const row = this.repo.create({
+    const now = new Date().toISOString();
+    await this.db.insert(counselorKeys).values({
       id,
       counselorId: input.counselorId,
       publicKey: input.publicKey,
       signingPublicKey: input.signingPublicKey,
-      keyCreation: new Date(),
+      keyCreation: now,
       recoveryHash: input.recoveryHash,
       rotatedAt: null,
       rotationReason: null,
+      createdAt: now,
+      updatedAt: now,
     });
-    await this.repo.save(row);
 
     await this.audit.record({
       actorId: input.counselorId,
@@ -179,7 +192,7 @@ export class CryptoKeyService {
     publicKey: Buffer;
     recoveryHash: Buffer;
   }): Promise<{ keyId: string }> {
-    const row = await this.repo.findOne({ where: { counselorId: input.counselorId } });
+    const row = await this.findActiveKey(input.counselorId);
     if (!row) {
       throw new AppError(ERROR_CODES.NOT_FOUND, 'Counselor chưa setup E2E key');
     }
@@ -218,12 +231,9 @@ export class CryptoKeyService {
    * `chat_history_re_encrypted` để đánh dấu.
    */
   async adminReset(counselorId: string, supervisorId: string): Promise<void> {
-    const existing = await this.repo.findOne({ where: { counselorId } });
+    const existing = await this.findActiveKey(counselorId);
     if (existing) {
-      existing.rotatedAt = new Date();
-      existing.rotationReason = 'admin_reset';
-      await this.repo.save(existing);
-      await this.repo.softDelete({ id: existing.id });
+      await this.softDeleteKey(existing.id, 'admin_reset');
     }
 
     await this.audit.record({
@@ -233,6 +243,32 @@ export class CryptoKeyService {
       entityId: existing?.id ?? 'none',
       metadata: { targetCounselorId: counselorId, reason: 'forgot_passphrase_and_mnemonic' },
     });
+  }
+
+  /** Row key đang active của counselor (chưa soft-delete). */
+  private async findActiveKey(
+    counselorId: string,
+  ): Promise<typeof counselorKeys.$inferSelect | undefined> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(counselorKeys)
+      .where(and(eq(counselorKeys.counselorId, counselorId), isNull(counselorKeys.deletedAt)));
+    return rows[0];
+  }
+
+  /**
+   * Soft-delete 1 key + ghi `rotated_at` / `rotation_reason`.
+   *
+   * TypeORM làm 2 lệnh: `save()` set `rotatedAt`/`rotationReason`, rồi
+   * `softDelete()` set `deleted_at`. Gộp làm 1 `UPDATE` — cùng kết quả.
+   */
+  private async softDeleteKey(id: string, reason: string): Promise<void> {
+    const now = new Date().toISOString();
+    await this.db
+      .update(counselorKeys)
+      .set({ rotatedAt: now, rotationReason: reason, deletedAt: now, updatedAt: now })
+      .where(eq(counselorKeys.id, id));
   }
 }
 

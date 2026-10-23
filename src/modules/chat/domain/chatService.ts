@@ -9,10 +9,9 @@
  * - archiveThread: soft-archive thread khi counselor muon dong.
  */
 import { randomBytes } from 'node:crypto';
-import type { DataSource, Repository } from 'typeorm';
-import { IsNull } from 'typeorm';
-import { ChatThread } from '../../../database/entities/ChatThread.js';
-import { ChatMessage } from '../../../database/entities/ChatMessage.js';
+import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
+import { type Db } from '../../../database/db.js';
+import { chatMessages, chatThreads } from '../../../database/drizzle/schema.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { generateAlias, aliasSeedFor } from './alias.js';
@@ -21,15 +20,46 @@ import { generateAlias, aliasSeedFor } from './alias.js';
 export const MAX_MESSAGE_BODY_LENGTH = 4000;
 export const MESSAGE_LENGTH_WARN_THRESHOLD = 2000;
 
+/** Vai tro nguoi gui trong thread. */
+export type ChatSenderRole = 'client' | 'counselor';
+
+/** Thread chat — shape tương đương entity `ChatThread` cũ. */
+export interface ChatThreadRecord {
+  id: string;
+  clientId: string;
+  counselorId: string;
+  clientAlias: string;
+  lastMessageAt: string | null;
+  clientUnreadCount: number;
+  counselorUnreadCount: number;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Message chat — shape tương đương entity `ChatMessage` cũ. */
+export interface ChatMessageRecord {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderRole: ChatSenderRole;
+  body: string | null;
+  clientMessageId: string | null;
+  readAt: string | null;
+  ciphertext: Buffer | null;
+  nonce: Buffer | null;
+  senderPubkeyId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export class ChatService {
-  private readonly threadRepo: Repository<ChatThread>;
-  private readonly messageRepo: Repository<ChatMessage>;
+  private readonly db: Db;
   private readonly audit: AuditService;
 
-  constructor(dataSource: DataSource) {
-    this.threadRepo = dataSource.getRepository(ChatThread);
-    this.messageRepo = dataSource.getRepository(ChatMessage);
-    this.audit = new AuditService(dataSource);
+  constructor(db: Db) {
+    this.db = db;
+    this.audit = new AuditService(db);
   }
 
   /**
@@ -42,22 +72,32 @@ export class ChatService {
    * @throws AppError(409) neu thread cu da bi archive ma chua tao moi.
    *         Caller nen xu ly: goi reassign flow truoc.
    */
-  async getOrCreateThread(clientId: string, counselorId: string): Promise<ChatThread> {
+  async getOrCreateThread(clientId: string, counselorId: string): Promise<ChatThreadRecord> {
     // Tim active thread (deleted_at IS NULL)
-    const existing = await this.threadRepo.findOne({
-      where: { clientId, counselorId, deletedAt: IsNull() },
-    });
+    const existing = await this.findActiveThread(clientId, counselorId);
     if (existing) return existing;
 
-    const thread = this.threadRepo.create({
-      id: `ct-${Date.now()}-${randomHex(6)}`,
+    const id = `ct-${Date.now()}-${randomHex(6)}`;
+    const now = new Date().toISOString();
+    const clientAlias = generateAlias(aliasSeedFor(clientId, counselorId));
+
+    await this.db.insert(chatThreads).values({
+      id,
       clientId,
       counselorId,
-      clientAlias: generateAlias(aliasSeedFor(clientId, counselorId)),
+      clientAlias,
+      lastMessageAt: null,
       clientUnreadCount: 0,
       counselorUnreadCount: 0,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
     });
-    await this.threadRepo.save(thread);
+
+    const thread = await this.findThreadById(id);
+    if (!thread) {
+      throw new AppError(ERROR_CODES.INTERNAL_ERROR, 'Khong tao duoc chat thread');
+    }
 
     await this.audit.record({
       actorId: clientId,
@@ -77,10 +117,8 @@ export class ChatService {
    * @throws AppError(NOT_FOUND) neu thread khong ton tai.
    * @throws AppError(FORBIDDEN) neu user khong phai member.
    */
-  async assertCanMessage(threadId: string, userId: string): Promise<ChatThread> {
-    const thread = await this.threadRepo.findOne({
-      where: { id: threadId, deletedAt: IsNull() },
-    });
+  async assertCanMessage(threadId: string, userId: string): Promise<ChatThreadRecord> {
+    const thread = await this.findThreadById(threadId);
     if (!thread) {
       throw new AppError(ERROR_CODES.NOT_FOUND, 'Thread không tồn tại');
     }
@@ -99,41 +137,59 @@ export class ChatService {
    * @param clientMessageId UUID tu FE cho idempotency.
    */
   async saveMessage(
-    thread: ChatThread,
+    thread: ChatThreadRecord,
     senderId: string,
     body: string,
     clientMessageId?: string,
-  ): Promise<ChatMessage> {
+  ): Promise<ChatMessageRecord> {
     const isClient = thread.clientId === senderId;
-    const senderRole: 'client' | 'counselor' = isClient ? 'client' : 'counselor';
+    const senderRole: ChatSenderRole = isClient ? 'client' : 'counselor';
 
-    const message = this.messageRepo.create({
-      id: `cm-${Date.now()}-${randomHex(6)}`,
+    const id = `cm-${Date.now()}-${randomHex(6)}`;
+    const now = new Date().toISOString();
+
+    await this.db.insert(chatMessages).values({
+      id,
       threadId: thread.id,
       senderId,
       senderRole,
       body: body.slice(0, MAX_MESSAGE_BODY_LENGTH),
       clientMessageId: clientMessageId ?? null,
       readAt: null,
+      ciphertext: null,
+      nonce: null,
+      senderPubkeyId: null,
+      createdAt: now,
+      updatedAt: now,
     });
-    await this.messageRepo.save(message);
 
     // Cap nhat unread count cua nguoi nhan (nguoi gui khong tang)
-    const updateField = isClient ? 'counselorUnreadCount' : 'clientUnreadCount';
-    await this.threadRepo.increment({ id: thread.id }, updateField, 1);
-
+    await this.bumpUnreadCount(thread.id, isClient);
     // Cap nhat last_message_at
-    await this.threadRepo.update(thread.id, { lastMessageAt: new Date() });
+    await this.touchLastMessage(thread.id);
 
     await this.audit.record({
       actorId: senderId,
       action: 'chat_message_sent',
       entity: 'chat_message',
-      entityId: message.id,
+      entityId: id,
       metadata: { threadId: thread.id, role: senderRole, bodyLength: body.length, encrypted: false },
     });
 
-    return message;
+    return {
+      id,
+      threadId: thread.id,
+      senderId,
+      senderRole,
+      body: body.slice(0, MAX_MESSAGE_BODY_LENGTH),
+      clientMessageId: clientMessageId ?? null,
+      readAt: null,
+      ciphertext: null,
+      nonce: null,
+      senderPubkeyId: null,
+      createdAt: now,
+      updatedAt: now,
+    };
   }
 
   /**
@@ -145,11 +201,11 @@ export class ChatService {
    * @param envelope.senderPubkeyId ID cua CounselorKey row ma sender su dung
    */
   async saveEncryptedMessage(
-    thread: ChatThread,
+    thread: ChatThreadRecord,
     senderId: string,
     envelope: { ciphertext: Buffer; nonce: Buffer; senderPubkeyId: string },
     clientMessageId?: string,
-  ): Promise<ChatMessage> {
+  ): Promise<ChatMessageRecord> {
     if (envelope.ciphertext.length > 8000) {
       throw new AppError(ERROR_CODES.PAYLOAD_TOO_LARGE, 'Ciphertext vuot qua 8000 bytes');
     }
@@ -158,10 +214,13 @@ export class ChatService {
     }
 
     const isClient = thread.clientId === senderId;
-    const senderRole: 'client' | 'counselor' = isClient ? 'client' : 'counselor';
+    const senderRole: ChatSenderRole = isClient ? 'client' : 'counselor';
 
-    const message = this.messageRepo.create({
-      id: `cm-${Date.now()}-${randomHex(6)}`,
+    const id = `cm-${Date.now()}-${randomHex(6)}`;
+    const now = new Date().toISOString();
+
+    await this.db.insert(chatMessages).values({
+      id,
       threadId: thread.id,
       senderId,
       senderRole,
@@ -172,18 +231,18 @@ export class ChatService {
       ciphertext: envelope.ciphertext,
       nonce: envelope.nonce,
       senderPubkeyId: envelope.senderPubkeyId,
+      createdAt: now,
+      updatedAt: now,
     });
-    await this.messageRepo.save(message);
 
-    const updateField = isClient ? 'counselorUnreadCount' : 'clientUnreadCount';
-    await this.threadRepo.increment({ id: thread.id }, updateField, 1);
-    await this.threadRepo.update(thread.id, { lastMessageAt: new Date() });
+    await this.bumpUnreadCount(thread.id, isClient);
+    await this.touchLastMessage(thread.id);
 
     await this.audit.record({
       actorId: senderId,
       action: 'chat_message_sent',
       entity: 'chat_message',
-      entityId: message.id,
+      entityId: id,
       metadata: {
         threadId: thread.id,
         role: senderRole,
@@ -192,7 +251,20 @@ export class ChatService {
       },
     });
 
-    return message;
+    return {
+      id,
+      threadId: thread.id,
+      senderId,
+      senderRole,
+      body: null,
+      clientMessageId: clientMessageId ?? null,
+      readAt: null,
+      ciphertext: envelope.ciphertext,
+      nonce: envelope.nonce,
+      senderPubkeyId: envelope.senderPubkeyId,
+      createdAt: now,
+      updatedAt: now,
+    };
   }
 
   /**
@@ -203,21 +275,26 @@ export class ChatService {
   async markRead(threadId: string, userId: string): Promise<void> {
     const thread = await this.assertCanMessage(threadId, userId);
     const isClient = thread.clientId === userId;
-    const unreadField = isClient ? 'clientUnreadCount' : 'counselorUnreadCount';
+    const now = new Date().toISOString();
 
     // Reset unread count
-    await this.threadRepo.update(thread.id, { [unreadField]: 0 });
+    await this.db
+      .update(chatThreads)
+      .set(isClient ? { clientUnreadCount: 0 } : { counselorUnreadCount: 0 })
+      .where(eq(chatThreads.id, thread.id));
 
     // Danh dau cac message chua doc cua nguoi gui
-    await this.messageRepo
-      .createQueryBuilder()
-      .update(ChatMessage)
-      .set({ readAt: new Date() })
-      .where('thread_id = :threadId AND sender_id != :userId AND read_at IS NULL', {
-        threadId,
-        userId,
-      })
-      .execute();
+    await this.db
+      .update(chatMessages)
+      .set({ readAt: now })
+      .where(
+        and(
+          eq(chatMessages.threadId, threadId),
+          sql`${chatMessages.senderId} <> ${userId}`,
+          isNull(chatMessages.readAt),
+          isNull(chatMessages.deletedAt),
+        ),
+      );
   }
 
   /**
@@ -226,7 +303,11 @@ export class ChatService {
    */
   async archiveThread(threadId: string, userId: string): Promise<void> {
     const thread = await this.assertCanMessage(threadId, userId);
-    await this.threadRepo.update(thread.id, { archivedAt: new Date(), deletedAt: new Date() });
+    const now = new Date().toISOString();
+    await this.db
+      .update(chatThreads)
+      .set({ archivedAt: now, deletedAt: now, updatedAt: now })
+      .where(eq(chatThreads.id, thread.id));
 
     await this.audit.record({
       actorId: userId,
@@ -240,16 +321,22 @@ export class ChatService {
   /**
    * Lay thread list cua user (phan trang).
    */
-  async listThreads(userId: string, role: 'client' | 'counselor'): Promise<ChatThread[]> {
-    const filter = role === 'client'
-      ? { clientId: userId, deletedAt: IsNull() }
-      : { counselorId: userId, deletedAt: IsNull() };
+  async listThreads(userId: string, role: 'client' | 'counselor'): Promise<ChatThreadRecord[]> {
+    const rows = await this.db
+      .select()
+      .top(50)
+      .from(chatThreads)
+      .where(
+        and(
+          role === 'client'
+            ? eq(chatThreads.clientId, userId)
+            : eq(chatThreads.counselorId, userId),
+          isNull(chatThreads.deletedAt),
+        ),
+      )
+      .orderBy(desc(chatThreads.lastMessageAt));
 
-    return this.threadRepo.find({
-      where: filter,
-      order: { lastMessageAt: 'DESC' },
-      take: 50,
-    });
+    return rows.map(mapThread);
   }
 
   /**
@@ -261,41 +348,126 @@ export class ChatService {
     userId: string,
     cursor?: string,
     limit = 50,
-  ): Promise<{ messages: ChatMessage[]; nextCursor?: string }> {
+  ): Promise<{ messages: ChatMessageRecord[]; nextCursor?: string }> {
     await this.assertCanMessage(threadId, userId);
 
     const take = Math.min(limit, 100);
 
-    const qb = this.messageRepo
-      .createQueryBuilder('m')
-      .where('m.thread_id = :threadId', { threadId })
-      .andWhere('m.deleted_at IS NULL')
-      .orderBy('m.created_at', 'DESC')
-      .take(take + 1);
-
+    const conditions = [eq(chatMessages.threadId, threadId), isNull(chatMessages.deletedAt)];
     if (cursor) {
-      const cursorDate = new Date(cursor);
-      qb.andWhere('m.created_at < :cursor', { cursor: cursorDate });
+      conditions.push(lt(chatMessages.createdAt, new Date(cursor).toISOString()));
     }
 
-    const raw = await qb.getMany();
+    const rows = await this.db
+      .select()
+      .top(take + 1)
+      .from(chatMessages)
+      .where(and(...conditions))
+      .orderBy(desc(chatMessages.createdAt));
 
-    if (raw.length > take) {
-      const next = raw.pop();
-      return { messages: raw.reverse(), nextCursor: next?.createdAt.toISOString() };
+    const messages = rows.map(mapMessage);
+    if (messages.length > take) {
+      const next = messages.pop();
+      return { messages: messages.reverse(), nextCursor: next?.createdAt };
     }
-    return { messages: raw.reverse(), nextCursor: undefined };
+    return { messages: messages.reverse(), nextCursor: undefined };
   }
 
   /**
    * Tim message theo clientMessageId — dung cho WS idempotency check.
    */
-  async findMessageByClientId(clientMessageId: string): Promise<ChatMessage | null> {
-    return this.messageRepo.findOne({ where: { clientMessageId } });
+  async findMessageByClientId(clientMessageId: string): Promise<ChatMessageRecord | null> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(chatMessages)
+      .where(eq(chatMessages.clientMessageId, clientMessageId));
+    const row = rows[0];
+    return row ? mapMessage(row) : null;
+  }
+
+  /* -------------------------------------------------------------- internals */
+
+  private async findThreadById(threadId: string): Promise<ChatThreadRecord | null> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(chatThreads)
+      .where(and(eq(chatThreads.id, threadId), isNull(chatThreads.deletedAt)));
+    const row = rows[0];
+    return row ? mapThread(row) : null;
+  }
+
+  private async findActiveThread(
+    clientId: string,
+    counselorId: string,
+  ): Promise<ChatThreadRecord | null> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.clientId, clientId),
+          eq(chatThreads.counselorId, counselorId),
+          isNull(chatThreads.deletedAt),
+        ),
+      );
+    const row = rows[0];
+    return row ? mapThread(row) : null;
+  }
+
+  /** Tăng unread count của phía nhận (client gửi → tăng của counselor). */
+  private async bumpUnreadCount(threadId: string, senderIsClient: boolean): Promise<void> {
+    const column = senderIsClient ? chatThreads.counselorUnreadCount : chatThreads.clientUnreadCount;
+    await this.db
+      .update(chatThreads)
+      .set({ [senderIsClient ? 'counselorUnreadCount' : 'clientUnreadCount']: sql`${column} + 1` })
+      .where(eq(chatThreads.id, threadId));
+  }
+
+  private async touchLastMessage(threadId: string): Promise<void> {
+    const now = new Date().toISOString();
+    await this.db
+      .update(chatThreads)
+      .set({ lastMessageAt: now, updatedAt: now })
+      .where(eq(chatThreads.id, threadId));
   }
 }
 
 /** Sinh chuoi hex ngau nhien ngan. */
 function randomHex(len: number): string {
   return randomBytes(len).toString('hex');
+}
+
+function mapThread(row: typeof chatThreads.$inferSelect): ChatThreadRecord {
+  return {
+    id: row.id,
+    clientId: row.clientId,
+    counselorId: row.counselorId,
+    clientAlias: row.clientAlias,
+    lastMessageAt: row.lastMessageAt ?? null,
+    clientUnreadCount: row.clientUnreadCount,
+    counselorUnreadCount: row.counselorUnreadCount,
+    archivedAt: row.archivedAt ?? null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapMessage(row: typeof chatMessages.$inferSelect): ChatMessageRecord {
+  return {
+    id: row.id,
+    threadId: row.threadId,
+    senderId: row.senderId,
+    senderRole: row.senderRole as ChatSenderRole,
+    body: row.body ?? null,
+    clientMessageId: row.clientMessageId ?? null,
+    readAt: row.readAt ?? null,
+    ciphertext: row.ciphertext ?? null,
+    nonce: row.nonce ?? null,
+    senderPubkeyId: row.senderPubkeyId ?? null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
 }

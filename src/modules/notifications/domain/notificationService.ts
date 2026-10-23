@@ -10,15 +10,20 @@
  * 6. Luu NotificationLog 1 row / channel / attempt.
  *
  * Phase 9 design (ADR-002 §3.4):
- * - Service-la 1 class, nhan DataSource.
+ * - Service-la 1 class, nhan `Db` (Drizzle).
  * - dispatch() tra ve { sent: {in_app, email, web_push}, skipped, errors }.
  * - KHONG throw khi channel fail → luu log + tiep tuc.
  * - Phase 10 (audit) them vao day neu can.
  */
 
-import type { DataSource } from 'typeorm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { logger } from '../../../core/logger/logger.js';
-import { NotificationPreference, NotificationLog, User } from '../../../database/entities/index.js';
+import { type Db } from '../../../database/db.js';
+import {
+  notificationLogs,
+  notificationPreferences,
+  users,
+} from '../../../database/drizzle/schema.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { NOTIFICATION_MATRIX, type NotificationContext, type NotificationEvent, type NotificationChannel } from './eventMatrix.js';
 import { sendInApp } from '../infrastructure/inAppChannel.js';
@@ -43,25 +48,12 @@ interface InternalPrefs {
 }
 
 export class NotificationService {
-  private readonly dataSource: DataSource;
+  private readonly db: Db;
   private readonly audit: AuditService;
-  private readonly logRepo = Symbol(); // placeholder, init trong constructor
 
-  constructor(dataSource: DataSource) {
-    this.dataSource = dataSource;
-    this.audit = new AuditService(dataSource);
-  }
-
-  private get repo() {
-    return this.dataSource.getRepository(NotificationLog);
-  }
-
-  private get prefRepo() {
-    return this.dataSource.getRepository(NotificationPreference);
-  }
-
-  private get userRepo() {
-    return this.dataSource.getRepository(User);
+  constructor(db: Db) {
+    this.db = db;
+    this.audit = new AuditService(db);
   }
 
   /**
@@ -74,7 +66,7 @@ export class NotificationService {
     const matrix = NOTIFICATION_MATRIX[event];
 
     // ── Step 1: resolve user + prefs ─────────────────────────────────────
-    const user = await this.userRepo.findOne({ where: { id: ctx.userId } });
+    const user = await this.findUser(ctx.userId);
     if (!user) {
       logger.warn({ event, userId: ctx.userId }, 'Notification target user not found, skip');
       return {
@@ -188,13 +180,24 @@ export class NotificationService {
     return result;
   }
 
+  /** Tìm user (chỉ cần `id` + `email`). */
+  private async findUser(userId: string): Promise<{ id: string; email: string | null } | null> {
+    const rows = await this.db
+      .select({ id: users.id, email: users.email })
+      .top(1)
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)));
+    return rows[0] ?? null;
+  }
+
   /**
    * Lay preferences: query DB, neu chua co → tao default (all enabled).
    */
   private async resolvePreferences(userId: string, emailFallback: string | null): Promise<InternalPrefs> {
-    let pref = await this.prefRepo.findOne({ where: { userId } });
+    const pref = await this.findPreference(userId);
     if (!pref) {
-      pref = this.prefRepo.create({
+      const now = new Date().toISOString();
+      await this.db.insert(notificationPreferences).values({
         id: `np-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         userId,
         emailEnabled: true,
@@ -207,8 +210,19 @@ export class NotificationService {
         quietHoursEnd: null,
         webPushSubscription: null,
         locale: 'vi',
+        createdAt: now,
+        updatedAt: now,
       });
-      await this.prefRepo.save(pref);
+      return {
+        emailEnabled: true,
+        webPushEnabled: true,
+        inAppEnabled: true,
+        webPushSubscription: null,
+        quietHoursStart: null,
+        quietHoursEnd: null,
+        locale: 'vi',
+        email: emailFallback,
+      };
     }
     return {
       emailEnabled: pref.emailEnabled,
@@ -220,6 +234,17 @@ export class NotificationService {
       locale: pref.locale,
       email: emailFallback,
     };
+  }
+
+  private async findPreference(userId: string) {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(notificationPreferences)
+      .where(
+        and(eq(notificationPreferences.userId, userId), isNull(notificationPreferences.deletedAt)),
+      );
+    return rows[0] ?? null;
   }
 
   /**
@@ -242,6 +267,12 @@ export class NotificationService {
     return cur >= startMin || cur < endMin;
   }
 
+  /**
+   * Ghi 1 row `notification_logs`.
+   *
+   * Fire-and-forget (`void`) — lỗi ghi log KHÔNG được làm fail dispatch.
+   * `sentAt` chỉ set khi status = 'sent' (giống hành vi TypeORM).
+   */
   private writeLog(
     userId: string,
     event: NotificationEvent,
@@ -250,19 +281,22 @@ export class NotificationService {
     providerId: string | null,
     errorMessage: string | null,
   ): void {
-    void this.repo
-      .save(
-        this.repo.create({
-          id: `nl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          userId,
-          eventType: event,
-          channel,
-          status,
-          providerId,
-          errorMessage,
-          sentAt: status === 'sent' ? new Date() : null,
-        }),
-      )
+    const now = new Date().toISOString();
+    void this.db
+      .insert(notificationLogs)
+      .values({
+        id: `nl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        userId,
+        eventType: event,
+        channel,
+        status,
+        providerId,
+        errorMessage,
+        sentAt: status === 'sent' ? now : null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .execute()
       .catch((err) => {
         logger.error({ err, userId, event, channel }, 'Failed to write NotificationLog');
       });
@@ -270,11 +304,16 @@ export class NotificationService {
 
   private async clearExpiredSubscription(userId: string): Promise<void> {
     try {
-      const pref = await this.prefRepo.findOne({ where: { userId } });
+      const pref = await this.findPreference(userId);
       if (pref?.webPushSubscription) {
-        pref.webPushSubscription = null;
-        pref.webPushEnabled = false;
-        await this.prefRepo.save(pref);
+        await this.db
+          .update(notificationPreferences)
+          .set({
+            webPushSubscription: null,
+            webPushEnabled: false,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(notificationPreferences.id, pref.id));
         logger.info({ userId }, 'Expired web-push subscription cleared');
       }
     } catch (err) {

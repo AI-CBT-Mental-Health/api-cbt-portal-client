@@ -14,15 +14,12 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-import { ChatService } from '../domain/chatService.js';
-import { addSystemEvent, getSystemEvents } from '../domain/systemEventsStore.js';
-import { ChatSystemEvent } from '../../../database/entities/ChatSystemEvent.js';
-import type { ChatThread } from '../../../database/entities/ChatThread.js';
-import type { ChatMessage } from '../../../database/entities/ChatMessage.js';
+import { ChatService, type ChatMessageRecord, type ChatThreadRecord } from '../domain/chatService.js';
+import { addSystemEvent, getSystemEvents, type ChatSystemEventRecord } from '../domain/systemEventsStore.js';
 
 const CLIENT_ONLY = roleGuard('client');
 const THREAD_MEMBER = roleGuard('client', 'therapist', 'supervisor', 'admin');
@@ -40,10 +37,9 @@ const messagesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-export function createChatRouter(dataSource: DataSource): Router {
+export function createChatRouter(db: Db): Router {
   const router = Router();
-  const chatService = new ChatService(dataSource);
-  const systemEventsRepo = dataSource.getRepository(ChatSystemEvent);
+  const chatService = new ChatService(db);
 
   /**
    * GET /api/v1/chat/threads
@@ -196,18 +192,15 @@ export function createChatRouter(dataSource: DataSource): Router {
       const { id } = req.params as z.infer<typeof threadIdParam>;
       const body = req.body as z.infer<typeof systemEventSchema>;
       await chatService.assertCanMessage(id, userId);
-      const event = await addSystemEvent(
-        {
-          id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          threadId: id,
-          kind: body.kind,
-          title: body.title,
-          linkTarget: body.linkTarget,
-          createdAt: new Date().toISOString(),
-          createdBy: userId,
-        },
-        systemEventsRepo,
-      );
+      const event = await addSystemEvent(db, {
+        id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        threadId: id,
+        kind: body.kind,
+        title: body.title,
+        linkTarget: body.linkTarget,
+        createdAt: new Date().toISOString(),
+        createdBy: userId,
+      });
       res.status(201).json({ event: serializeSystemEvent(event) });
     }),
   );
@@ -225,7 +218,7 @@ export function createChatRouter(dataSource: DataSource): Router {
       const userId = req.user!.id;
       const { id } = req.params as z.infer<typeof threadIdParam>;
       await chatService.assertCanMessage(id, userId);
-      const events = await getSystemEvents(id, systemEventsRepo);
+      const events = await getSystemEvents(db, id);
       res.json({ events: events.map(serializeSystemEvent) });
     }),
   );
@@ -245,19 +238,17 @@ interface SerializedSystemEvent {
   createdBy: string;
 }
 
-function serializeSystemEvent(e: ChatSystemEvent): SerializedSystemEvent {
+function serializeSystemEvent(e: ChatSystemEventRecord): SerializedSystemEvent {
   return {
     id: e.id,
     threadId: e.threadId,
     kind: e.kind,
     title: e.title,
     linkTarget: e.linkTarget,
-    createdAt: e.createdAt.toISOString(),
+    createdAt: e.createdAt,
     createdBy: e.createdBy,
   };
 }
-
-// ─── Serializers ─────────────────────────────────────────────────────────────
 
 interface SerializedThread {
   id: string;
@@ -288,22 +279,22 @@ interface SerializedMessage {
   updatedAt: string;
 }
 
-function serializeThread(t: ChatThread): SerializedThread {
+function serializeThread(t: ChatThreadRecord): SerializedThread {
   return {
     id: t.id,
     clientId: t.clientId,
     counselorId: t.counselorId,
     clientAlias: t.clientAlias,
-    lastMessageAt: t.lastMessageAt ? t.lastMessageAt.toISOString() : null,
+    lastMessageAt: t.lastMessageAt,
     clientUnreadCount: t.clientUnreadCount,
     counselorUnreadCount: t.counselorUnreadCount,
-    archivedAt: t.archivedAt ? t.archivedAt.toISOString() : null,
-    createdAt: t.createdAt.toISOString(),
-    updatedAt: t.updatedAt.toISOString(),
+    archivedAt: t.archivedAt,
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
   };
 }
 
-function serializeMessage(m: ChatMessage): SerializedMessage {
+function serializeMessage(m: ChatMessageRecord): SerializedMessage {
   return {
     id: m.id,
     threadId: m.threadId,
@@ -311,11 +302,11 @@ function serializeMessage(m: ChatMessage): SerializedMessage {
     senderRole: m.senderRole,
     body: m.body,
     clientMessageId: m.clientMessageId,
-    readAt: m.readAt ? m.readAt.toISOString() : null,
+    readAt: m.readAt,
     ciphertext: m.ciphertext ? Buffer.from(m.ciphertext).toString('base64') : null,
     nonce: m.nonce ? Buffer.from(m.nonce).toString('base64') : null,
-    senderPubkeyId: m.senderPubkeyId ?? null,
-    createdAt: m.createdAt.toISOString(),
-    updatedAt: m.updatedAt.toISOString(),
+    senderPubkeyId: m.senderPubkeyId,
+    createdAt: m.createdAt,
+    updatedAt: m.updatedAt,
   };
 }

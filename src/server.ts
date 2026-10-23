@@ -3,7 +3,7 @@
  *
  * Trach nhiem:
  * 1. Nap `.env` (dotenv) TRUOC moi import config.
- * 2. Khoi tao DataSource (synchronize: false — chi migration moi tao bang).
+ * 2. Khoi tao Drizzle client (pool lazy — chi fail-fast neu config sai).
  * 3. Tao Express app + HTTP server.
  * 4. Khoi dong socket.io cung http server.
  * 5. Graceful shutdown: dong socket.io + HTTP truoc, dong DB sau.
@@ -11,9 +11,9 @@
 import 'dotenv/config';
 import type { Server as HttpServer } from 'node:http';
 import { createServer } from 'node:http';
+import { and, eq, isNotNull, isNull, lte } from 'drizzle-orm';
 import { createApp } from './app.js';
-import { AppDataSource } from './database/database.js';
-import { closeDb, getDb, getDbSync } from './database/db.js';
+import { closeDb, getDbSync, pingDb } from './database/db.js';
 import { logger } from './core/logger/logger.js';
 import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
@@ -40,6 +40,7 @@ import {
   RATE_LIMIT_KEYS,
   type RateLimitKey,
 } from './database/rateLimitKeys.js';
+import { rateLimitSettings } from './database/drizzle/schema.js';
 import { AuditService } from './modules/audit/application/AuditService.js';
 import { getRedis } from './core/cache/redisClient.js';
 
@@ -51,43 +52,23 @@ async function bootstrap(): Promise<void> {
   );
 
   /**
-   * Client TypeORM (legacy) — có cờ bật/tắt để cô lập lỗi.
+   * Fail-fast: app không thể phục vụ request nào nếu chưa có DB.
    *
-   * `DB_LEGACY_TYPEORM_ENABLED=false` → bỏ qua `initialize()`. Lúc đó các
-   * module CHƯA migrate (Pha 2–5) sẽ lỗi khi gọi `dataSource.getRepository`.
-   * Vì vậy cờ này chỉ dùng để chẩn đoán, KHÔNG dùng trong production —
-   * sẽ bị gỡ cùng TypeORM ở Pha 5.
-   */
-  if (env.DB_LEGACY_TYPEORM_ENABLED) {
-    try {
-      await AppDataSource.initialize();
-      logger.info('Database connected successfully');
-    } catch (error) {
-      logger.error({ err: error }, 'Database connection failed');
-      process.exit(1);
-    }
-  } else {
-    logger.warn(
-      'DB_LEGACY_TYPEORM_ENABLED=false — modules not yet migrated (Phase 2-5) will not work',
-    );
-  }
-
-  /**
-   * Client Drizzle (Pha 1+) — chạy SONG SONG với TypeORM trên cùng DB.
+   * `pingDb()` mở thật 1 connection để xác nhận config đúng TRƯỚC khi
+   * nhận request — trước đây `DataSource.initialize()` (TypeORM) giữ
+   * vai trò này. Pool Drizzle lazy nên `getDbSync()` chỉ trả client,
+   * không chứng minh được kết nối còn sống.
    *
-   * Fail-soft: nếu Drizzle không khởi tạo được, TypeORM vẫn phục vụ toàn
-   * bộ request (tới Pha 5 chưa module nào dùng Drizzle). Log error rõ ràng
-   * để operator biết, nhưng KHÔNG exit process — sẵn sàng cho việc gỡ
-   * TypeORM dần dần theo từng pha.
+   * `pingDb()` trả `boolean` (nuốt lỗi + log) chứ không throw — nên phải
+   * tự kiểm tra kết quả, không được `try/catch`.
    */
-  try {
-    await getDb();
-    logger.info('Drizzle client initialized');
-  } catch (error) {
-    logger.error({ err: error }, 'Drizzle client failed to initialize (TypeORM path unaffected)');
+  if (!(await pingDb())) {
+    logger.error('Database connection failed');
+    process.exit(1);
   }
+  logger.info('Database connected successfully');
 
-  const app = createApp(AppDataSource, getDbSync());
+  const app = createApp(getDbSync());
 
   // Tao HTTP server de socket.io co the lang nghe cung port
   const httpServer: HttpServer = createServer(app);
@@ -135,10 +116,10 @@ async function bootstrap(): Promise<void> {
   });
 
   // ─── Socket.io ──────────────────────────────────────────────────────────────
-  const chatService = new ChatService(AppDataSource);
+  const chatService = new ChatService(getDbSync());
   const chatIo = createChatSocket({
     httpServer,
-    dataSource: AppDataSource,
+    db: getDbSync(),
     chatService,
     corsOrigins,
   });
@@ -155,10 +136,10 @@ async function bootstrap(): Promise<void> {
   logger.info('Notification channels started (in-app + email + web-push if configured)');
 
   // ─── Race timeout cron ──────────────────────────────────────────────────────
-  startRaceTimeoutCron(AppDataSource);
+  startRaceTimeoutCron(getDbSync());
 
   // ─── Reminder cron (Phase 9) ──────────────────────────────────────────────
-  startReminderCron(AppDataSource);
+  startReminderCron(getDbSync());
 
   // ─── Retention cron (Phase 10) ─────────────────────────────────────────────
   startRetentionCron(getDbSync());
@@ -189,22 +170,15 @@ async function bootstrap(): Promise<void> {
     void closeRedis().finally(() => {
       // Dong HTTP server
       void httpServer.close(() => {
-        // Dong Drizzle pool truoc TypeORM — hai client dung chung DB,
-        // dong theo thu tu de tranh connection dang chay bi cut.
+        // Dong Drizzle pool SAU cùng — mọi request đã dừng, cron đã clear,
+        // không còn ai giữ connection nào để bị cut giữa chừng.
         void closeDb()
           .catch((err: unknown) => {
             logger.warn({ err }, 'Drizzle pool close failed');
           })
           .finally(() => {
-            // Chỉ destroy khi đã initialize — `DataSource.destroy()` trên
-            // instance chưa init sẽ throw.
-            const destroyTypeorm = env.DB_LEGACY_TYPEORM_ENABLED && AppDataSource.isInitialized
-              ? AppDataSource.destroy()
-              : Promise.resolve();
-            void destroyTypeorm.finally(() => {
-              logger.info('Database connection closed');
-              process.exit(0);
-            });
+            logger.info('Database connection closed');
+            process.exit(0);
           });
       });
     });
@@ -232,41 +206,47 @@ void bootstrap();
  * ma van `is_disabled=1` → set `is_disabled=0`, clear Redis + hot cache,
  * ghi audit log. Chay 60s/lan (rate refresh qua setInterval o bootstrap).
  *
- * Tach module-level vi can tham chieu `AppDataSource` luc startup, va de
- * test integration co the re-use.
+ * Dùng `getDbSync()` thay `AppDataSource.query()` — lấy client 1 lần rồi
+ * tái dùng cho cả vòng lặp, tránh gọi `getDbSync()` mỗi row.
  */
 async function runRateLimitAutoExpire(): Promise<void> {
-  if (!AppDataSource.isInitialized) return;
-  const now = new Date();
-  const expired = await AppDataSource.query<Array<{
-    setting_key: RateLimitKey;
-    disabled_by: string | null;
-    disabled_reason: string | null;
-  }>>(
-    `SELECT setting_key, disabled_by, disabled_reason
-       FROM rate_limit_settings
-      WHERE is_disabled = 1
-        AND expires_at IS NOT NULL
-        AND expires_at <= @0
-        AND deleted_at IS NULL`,
-    [now.toISOString()],
-  );
+  const db = getDbSync();
+  const now = new Date().toISOString();
+
+  // `expiresAt` là `datetime2` bind dạng chuỗi ISO — cột này lưu UTC nên
+  // so sánh chuỗi trực tiếp vẫn đúng thứ tự thời gian.
+  const expired = await db
+    .select({
+      settingKey: rateLimitSettings.settingKey,
+      disabledBy: rateLimitSettings.disabledBy,
+      disabledReason: rateLimitSettings.disabledReason,
+    })
+    .from(rateLimitSettings)
+    .where(
+      and(
+        eq(rateLimitSettings.isDisabled, true),
+        isNotNull(rateLimitSettings.expiresAt),
+        lte(rateLimitSettings.expiresAt, now),
+        isNull(rateLimitSettings.deletedAt),
+      ),
+    );
 
   if (expired.length === 0) return;
 
-  const audit = new AuditService(AppDataSource);
+  const audit = new AuditService(db);
   for (const row of expired) {
-    const k = row.setting_key;
-    await AppDataSource.query(
-      `UPDATE rate_limit_settings
-          SET is_disabled = 0,
-              disabled_reason = NULL,
-              disabled_by = NULL,
-              expires_at = NULL,
-              updated_at = SYSUTCDATETIME()
-        WHERE setting_key = @0`,
-      [k],
-    );
+    const k = row.settingKey as RateLimitKey;
+    await db
+      .update(rateLimitSettings)
+      .set({
+        isDisabled: false,
+        disabledReason: null,
+        disabledBy: null,
+        expiresAt: null,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(rateLimitSettings.settingKey, k));
+
     setRateLimitState(k, { isDisabled: false, expiresAt: null });
     const r = await getRedis();
     if (r) {
@@ -281,7 +261,7 @@ async function runRateLimitAutoExpire(): Promise<void> {
       action: 'auto_enable_rate_limit',
       entity: 'rate_limit_settings',
       entityId: k,
-      metadata: { reason: 'expires_at reached', previous: row.disabled_reason },
+      metadata: { reason: 'expires_at reached', previous: row.disabledReason },
       ipAddress: null,
       userAgent: 'system:auto-expire-worker',
     });

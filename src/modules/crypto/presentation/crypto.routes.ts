@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
@@ -50,9 +50,9 @@ const counselorIdParam = z.object({
  * Encryption mode (`CHAT_ENCRYPTION_MODE`) đọc từ env, không qua API.
  * BE-side `envelope` validation nằm trong chatSocket.ts (Phase 8.4).
  */
-export function createCryptoRouter(dataSource: DataSource): Router {
+export function createCryptoRouter(db: Db): Router {
   const router = Router();
-  const service = new CryptoKeyService(dataSource);
+  const service = new CryptoKeyService(db);
 
   /**
    * GET /api/v1/crypto/setup/challenge

@@ -11,14 +11,11 @@
  * 7. Router v1 (trong do co CSRF guard + Fetch Metadata check).
  * 8. `notFoundHandler` roi `errorHandler` — LUON cuoi cung.
  *
- * ## Pha 2 — hai client song song
+ * ## Pha 5 — chỉ còn Drizzle
  *
- * `createApp()` nhận **cả hai** client:
- * - `dataSource` (TypeORM) — module CHUA migrate (Pha 3–5).
- * - `db` (Drizzle) — module DA migrate (Pha 2+).
- *
- * Hai client cung troi toi cung DB nen khong thay doi DB, chi khac cach
- * tao cau lenh. Vị tri tham so **khong doi** — seam DI duy nhat.
+ * `createApp()` trước đây nhận **cả hai** client: `dataSource` (TypeORM,
+ * phục vụ module chưa migrate) và `db` (Drizzle, phục vụ module đã migrate).
+ * Nay toàn bộ module đã dùng Drizzle → chỉ còn tham số `db`.
  */
 import express, { type Express } from 'express';
 import cors from 'cors';
@@ -27,7 +24,6 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import { pinoHttp, type Options as PinoHttpOptions } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
-import type { DataSource } from 'typeorm';
 import { type Db } from './database/db.js';
 import { pinoHttpLogger } from './core/http/logging.js';
 import { generalLimiter } from './core/http/rateLimit.js';
@@ -40,7 +36,7 @@ import { openApiSpec } from './docs/openapi.js';
 /** Method chi doc — khong doi state nen kiem tra CSRF/Fetch Metadata khong can. */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export function createApp(dataSource: DataSource, db: Db): Express {
+export function createApp(db: Db): Express {
   const app = express();
 
   // Docs tro truc tiep vao app nen phai truoc het.
@@ -154,7 +150,7 @@ export function createApp(dataSource: DataSource, db: Db): Express {
   );
 
   // ─── API v1 ───────────────────────────────────────────────────────
-  app.use(process.env.API_PREFIX ?? '/api/v1', createV1Router(dataSource, db));
+  app.use(process.env.API_PREFIX ?? '/api/v1', createV1Router(db));
 
   // ─── Terminal handlers ────────────────────────────────────────────
   app.use(notFoundHandler);

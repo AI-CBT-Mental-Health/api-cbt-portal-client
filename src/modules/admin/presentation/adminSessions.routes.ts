@@ -16,18 +16,19 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { type Db } from '../../../database/db.js';
+import {
+  phq9Assessments,
+  therapySessions,
+  treatmentCurricula,
+  users,
+} from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-import {
-  Phq9Assessment,
-  TherapySession,
-  TreatmentCurriculum,
-  User,
-} from '../../../database/entities/index.js';
 
 /** Schema validate query — loc theo trang thai/counselor/client/thoi gian. */
-const statsQuerySchema = z.object({
+    const statsQuerySchema = z.object({
   status: z
     .enum(['scheduled', 'proposed', 'completed', 'cancelled', 'no-show'])
     .optional(),
@@ -52,36 +53,43 @@ function sinceDaysAgo(days: number): Date {
  * `(first - last) / first * 100` roi lay trung binh cong. Client nao khong
  * co du lieu hoac chi co 1 lan → bo qua. Tra ve 0 neu khong co client
  * hop le nao.
- *
- * @param phqRepo - TypeORM repository cho Phq9Assessment.
  */
-async function computePhq9ImprovementPct(
-  phqRepo: ReturnType<DataSource['getRepository']>,
-): Promise<number> {
-  // Lay cac client co >= 2 assessment de tinh cai thien.
-  const rows = await phqRepo
-    .createQueryBuilder('p')
-    .select('p.client_id', 'clientId')
-    .addSelect('COUNT(*)', 'cnt')
-    .groupBy('p.client_id')
-    .having('COUNT(*) >= :minCnt', { minCnt: 2 })
-    .getRawMany<{ clientId: string; cnt: string }>();
+async function computePhq9ImprovementPct(db: Db): Promise<number> {
+  // Gom tat ca assessment theo client trong 1 query, sap theo `assessedAt`
+  // de lay first/last cho tung client.
+  //
+  // Ban TypeORM goi 2 query: (1) `GROUP BY client_id HAVING COUNT(*) >= 2`
+  // de tim client du dieu kien, (2) loop `find({ where: { clientId } })` cho
+  // tung client. Drizzle gom (2) thanh 1 query cho tat ca client — ket qua
+  // giong het, chi it vong I/O.
+  const rows = await db
+    .select({
+      clientId: phq9Assessments.clientId,
+      score: phq9Assessments.score,
+    })
+    .from(phq9Assessments)
+    .where(isNull(phq9Assessments.deletedAt))
+    .orderBy(asc(phq9Assessments.assessedAt));
 
-  if (rows.length === 0) return 0;
+  // `rows` da sort theo `assessedAt` — chi can phan tu dau/cuoi tung nhom.
+  const byClient = new Map<string, { first: number; last: number; n: number }>();
+  for (const row of rows) {
+    const entry = byClient.get(row.clientId);
+    if (!entry) {
+      byClient.set(row.clientId, { first: row.score, last: row.score, n: 1 });
+      continue;
+    }
+    entry.last = row.score;
+    entry.n += 1;
+  }
 
   let totalImprovement = 0;
   let countedClients = 0;
 
-  for (const { clientId } of rows) {
-    const assessments = await phqRepo.find({
-      where: { clientId },
-      order: { assessedAt: 'ASC' },
-    });
-    if (assessments.length < 2) continue;
-    const first = assessments[0];
-    const last = assessments[assessments.length - 1];
-    if (!first || !last || first.score <= 0) continue;
-    const improvement = ((first.score - last.score) / first.score) * 100;
+  for (const { first, last, n } of byClient.values()) {
+    if (n < 2) continue;
+    if (first <= 0) continue;
+    const improvement = ((first - last) / first) * 100;
     totalImprovement += improvement;
     countedClients += 1;
   }
@@ -90,12 +98,8 @@ async function computePhq9ImprovementPct(
   return Math.round(totalImprovement / countedClients);
 }
 
-export function createAdminSessionsRouter(dataSource: DataSource): Router {
+export function createAdminSessionsRouter(db: Db): Router {
   const router = Router();
-  const sessionRepo = dataSource.getRepository(TherapySession);
-  const userRepo = dataSource.getRepository(User);
-  const curriculumRepo = dataSource.getRepository(TreatmentCurriculum);
-  const phqRepo = dataSource.getRepository(Phq9Assessment);
 
   /**
    * GET /api/v1/admin/sessions/stats — tong quan + danh sach phien moi nhat.
@@ -107,43 +111,48 @@ export function createAdminSessionsRouter(dataSource: DataSource): Router {
     '/stats',
     requireAuth,
     roleGuard('admin', 'supervisor'),
-    validate({ query: statsQuerySchema }),
+      validate({ query: statsQuerySchema }),
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof statsQuerySchema> })
         .validatedQuery;
 
       // === KPI: thong ke 30 ngay gan nhat ===
       const windowStart = sinceDaysAgo(KPI_WINDOW_DAYS);
-      const sessionQb = sessionRepo
-        .createQueryBuilder('s')
-        .where('s.scheduled_at >= :windowStart', { windowStart });
-      const sessionsInWindow = await sessionQb.getMany();
-      const completedInWindow = sessionsInWindow.filter(
-        (s) => s.status === 'completed',
-      ).length;
-      const totalInWindow = sessionsInWindow.length;
+      const kpiRows = await db
+        .select({ status: therapySessions.status, cnt: count() })
+        .from(therapySessions)
+        .where(
+          and(
+            gte(therapySessions.scheduledAt, windowStart.toISOString()),
+            isNull(therapySessions.deletedAt),
+          ),
+        )
+        .groupBy(therapySessions.status);
+
+      const totalInWindow = kpiRows.reduce((sum, r) => sum + Number(r.cnt), 0);
+      const completedInWindow = Number(
+        kpiRows.find((r) => r.status === 'completed')?.cnt ?? 0,
+      );
       const completionRatePct =
         totalInWindow > 0
           ? Math.round((completedInWindow / totalInWindow) * 100)
           : 0;
-      const phq9ImprovementPct = await computePhq9ImprovementPct(phqRepo);
+      const phq9ImprovementPct = await computePhq9ImprovementPct(db);
 
       // === Sessions: 100 phien moi nhat, loc theo query ===
-      const listQb = sessionRepo
-        .createQueryBuilder('s')
-        .orderBy('s.scheduled_at', 'DESC')
-        .take(100);
-      if (q.status) listQb.andWhere('s.status = :status', { status: q.status });
-      if (q.counselorId)
-        listQb.andWhere('s.counselor_id = :counselorId', {
-          counselorId: q.counselorId,
-        });
-      if (q.clientId)
-        listQb.andWhere('s.client_id = :clientId', { clientId: q.clientId });
-      if (q.from) listQb.andWhere('s.scheduled_at >= :from', { from: q.from });
-      if (q.to) listQb.andWhere('s.scheduled_at <= :to', { to: q.to });
+      const conditions = [isNull(therapySessions.deletedAt)];
+      if (q.status) conditions.push(eq(therapySessions.status, q.status));
+      if (q.counselorId) conditions.push(eq(therapySessions.counselorId, q.counselorId));
+      if (q.clientId) conditions.push(eq(therapySessions.clientId, q.clientId));
+      if (q.from) conditions.push(gte(therapySessions.scheduledAt, q.from.toISOString()));
+      if (q.to) conditions.push(lte(therapySessions.scheduledAt, q.to.toISOString()));
 
-      const sessions = await listQb.getMany();
+      const sessions = await db
+        .select()
+        .top(100)
+        .from(therapySessions)
+        .where(and(...conditions))
+        .orderBy(desc(therapySessions.scheduledAt));
 
       // Gom client + counselor + curriculum theo batch de giam N+1.
       const userIds = new Set<string>();
@@ -154,23 +163,27 @@ export function createAdminSessionsRouter(dataSource: DataSource): Router {
         if (s.courseId) curriculumIds.add(s.courseId);
       }
 
-      const users = userIds.size > 0
-        ? await userRepo
-            .createQueryBuilder('u')
-            .select(['u.id', 'u.full_name', 'u.role'])
-            .where('u.id IN (:...ids)', { ids: [...userIds] })
-            .getMany()
-        : [];
-      const userMap = new Map(users.map((u) => [u.id, u]));
+      const userRows =
+        userIds.size > 0
+          ? await db
+              .select({
+                id: users.id,
+                fullName: users.fullName,
+                role: users.role,
+              })
+              .from(users)
+              .where(inArray(users.id, [...userIds]))
+          : [];
+      const userMap = new Map(userRows.map((u) => [u.id, u]));
 
-      const curricula = curriculumIds.size > 0
-        ? await curriculumRepo
-            .createQueryBuilder('c')
-            .select(['c.id', 'c.title'])
-            .where('c.id IN (:...ids)', { ids: [...curriculumIds] })
-            .getMany()
-        : [];
-      const curriculumMap = new Map(curricula.map((c) => [c.id, c.title]));
+      const curriculumRows =
+        curriculumIds.size > 0
+          ? await db
+              .select({ id: treatmentCurricula.id, title: treatmentCurricula.title })
+              .from(treatmentCurricula)
+              .where(inArray(treatmentCurricula.id, [...curriculumIds]))
+          : [];
+      const curriculumMap = new Map(curriculumRows.map((c) => [c.id, c.title]));
 
       // Map ra payload FE dang can.
       const sessionPayload = sessions.map((s) => {
@@ -178,7 +191,7 @@ export function createAdminSessionsRouter(dataSource: DataSource): Router {
         const counselor = s.counselorId ? userMap.get(s.counselorId) : null;
         return {
           id: s.id,
-          scheduledAt: s.scheduledAt ? s.scheduledAt.toISOString() : null,
+          scheduledAt: s.scheduledAt ?? null,
           clientName: client?.fullName ?? s.clientName ?? null,
           counselorName: counselor?.fullName ?? null,
           courseId: s.courseId ?? null,
@@ -197,7 +210,7 @@ export function createAdminSessionsRouter(dataSource: DataSource): Router {
           phq9ImprovementPct,
         },
         sessions: sessionPayload,
-      });
+        });
     }),
   );
 

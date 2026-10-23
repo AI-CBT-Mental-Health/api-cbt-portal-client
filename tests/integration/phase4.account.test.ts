@@ -14,7 +14,7 @@
  * 4. **Revoke token**: mọi refresh token còn hiệu lực phải bị thu hồi.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, like } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb } from '../../src/database/db.js';

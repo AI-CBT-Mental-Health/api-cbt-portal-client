@@ -4,83 +4,57 @@
  * Yeu cau: MSSQL container da healthy + migration da chay.
  * Khong co database -> test skip co bang `describe.skipIf` o tung file.
  *
- * ## Pha 1 — hai client song song
+ * ## Pha 5 — chỉ còn Drizzle
  *
- * Harness khoi tao **ca hai** client tro toi cung DB:
+ * Harness trước đây khởi tạo **cả hai** client trỏ tới cùng một DB
+ * (TypeORM `DataSource` cho module chưa migrate + Drizzle `Db` cho module
+ * đã migrate). Nay toàn bộ module đã dùng Drizzle → chỉ còn 1 client.
  *
- * | Client | Module | Vai tro |
- * | ------ | ------ | ------ |
- * | TypeORM `DataSource` | `src/database/data-source.ts` | Module chua migrate (Pha 2–5) |
- * | Drizzle `Db` | `src/database/db.ts` | Module da migrate |
- *
- * `ensureDatabase()` tra true **chi khi ca hai** client ket noi duoc —
- * neu Drizzle fail ma TypeORM OK, test van chay de phat hien regression
- * cua module da migrate.
+ * `ensureDatabase()` trả `false` nếu MSSQL không kết nối được, để test
+ * file tự `skip` thay vì fail vì môi trường.
  */
 import 'dotenv/config';
+import { sql } from 'drizzle-orm';
 import type { Express } from 'express';
 import { createApp } from '../../src/app.js';
-import AppDataSource from '../../src/database/data-source.js';
 import { closeDb, getDb, getDbSync } from '../../src/database/db.js';
 import { logger } from '../../src/core/logger/logger.js';
 
-// Test khong can log request/response — chi can loi that.
+// Test khong need log request/response — chi can loi that.
 logger.level = process.env.TEST_LOG_LEVEL ?? 'silent';
 
-let typeormConnected = false;
-let drizzleConnected = false;
+let connected = false;
 
 /**
  * Ket noi DB mot lan cho ca suite. Tra false neu khong ket noi duoc
  * (MSSQL chua san) de test file tu skip thay vi fail do mo truong.
  */
 export async function ensureDatabase(): Promise<boolean> {
-  if (!typeormConnected) {
-    if (AppDataSource.isInitialized) {
-      typeormConnected = true;
-    } else {
-      try {
-        await AppDataSource.initialize();
-        typeormConnected = true;
-      } catch (error) {
-        logger.warn(
-          { err: error },
-          'Integration test: could not connect to MSSQL — will skip',
-        );
-        return false;
-      }
-    }
-  }
+  if (connected) return true;
 
-  // Drizzle: best-effort. `getDb()` tao client lazily (pool mo o query
-  // dau tien) nen goi o day chi de fail-fast neu connection string sai.
-  if (!drizzleConnected) {
-    try {
-      await getDb();
-      drizzleConnected = true;
-    } catch (error) {
-      logger.warn({ err: error }, 'Integration test: Drizzle client could not be initialized');
-      return false;
-    }
+  // `getDb()` tao client lazily (pool mo o query dau tien) nen goi o day
+  // chi de fail-fast neu connection string sai. `pingDb()` moi thuc su
+  // mo socket nen can cho connection string dung de tao `Db`.
+  try {
+    const db = await getDb();
+    await db.execute(sql`SELECT 1 AS ok`);
+    connected = true;
+    return true;
+  } catch (error) {
+    logger.warn({ err: error }, 'Integration test: could not connect to MSSQL — will skip');
+    return false;
   }
-
-  return true;
 }
 
 export async function closeDatabase(): Promise<void> {
-  // Drizzle truoc: `closeDb()` tu dong swallow loi pool chua khoi tao.
+  // `closeDb()` tu dong swallow loi pool chua khoi tao.
   await closeDb().catch(() => undefined);
-  drizzleConnected = false;
-
-  if (AppDataSource.isInitialized) {
-    await AppDataSource.destroy();
-    typeormConnected = false;
-  }
+  connected = false;
 }
 
-/** Express app da mount san ca 2 client — dung trong supertest. */
+/** Express app da mount san client Drizzle — dung trong supertest. */
 export function buildApp(): Express {
-  return createApp(AppDataSource, getDbSync());
+  return createApp(getDbSync());
 }
 
 export const PREFIX = process.env.API_PREFIX ?? '/api/v1';

@@ -12,19 +12,27 @@
  * Chay: npx vitest run tests/unit/core/rateLimitConfig.test.ts
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RATE_LIMIT_KEYS, type RateLimitKey } from '../../../src/database/entities/RateLimitSetting.js';
+// `RATE_LIMIT_KEYS` nằm ở tầng `database/` (không phụ thuộc ORM) —
+// không import từ entity vì module đã migrate sang Drizzle không được
+// kéo theo `typeorm`. Xem `src/database/rateLimitKeys.ts`.
+import { RATE_LIMIT_KEYS } from '../../../src/database/rateLimitKeys.js';
 
 // Mock `getRedis` trước khi import module chính.
-const mockRedisGet = vi.fn();
-const mockRedisSetEx = vi.fn();
+// Generic `Promise<string | null>` chốt kiểu trả về — nếu để `vi.fn()`
+// không generic, mọi call site đều là `any` và ESLint flag
+// `no-unsafe-return`.
+const mockRedisGet = vi.fn<(key: string) => Promise<string | null>>();
+const mockRedisSetEx = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 vi.mock('../../../src/core/cache/redisClient.js', () => ({
-  getRedis: vi.fn(async () => ({
-    get: mockRedisGet,
-    set: (...args: unknown[]) => mockRedisSetEx(...args),
-    status: 'ready',
-  })),
-  closeRedis: vi.fn(async () => {}),
-  waitUntilRedisConnected: vi.fn(async () => {}),
+  getRedis: vi.fn(() =>
+    Promise.resolve({
+      get: mockRedisGet,
+      set: (...args: unknown[]) => mockRedisSetEx(...args),
+      status: 'ready',
+    }),
+  ),
+  closeRedis: vi.fn(() => Promise.resolve()),
+  waitUntilRedisConnected: vi.fn(() => Promise.resolve()),
 }));
 
 import {
@@ -110,17 +118,21 @@ describe('rateLimitConfig — refresh (Redis cache layer)', () => {
 
   it('refresh doc dung key tren Redis cho 3 limiter', async () => {
     // Mock Redis tra payload disabled cho `general`, con lai enabled.
-    mockRedisGet.mockImplementation(async (key: string) => {
+    mockRedisGet.mockImplementation((key: string) => {
       if (key === 'ratelimit:config:general') {
-        return JSON.stringify({ isDisabled: true, expiresAt: null, reason: 'incident' });
+        return Promise.resolve(
+          JSON.stringify({ isDisabled: true, expiresAt: null, reason: 'incident' }),
+        );
       }
       if (key === 'ratelimit:config:auth') {
-        return JSON.stringify({ isDisabled: false, expiresAt: null });
+        return Promise.resolve(JSON.stringify({ isDisabled: false, expiresAt: null }));
       }
       if (key === 'ratelimit:config:clinical') {
-        return JSON.stringify({ isDisabled: true, expiresAt: Date.now() + 60_000 });
+        return Promise.resolve(
+          JSON.stringify({ isDisabled: true, expiresAt: Date.now() + 60_000 }),
+        );
       }
-      return null;
+      return Promise.resolve(null);
     });
 
     await refreshRateLimitConfig();

@@ -7,7 +7,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AuditService } from '../application/AuditService.js';
@@ -22,9 +22,9 @@ const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 
-export function createAuditRouter(dataSource: DataSource): Router {
+export function createAuditRouter(db: Db): Router {
   const router = Router();
-  const service = new AuditService(dataSource);
+  const service = new AuditService(db);
 
   /** GET /api/v1/audit — supervisor + admin. */
   router.get(

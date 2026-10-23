@@ -6,23 +6,29 @@
  * Idempotent: chỉ reset các row đang có publicId thuộc folder courses.
  */
 import 'dotenv/config';
-import 'reflect-metadata';
-import AppDataSource from '../data-source.js';
+import { sql } from 'drizzle-orm';
+import { closeDb, getDbSync } from '../db.js';
+import { rowsAffected } from '../drizzle/index.js';
 import { logger } from '../../core/logger/logger.js';
 
 async function main(): Promise<void> {
-  await AppDataSource.initialize();
-  const result = await AppDataSource.query<{ affected?: number }>(
-    `UPDATE courses
-        SET image = NULL,
-            image_public_id = NULL
-      WHERE image_public_id LIKE 'mind-portal/seed/courses/%'`,
-  );
-  logger.info({ affected: result?.affected ?? result }, 'Reset course images');
-  await AppDataSource.destroy();
+  const db = getDbSync();
+  const result = await db.execute(sql`
+    UPDATE courses
+       SET image = NULL,
+           image_public_id = NULL
+     WHERE image_public_id LIKE 'mind-portal/seed/courses/%'
+  `);
+  logger.info({ affected: rowsAffected(result) }, 'Reset course images');
 }
 
-main().catch((err) => {
+try {
+  await main();
+} catch (err) {
   logger.error({ err }, 'Reset failed');
-  process.exit(1);
-});
+  process.exitCode = 1;
+} finally {
+  // Driver `node-mssql` dùng `AutoPool` — không đóng tường minh thì
+  // process không thoát sạch.
+  await closeDb();
+}

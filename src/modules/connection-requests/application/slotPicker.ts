@@ -19,7 +19,7 @@
  * @file modules/connection-requests/application/slotPicker.ts
  */
 
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import {
   getCounselorAvailabilityTool,
   getClientTimeConstraintsTool,
@@ -120,7 +120,7 @@ export interface PickedSlot {
  * @returns PickedSlot hoặc null neu counselor het lich
  */
 export async function pickBestSlot(
-  dataSource: DataSource,
+  db: Db,
   options: {
     counselorId: string;
     clientId: string;
@@ -138,14 +138,14 @@ export async function pickBestSlot(
 
   // 1. Lay counselor availability (busy + available).
   const counselorAvail = await getCounselorAvailabilityTool(
-    dataSource,
+    db,
     options.counselorId,
     dateRange,
   );
 
   // 2. Lay client constraints.
   const clientConstraints = await getClientTimeConstraintsTool(
-    dataSource,
+    db,
     options.clientId,
   );
 
@@ -205,7 +205,7 @@ export async function pickBestSlot(
  * thanh cong, `null` neu counselor het lich.
  */
 export async function pickAndCreateProposedSession(
-  dataSource: DataSource,
+  db: Db,
   options: {
     counselorId: string;
     clientId: string;
@@ -215,7 +215,7 @@ export async function pickAndCreateProposedSession(
     durationMin?: number;
   },
 ): Promise<ProposedSessionResult | null> {
-  const picked = await pickBestSlot(dataSource, {
+  const picked = await pickBestSlot(db, {
     counselorId: options.counselorId,
     clientId: options.clientId,
     proposedAt: options.proposedAt ?? null,
@@ -223,7 +223,7 @@ export async function pickAndCreateProposedSession(
     durationMin: options.durationMin,
   });
   if (!picked) return null;
-  return createProposedSessionTool(dataSource, {
+  return createProposedSessionTool(db, {
     counselorId: options.counselorId,
     clientId: options.clientId,
     startsAt: picked.startsAt,

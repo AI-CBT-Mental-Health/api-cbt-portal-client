@@ -1,5 +1,6 @@
-import type { DataSource, Repository } from 'typeorm';
-import { AuditLog } from '../../../database/entities/index.js';
+import { and, count, desc, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { type Db } from '../../../database/db.js';
+import { auditLogs } from '../../../database/drizzle/schema.js';
 import type { AuditInput, AuditRecorder } from './AuditRecorder.js';
 
 /** Re-export contract để code cũ import `AuditInput` từ đây vẫn chạy. */
@@ -15,146 +16,255 @@ export interface AuditStats {
 }
 
 /**
- * Audit trail — bat buoc cho app suc khoe tam than.
+ * Row audit trả về cho client.
  *
- * QUY TAC: chi luu metadata (diem so, co flags khung hoang khong).
- * Tuyet doi KHONG luu noi dung clinical note / dap an benh nhan.
+ * ## Vì sao không trả `AuditLog` (entity) nữa
  *
- * ## Pha 2 — implement `AuditRecorder`
+ * Bản TypeORM trả entity có `metadata` kiểu `simple-json` → đã parse sẵn
+ * thành object. Drizzle không có codec JSON cho MSSQL (cột là `ntext`) nên
+ * ta parse ở đây, giữ **cùng shape** để route `audit.routes.ts` không phải
+ * đổi gì:
+ * - `createdAt`/`updatedAt` là **chuỗi ISO** (`Date` → JSON ra cũng là chuỗi
+ *   ISO, nên `res.json()` giống hệt bản cũ — client không nhận thấy khác biệt).
+ * - `metadata` là `Record<string, unknown> | null`; JSON hỏng → `null`
+ *   thay vì làm sập endpoint.
+ */
+export interface AuditRow {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  actorId: string | null;
+  action: string;
+  entity: string;
+  entityId: string;
+  metadata: Record<string, unknown> | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+export interface AuditListFilters {
+  entity?: string;
+  entityId?: string;
+  actorId?: string;
+  userId?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+}
+
+/**
+ * Audit trail — bắt buộc cho app sức khỏe tâm thần.
  *
- * `AuditRecorder` là contract dùng chung giữa implementation TypeORM (file
- * này) và implementation Drizzle (`DrizzleAuditService`). Module đã migrate
- * sang Drizzle chỉ cần ghi audit (`record`) → dùng `AuditRecorder`.
+ * QUY TẮC: chỉ lưu metadata (điểm số, cờ khủng hoảng), TUYỆT ĐỐI KHÔNG lưu
+ * nội dung clinical note / đáp án bệnh nhân.
  *
- * Phần đọc (`list`, `stats`) vẫn nằm ở đây và sẽ migrate ở Pha 4.
+ * ## Lịch sử
+ *
+ * - Pha 2: `DrizzleAuditService` chỉ có `record()` cho module đã migrate.
+ * - Pha 5: class này gộp cả API đọc (`list`, `stats`, `listWithDateRange`,
+ *   `purgeOlderThan`) và **thay thế** `DrizzleAuditService`.
+ *
+ * Vì sao gộp thay vì giữ 2 class: sau khi gỡ TypeORM không còn lý do giữ
+ * implementation song song — `AuditRecorder` vẫn giữ làm contract nhỏ cho
+ * module chỉ cần ghi log.
  */
 export class AuditService implements AuditRecorder {
-  private readonly repo: Repository<AuditLog>;
-
-  constructor(dataSource: DataSource) {
-    this.repo = dataSource.getRepository(AuditLog);
-  }
+  constructor(private readonly db: Db) {}
 
   async record(input: AuditInput): Promise<void> {
-    const row = this.repo.create({
-      id: `au-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    const now = new Date().toISOString();
+    await this.db.insert(auditLogs).values({
+      id: newAuditId(),
       actorId: input.actorId,
       action: input.action,
       entity: input.entity,
       entityId: input.entityId,
-      metadata: input.metadata ?? null,
+      // `metadata` là `ntext` → lưu JSON string. `undefined` (không truyền)
+      // = NULL, còn `null` cũng = NULL — dùng `?? null` cho rõ ràng.
+      metadata: input.metadata ? JSON.stringify(input.metadata) : null,
       ipAddress: input.ipAddress ?? null,
       userAgent: input.userAgent ?? null,
+      createdAt: now,
+      updatedAt: now,
     });
-    await this.repo.save(row);
   }
 
-  async list(filters: { entity?: string; entityId?: string; actorId?: string; userId?: string; from?: string; to?: string; limit?: number }): Promise<AuditLog[]> {
-    const qb = this.repo.createQueryBuilder('a');
-    if (filters.entity) qb.andWhere('a.entity = :entity', { entity: filters.entity });
-    if (filters.entityId) qb.andWhere('a.entityId = :entityId', { entityId: filters.entityId });
-    if (filters.actorId) qb.andWhere('a.actorId = :actorId', { actorId: filters.actorId });
-    if (filters.userId) {
-      // Audit "liên quan tới user": vừa là actor (người thực hiện), vừa là
-      // entity_id (đối tượng bị tác động). Dùng cho tab "Hành vi" trên trang
-      // detail người dùng.
-      qb.andWhere('(a.actorId = :userId OR a.entityId = :userId)', {
-        userId: filters.userId,
-      });
-    }
-    if (filters.from) qb.andWhere('a.createdAt >= :from', { from: new Date(filters.from) });
-    if (filters.to) qb.andWhere('a.createdAt <= :to', { to: new Date(filters.to + 'T23:59:59.999Z') });
+  async list(filters: AuditListFilters): Promise<AuditRow[]> {
+    // Chỉ gắn điều kiện có thật — `and()` bỏ qua `undefined` nên không cần
+    // dựng mảng điều kiện thủ công (khác với `and(...[])` rỗng).
+    const rows = await this.db
+      .select()
+      .top(Math.min(filters.limit ?? 100, 500))
+      .from(auditLogs)
+      .where(
+        and(
+          isNull(auditLogs.deletedAt),
+          filters.entity !== undefined ? eq(auditLogs.entity, filters.entity) : undefined,
+          filters.entityId !== undefined ? eq(auditLogs.entityId, filters.entityId) : undefined,
+          filters.actorId !== undefined ? eq(auditLogs.actorId, filters.actorId) : undefined,
+          // Audit "liên quan tới user": vừa là actor (người thực hiện), vừa là
+          // entity_id (đối tượng bị tác động). Dùng cho tab "Hành vi" trên trang
+          // detail người dùng.
+          filters.userId !== undefined
+            ? sql`(${auditLogs.actorId} = ${filters.userId} OR ${auditLogs.entityId} = ${filters.userId})`
+            : undefined,
+          filters.from !== undefined
+            ? gte(auditLogs.createdAt, new Date(filters.from).toISOString())
+            : undefined,
+          filters.to !== undefined
+            ? lte(auditLogs.createdAt, new Date(`${filters.to}T23:59:59.999Z`).toISOString())
+            : undefined,
+        ),
+      )
+      .orderBy(desc(auditLogs.createdAt));
 
-    return qb
-      .orderBy('a.createdAt', 'DESC')
-      .take(Math.min(filters.limit ?? 100, 500))
-      .getMany();
+    return rows.map(toAuditRow);
   }
 
   /** Stats dashboard — admin only. */
   async stats(): Promise<AuditStats> {
-    const dayAgo = new Date(Date.now() - 86_400_000);
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000);
+    const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
-    const total = await this.repo.count();
-    const last24h = await this.repo
-      .createQueryBuilder('a')
-      .where('a.createdAt >= :day', { day: dayAgo })
-      .getCount();
+    const [totalResult] = await this.db.select({ n: count() }).from(auditLogs);
+    const [last24hResult] = await this.db
+      .select({ n: count() })
+      .from(auditLogs)
+      .where(gte(auditLogs.createdAt, dayAgo));
 
-    const byActionRows = await this.repo
-      .createQueryBuilder('a')
-      .select('a.action', 'action')
-      .addSelect('COUNT(*)', 'cnt')
-      .groupBy('a.action')
-      .orderBy('cnt', 'DESC')
-      .limit(20)
-      .getRawMany<{ action: string; cnt: string }>();
+    const byActionRows = await this.db
+      .select({ action: auditLogs.action, cnt: count() })
+      .top(20)
+      .from(auditLogs)
+      .groupBy(auditLogs.action)
+      .orderBy(desc(count()));
 
-    const byEntityRows = await this.repo
-      .createQueryBuilder('a')
-      .select('a.entity', 'entity')
-      .addSelect('COUNT(*)', 'cnt')
-      .groupBy('a.entity')
-      .orderBy('cnt', 'DESC')
-      .limit(20)
-      .getRawMany<{ entity: string; cnt: string }>();
+    const byEntityRows = await this.db
+      .select({ entity: auditLogs.entity, cnt: count() })
+      .top(20)
+      .from(auditLogs)
+      .groupBy(auditLogs.entity)
+      .orderBy(desc(count()));
 
-    const topActorsRows = await this.repo
-      .createQueryBuilder('a')
-      .select('a.actorId', 'actorId')
-      .addSelect('COUNT(*)', 'cnt')
-      .where('a.actorId IS NOT NULL')
-      .groupBy('a.actorId')
-      .orderBy('cnt', 'DESC')
-      .limit(10)
-      .getRawMany<{ actorId: string; cnt: string }>();
+    const topActorsRows = await this.db
+      .select({ actorId: auditLogs.actorId, cnt: count() })
+      .top(10)
+      .from(auditLogs)
+      .where(isNotNull(auditLogs.actorId))
+      .groupBy(auditLogs.actorId)
+      .orderBy(desc(count()));
 
-    const byDayRows = await this.repo
-      .createQueryBuilder('a')
-      .select("FORMAT(a.createdAt, 'yyyy-MM-dd')", 'date')
-      .addSelect('COUNT(*)', 'cnt')
-      .where('a.createdAt >= :since', { since: thirtyDaysAgo })
-      .groupBy("FORMAT(a.createdAt, 'yyyy-MM-dd')")
-      .orderBy('date', 'ASC')
-      .getRawMany<{ date: string; cnt: string }>();
+    // `FORMAT(createdAt, 'yyyy-MM-dd')` — raw SQL trả string, giống hệt
+    // `getRawMany` của TypeORM.
+    const dayExpr = sql<string>`FORMAT(${auditLogs.createdAt}, 'yyyy-MM-dd')`;
+    const byDayRows = await this.db
+      .select({ date: dayExpr, cnt: count() })
+      .from(auditLogs)
+      .where(gte(auditLogs.createdAt, thirtyDaysAgo))
+      .groupBy(dayExpr)
+      .orderBy(dayExpr);
 
     return {
-      totalLogs: total,
-      last24h,
-      byAction: Object.fromEntries(byActionRows.map((r) => [r.action, parseInt(r.cnt, 10)])),
-      byEntity: Object.fromEntries(byEntityRows.map((r) => [r.entity, parseInt(r.cnt, 10)])),
-      topActors: topActorsRows.map((r) => ({ actorId: r.actorId, count: parseInt(r.cnt, 10) })),
-      byDay: byDayRows.map((r) => ({ date: r.date, count: parseInt(r.cnt, 10) })),
+      totalLogs: Number(totalResult?.n ?? 0),
+      last24h: Number(last24hResult?.n ?? 0),
+      byAction: Object.fromEntries(byActionRows.map((r) => [r.action, Number(r.cnt)])),
+      byEntity: Object.fromEntries(byEntityRows.map((r) => [r.entity, Number(r.cnt)])),
+      topActors: topActorsRows
+        // `actorId` non-null do `where isNotNull` nhưng TS không suy ra được.
+        .filter((r): r is { actorId: string; cnt: number } => r.actorId !== null)
+        .map((r) => ({ actorId: r.actorId, count: Number(r.cnt) })),
+      byDay: byDayRows.map((r) => ({ date: r.date, count: Number(r.cnt) })),
     };
   }
 
   /** Xoá audit log cũ hơn ngày chỉ định. Trả về số row đã xoá. */
   async purgeOlderThan(beforeDate: Date): Promise<number> {
-    const result = await this.repo
-      .createQueryBuilder()
-      .delete()
-      .from(AuditLog, 'a')
-      .where('a.createdAt < :before', { before: beforeDate })
-      .execute()
-    return result.affected ?? 0
+    // Driver `mssql` trả `IResult.rowsAffected: number[]` (mỗi statement 1
+    // phần tử) — khác TypeORM `DeleteResult.affected`. Cần `.execute()` để
+    // nhận chính `IResult` thay vì `MsSqlQueryResult`.
+    const result = await this.db
+      .delete(auditLogs)
+      .where(sql`${auditLogs.createdAt} < ${beforeDate.toISOString()}`)
+      .execute();
+    return rowsAffected(result);
   }
 
   /**
    * List có date range — dùng cho CSV export.
    * KHÔNG limit ở đây, caller tự truyền limit (max 50,000).
    */
-  async listWithDateRange(opts: {
-    from: Date;
-    to: Date;
-    limit: number;
-  }): Promise<AuditLog[]> {
-    return this.repo
-      .createQueryBuilder('a')
-      .where('a.createdAt >= :from', { from: opts.from })
-      .andWhere('a.createdAt <= :to', { to: opts.to })
-      .orderBy('a.createdAt', 'ASC')
-      .take(opts.limit)
-      .getMany();
+  async listWithDateRange(opts: { from: Date; to: Date; limit: number }): Promise<AuditRow[]> {
+    const rows = await this.db
+      .select()
+      .top(opts.limit)
+      .from(auditLogs)
+      .where(
+        and(
+          gte(auditLogs.createdAt, opts.from.toISOString()),
+          lte(auditLogs.createdAt, opts.to.toISOString()),
+        ),
+      )
+      .orderBy(auditLogs.createdAt);
+
+    return rows.map(toAuditRow);
   }
+}
+
+/** ID cho row audit mới — giữ prefix `au-` cho đồng nhất với seed hiện có. */
+function newAuditId(): string {
+  return `au-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/**
+ * Map row thô của Drizzle → `AuditRow`.
+ *
+ * Quan trọng: `metadata` parse lỗi → `null` (nuốt lỗi), vì 1 row JSON hỏng
+ * không được làm sập cả endpoint `GET /audit/stats`.
+ */
+function toAuditRow(row: typeof auditLogs.$inferSelect): AuditRow {
+  return {
+    id: row.id,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    deletedAt: row.deletedAt,
+    actorId: row.actorId,
+    action: row.action,
+    entity: row.entity,
+    entityId: row.entityId,
+    metadata: parseJsonObject(row.metadata),
+    ipAddress: row.ipAddress,
+    userAgent: row.userAgent,
+  };
+}
+
+/** Parse cột `ntext` thành object; JSON hỏng hoặc không phải object → `null`. */
+function parseJsonObject(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Số row bị ảnh hưởng từ `IResult` của driver `mssql`.
+ *
+ * `rowsAffected` là mảng (1 phần tử cho 1 statement); đồng thời chấp nhận
+ * `rowCount` để không vỡ nếu đổi driver.
+ */
+function rowsAffected(result: unknown): number {
+  if (typeof result !== 'object' || result === null) return 0;
+  const r = result as { rowsAffected?: unknown; rowCount?: unknown };
+  if (Array.isArray(r.rowsAffected)) {
+    return r.rowsAffected.reduce<number>((sum, n) => sum + Number(n ?? 0), 0);
+  }
+  if (typeof r.rowsAffected === 'number') return r.rowsAffected;
+  if (typeof r.rowCount === 'number') return r.rowCount;
+  return 0;
 }

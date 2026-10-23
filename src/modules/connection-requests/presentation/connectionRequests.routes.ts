@@ -22,19 +22,21 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { and, count, desc, eq, isNull, ne } from 'drizzle-orm';
+import { type Db } from '../../../database/db.js';
+import { rowsAffected } from '../../../database/drizzle/mssqlResult.js';
+import {
+  alerts,
+  clientProfiles,
+  connectionRequests,
+  users,
+} from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
 import { AuditService } from '../../audit/application/AuditService.js';
-import {
-  Alert,
-  ClientProfile,
-  ConnectionRequest,
-  User,
-} from '../../../database/entities/index.js';
 import {
   assertCanCancel,
   assertCanCreateRequest,
@@ -83,14 +85,35 @@ const supervisorOverrideSchema = z.object({
   newCounselorId: z.string().min(1).max(64).optional(),
 });
 
-export function createConnectionRequestsRouter(dataSource: DataSource): Router {
+export function createConnectionRequestsRouter(db: Db): Router {
   const router = Router();
-  const requestRepo = dataSource.getRepository(ConnectionRequest);
-  const userRepo = dataSource.getRepository(User);
-  const clientProfileRepo = dataSource.getRepository(ClientProfile);
-  const alertRepo = dataSource.getRepository(Alert);
-  const chatService = new ChatService(dataSource);
-  const audit = new AuditService(dataSource);
+  const chatService = new ChatService(db);
+  const audit = new AuditService(db);
+  const raceService = new RaceService(db);
+
+  /** Tìm 1 connection request theo id. */
+  const findRequest = async (id: string) => {
+    const rows = await db
+      .select()
+      .top(1)
+      .from(connectionRequests)
+      .where(and(eq(connectionRequests.id, id), isNull(connectionRequests.deletedAt)));
+    const row = rows[0];
+    if (!row) return null;
+    // `status` trong DB là nvarchar; ép sang union `ConnectionStatus` để
+    // khớp contract của domain service.
+    return { ...row, status: row.status as ConnectionStatus };
+  };
+
+  /** Tên counselor (nếu còn). */
+  const findUserFullName = async (userId: string): Promise<string | null> => {
+    const rows = await db
+      .select({ fullName: users.fullName })
+      .top(1)
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)));
+    return rows[0]?.fullName ?? null;
+  };
 
   /**
    * POST /api/v1/connection-requests
@@ -116,21 +139,36 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const clientId = req.user!.id;
 
       // Counselor ton tai + role=therapist?
-      const counselor = await userRepo.findOne({
-        where: { id: body.counselorId },
-        relations: { counselorProfile: true },
-      });
+      const counselorRows = await db
+        .select({ id: users.id, role: users.role })
+        .top(1)
+        .from(users)
+        .where(and(eq(users.id, body.counselorId), isNull(users.deletedAt)));
+      const counselor = counselorRows[0];
       if (!counselor || counselor.role !== 'therapist') {
         throw AppError.notFound('counselor');
       }
 
       // Client pending count.
-      const currentPendingCount = await requestRepo.count({
-        where: { clientId, status: 'pending' as ConnectionStatus },
-      });
+      const pendingRows = await db
+        .select({ n: count() })
+        .from(connectionRequests)
+        .where(
+          and(
+            eq(connectionRequests.clientId, clientId),
+            eq(connectionRequests.status, 'pending'),
+            isNull(connectionRequests.deletedAt),
+          ),
+        );
+      const currentPendingCount = Number(pendingRows[0]?.n ?? 0);
 
       // Client profile (de lay currentAssignedCounselorId optional).
-      const profile = await clientProfileRepo.findOne({ where: { userId: clientId } });
+      const profileRows = await db
+        .select({ assignedCounselorId: clientProfiles.assignedCounselorId })
+        .top(1)
+        .from(clientProfiles)
+        .where(and(eq(clientProfiles.userId, clientId), isNull(clientProfiles.deletedAt)));
+      const profile = profileRows[0];
 
       const validationMsg = assertCanCreateRequest({
         clientId,
@@ -143,46 +181,51 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       }
 
       const id = generateConnectionRequestId();
-      const saved = await requestRepo.save(
-        requestRepo.create({
-          id,
-          clientId,
-          counselorId: body.counselorId,
-          status: 'pending',
-          message: body.message ?? null,
-          proposedAt: body.proposedAt ?? null,
-          respondedAt: null,
-          declineReason: null,
-          sessionId: null,
-        }),
-      );
+      const now = new Date().toISOString();
+      await db.insert(connectionRequests).values({
+        id,
+        clientId,
+        counselorId: body.counselorId,
+        status: 'pending',
+        message: body.message ?? null,
+        proposedAt: body.proposedAt ? body.proposedAt.toISOString() : null,
+        respondedAt: null,
+        declineReason: null,
+        sessionId: null,
+        raceGroupId: null,
+        raceExpiresAt: null,
+        racePosition: null,
+        createdAt: now,
+        updatedAt: now,
+      });
 
       // Alert cho counselor biet co yeu cau moi.
-      await alertRepo.save(
-        alertRepo.create({
-          id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          clientId,
-          counselorId: body.counselorId,
-          severity: 'medium',
-          type: 'connection_request',
-          title: `${req.user!.fullName} muon ket noi`,
-          description: body.message ?? null,
-          triggeredAt: new Date(),
-          status: 'pending',
-          assignedToId: body.counselorId,
-        }),
-      );
+      await db.insert(alerts).values({
+        id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        clientId,
+        counselorId: body.counselorId,
+        severity: 'medium',
+        type: 'connection_request',
+        title: `${req.user!.fullName} muon ket noi`,
+        description: body.message ?? null,
+        triggeredAt: now,
+        status: 'pending',
+        assignedTo: body.counselorId,
+        createdAt: now,
+        updatedAt: now,
+      });
 
       await audit.record({
         actorId: clientId,
         action: 'create',
         entity: 'connection_request',
-        entityId: saved.id,
+        entityId: id,
         metadata: { counselorId: body.counselorId, hasMessage: !!body.message },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
+      const saved = await findRequest(id);
       res.status(201).json(saved);
     }),
   );
@@ -196,27 +239,37 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
     requireAuth,
     CLIENT_ONLY,
     asyncHandler(async (req, res) => {
-      const rows = await requestRepo.find({
-        where: { clientId: req.user!.id },
-        order: { createdAt: 'DESC' },
-        relations: { counselor: true },
-      });
+      const rows = await db
+        .select({
+          request: connectionRequests,
+          counselorName: users.fullName,
+        })
+        .from(connectionRequests)
+        .innerJoin(users, eq(users.id, connectionRequests.counselorId))
+        .where(
+          and(
+            eq(connectionRequests.clientId, req.user!.id),
+            isNull(connectionRequests.deletedAt),
+          ),
+        )
+        .orderBy(desc(connectionRequests.createdAt));
+
       // Map ra shape gon cho FE.
       // Client xem request cua minh: counselor name phai duoc mask, khong
       // tra email/phone/avatar vi client chi duoc lien lac qua chat noi bo.
-      const items = rows.map((r) => ({
-        id: r.id,
-        counselorId: r.counselorId,
-        counselorName: maskFullName(r.counselor?.fullName ?? null),
-        status: r.status,
-        message: r.message,
-        proposedAt: r.proposedAt,
-        respondedAt: r.respondedAt,
-        declineReason: r.declineReason,
-        sessionId: r.sessionId,
-        createdAt: r.createdAt,
-        terminateReason: r.terminateReason,
-        terminatedBy: r.terminatedBy,
+      const items = rows.map((row) => ({
+        id: row.request.id,
+        counselorId: row.request.counselorId,
+        counselorName: maskFullName(row.counselorName ?? null),
+        status: row.request.status,
+        message: row.request.message ?? null,
+        proposedAt: row.request.proposedAt ?? null,
+        respondedAt: row.request.respondedAt ?? null,
+        declineReason: row.request.declineReason ?? null,
+        sessionId: row.request.sessionId ?? null,
+        createdAt: row.request.createdAt,
+        terminateReason: row.request.terminateReason ?? null,
+        terminatedBy: row.request.terminatedBy ?? null,
       }));
       res.json({ requests: items });
     }),
@@ -232,38 +285,48 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
     COUNSELOR_UP,
     asyncHandler(async (req, res) => {
       const role = req.user!.role;
-      const where = role === 'therapist' ? { counselorId: req.user!.id } : {};
-      const rows = await requestRepo.find({
-        where: where as never,
-        order: { createdAt: 'DESC' },
-        relations: { client: true },
-        take: 200,
-      } as never);
+      const conditions = [isNull(connectionRequests.deletedAt)];
+      if (role === 'therapist') {
+        conditions.push(eq(connectionRequests.counselorId, req.user!.id));
+      }
+
+      const rows = await db
+        .select({
+          request: connectionRequests,
+          clientName: users.fullName,
+          clientEmail: users.email,
+        })
+        .top(200)
+        .from(connectionRequests)
+        .innerJoin(users, eq(users.id, connectionRequests.clientId))
+        .where(and(...conditions))
+        .orderBy(desc(connectionRequests.createdAt));
+
       // Therapist chi nen thay ten client da mask; supervisor/admin thay full
       // vi ho can de quan ly/triage.
       const viewerRole = req.user!.role;
       const isStaff = viewerRole === 'admin' || viewerRole === 'supervisor';
-      const items = rows.map((r) => {
+      const items = rows.map((row) => {
         const base = {
-          id: r.id,
-          clientId: r.clientId,
-          clientName: r.client?.fullName ?? null,
-          clientEmail: r.client?.email ?? null,
-          status: r.status,
-          message: r.message,
-          proposedAt: r.proposedAt,
-          respondedAt: r.respondedAt,
-          declineReason: r.declineReason,
-          sessionId: r.sessionId,
-          createdAt: r.createdAt,
-          terminateReason: r.terminateReason,
-          terminatedBy: r.terminatedBy,
+          id: row.request.id,
+          clientId: row.request.clientId,
+          clientName: row.clientName ?? null,
+          clientEmail: row.clientEmail ?? null,
+          status: row.request.status,
+          message: row.request.message ?? null,
+          proposedAt: row.request.proposedAt ?? null,
+          respondedAt: row.request.respondedAt ?? null,
+          declineReason: row.request.declineReason ?? null,
+          sessionId: row.request.sessionId ?? null,
+          createdAt: row.request.createdAt,
+          terminateReason: row.request.terminateReason ?? null,
+          terminatedBy: row.request.terminatedBy ?? null,
         };
         if (isStaff) return base;
         // Therapist xem inbox: chi thay ten mask + khong co email.
         return {
           ...base,
-          clientName: maskFullName(r.client?.fullName ?? null),
+          clientName: maskFullName(row.clientName ?? null),
           clientEmail: null,
         };
       });
@@ -282,7 +345,7 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
    *    request qua metadata via='peer_accepted' + actorId=counselor).
    *  - Audit via='accept' tren request duoc accept.
    *  - Alert cho client (type=connection_accepted).
-   *  - KHONG tao session (Phase 4 LLM se fill).
+   *  - KHONG tao session (Phase 4 LLM will fill).
    *
    * Phase 3 finalize:
    *  - Audit tung peer-cancel (option A da chot voi user).
@@ -302,10 +365,7 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const { id } = req.params as { id: string };
       const actorId = req.user!.id;
 
-      const request = await requestRepo.findOne({
-        where: { id },
-        relations: { counselor: true },
-      });
+      const request = await findRequest(id);
       if (!request) throw AppError.notFound('yeu cau ket noi');
 
       // Q1 D+ race: neu request thuoc race group, dung RaceService de
@@ -343,20 +403,20 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const err = assertCanRespond(request, actorId, 'accept');
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
 
-      const now = new Date();
-      const counselorName = request.counselor?.fullName ?? req.user!.fullName;
+      const nowIso = new Date().toISOString();
+      const counselorName = (await findUserFullName(request.counselorId)) ?? req.user!.fullName;
 
       // 1. Request -> accepted.
-      await requestRepo.update(
-        { id },
-        { status: 'accepted', respondedAt: now, sessionId: null },
-      );
+      await db
+        .update(connectionRequests)
+        .set({ status: 'accepted', respondedAt: nowIso, sessionId: null, updatedAt: nowIso })
+        .where(eq(connectionRequests.id, id));
 
       // 2. Cap nhat ClientProfile.assigned_counselor_id (single source of truth).
-      await clientProfileRepo.update(
-        { userId: request.clientId },
-        { assignedCounselorId: request.counselorId },
-      );
+      await db
+        .update(clientProfiles)
+        .set({ assignedCounselorId: request.counselorId, updatedAt: nowIso })
+        .where(eq(clientProfiles.userId, request.clientId));
 
       // 2b. Tao chat thread ngay — client co the chat voi counselor khong
       //     can book session. Thread se la single source of truth cho chat.
@@ -371,33 +431,40 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
 
       // 3. Lay danh sach peer pending CUNG CLIENT truoc khi cancel, de audit
       //    tung request (option A — audit tung peer-cancel).
-      const peerPending = await requestRepo
-        .createQueryBuilder('cr')
-        .select(['cr.id'])
-        .where('cr.client_id = :cid', { cid: request.clientId })
-        .andWhere('cr.id <> :id', { id })
-        .andWhere("cr.status = 'pending'")
-        .getMany();
+      const peerPendingRows = await db
+        .select({ id: connectionRequests.id })
+        .from(connectionRequests)
+        .where(
+          and(
+            eq(connectionRequests.clientId, request.clientId),
+            ne(connectionRequests.id, id),
+            eq(connectionRequests.status, 'pending'),
+            isNull(connectionRequests.deletedAt),
+          ),
+        );
+      const peerPending = peerPendingRows.map((p) => p.id);
 
       // 4. Cancel peer pending (query bulk update).
       if (peerPending.length > 0) {
-        await requestRepo
-          .createQueryBuilder()
-          .update(ConnectionRequest)
-          .set({ status: 'cancelled', respondedAt: now })
-          .where('client_id = :cid', { cid: request.clientId })
-          .andWhere('id <> :id', { id })
-          .andWhere("status = 'pending'")
-          .execute();
+        await db
+          .update(connectionRequests)
+          .set({ status: 'cancelled', respondedAt: nowIso, updatedAt: nowIso })
+          .where(
+            and(
+              eq(connectionRequests.clientId, request.clientId),
+              ne(connectionRequests.id, id),
+              eq(connectionRequests.status, 'pending'),
+            ),
+          );
 
         // Audit tung peer-cancel (action='cancel', actor=counselor da accept,
         // via='peer_accepted' de phan biet voi client tu cancel).
-        for (const peer of peerPending) {
+        for (const peerId of peerPending) {
           await audit.record({
             actorId,
             action: 'cancel',
             entity: 'connection_request',
-            entityId: peer.id,
+            entityId: peerId,
             metadata: {
               clientId: request.clientId,
               via: 'peer_accepted',
@@ -413,23 +480,23 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       //    Phase 7.2 (chat unlock): chat khong con can book session — client
       //    co the mo chat ngay khi counselor accept. Thread da duoc tao o
       //    step 2b; alert chi can chi dan FE mo /client/chat/<threadId>.
-      await alertRepo.save(
-        alertRepo.create({
-          id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          clientId: request.clientId,
-          counselorId: request.counselorId,
-          severity: 'low',
-          type: 'connection_accepted',
-          title: `${counselorName} đã chấp nhận yêu cầu kết nối`,
-          description:
-            request.message
-              ? `Tin nhắn của bạn: "${request.message}". Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.`
-              : 'Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.',
-          triggeredAt: now,
-          status: 'pending',
-          assignedToId: request.clientId,
-        }),
-      );
+      await db.insert(alerts).values({
+        id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        clientId: request.clientId,
+        counselorId: request.counselorId,
+        severity: 'low',
+        type: 'connection_accepted',
+        title: `${counselorName} đã chấp nhận yêu cầu kết nối`,
+        description:
+          request.message
+            ? `Tin nhắn của bạn: "${request.message}". Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.`
+            : 'Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.',
+        triggeredAt: nowIso,
+        status: 'pending',
+        assignedTo: request.clientId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
 
       // 6. (deferred) Audit accept — ghi SAU khi slot picker chay de biet
       //    `via` chinh xac:
@@ -462,21 +529,21 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         } | null;
       }> => {
         try {
-          const scheduled = await scheduleWithLlm(dataSource, {
+          const scheduled = await scheduleWithLlm(db, {
             counselorId: request.counselorId,
             counselorName,
             clientId: request.clientId,
             clientName: req.user!.fullName, // tên người gọi accept (counselor), dùng làm fallback
-            proposedAt: request.proposedAt ?? null,
+            proposedAt: request.proposedAt ? new Date(request.proposedAt) : null,
             horizonDays: 14,
             notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
           });
           let session: typeof proposedSession = null;
           if (scheduled.session) {
-            await requestRepo.update(
-              { id },
-              { sessionId: scheduled.session.sessionId },
-            );
+            await db
+              .update(connectionRequests)
+              .set({ sessionId: scheduled.session.sessionId, updatedAt: nowIso })
+              .where(eq(connectionRequests.id, id));
             session = {
               sessionId: scheduled.session.sessionId,
               startsAt: scheduled.session.startsAt,
@@ -489,22 +556,22 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
                 ) < 60 * 60_000,
             };
             // Alert cho counselor xác nhận slot.
-            await alertRepo.save(
-              alertRepo.create({
-                id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                clientId: request.clientId,
-                counselorId: request.counselorId,
-                severity: 'medium',
-                type: 'ai_proposed_session',
-                title: 'AI đã đề xuất lịch hẹn — vui lòng xác nhận',
-                description: `Buoi hen lan dau da duoc tao (status=proposed) luc ${new Date(
-                  scheduled.session.startsAt,
-                ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.${scheduled.rationale ? `\nLy do: ${scheduled.rationale}` : ''}`,
-                triggeredAt: now,
-                status: 'pending',
-                assignedToId: request.counselorId,
-              }),
-            );
+            await db.insert(alerts).values({
+              id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              clientId: request.clientId,
+              counselorId: request.counselorId,
+              severity: 'medium',
+              type: 'ai_proposed_session',
+              title: 'AI đã đề xuất lịch hẹn — vui lòng xác nhận',
+              description: `Buoi hen lan dau da duoc tao (status=proposed) luc ${new Date(
+                scheduled.session.startsAt,
+              ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.${scheduled.rationale ? `\nLy do: ${scheduled.rationale}` : ''}`,
+              triggeredAt: nowIso,
+              status: 'pending',
+              assignedTo: request.counselorId,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            });
           }
           return {
             via: scheduled.via,
@@ -572,22 +639,19 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
 
-      const updated = await requestRepo.findOne({
-        where: { id },
-        relations: { counselor: true },
-      });
+      const updated = await findRequest(id);
       res.json({
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: updated!.counselor?.fullName ?? null,
+          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           sessionId: updated!.sessionId,
           terminateReason: updated!.terminateReason,
           terminatedBy: updated!.terminatedBy,
         },
-        peerCancelled: peerPending.map((p) => p.id),
+        peerCancelled: peerPending,
         proposedSession,
         // Phase 7.2: tra threadId de FE mo chat ngay (chat unlock — khong
         // can book session). Null neu thread creation failed (non-fatal).
@@ -614,38 +678,35 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const actorId = req.user!.id;
       const { declineReason } = req.body as z.infer<typeof declineSchema>;
 
-      const request = await requestRepo.findOne({
-        where: { id },
-        relations: { counselor: true },
-      });
+      const request = await findRequest(id);
       if (!request) throw AppError.notFound('yeu cau ket noi');
 
       const err = assertCanRespond(request, actorId, 'decline');
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
 
-      const now = new Date();
-      await requestRepo.update(
-        { id },
-        { status: 'declined', respondedAt: now, declineReason },
-      );
+      const nowIso = new Date().toISOString();
+      await db
+        .update(connectionRequests)
+        .set({ status: 'declined', respondedAt: nowIso, declineReason, updatedAt: nowIso })
+        .where(eq(connectionRequests.id, id));
 
-      const counselorName = request.counselor?.fullName ?? req.user!.fullName;
+      const counselorName = (await findUserFullName(request.counselorId)) ?? req.user!.fullName;
 
       // Alert cho client biet bi tu choi + ly do.
-      await alertRepo.save(
-        alertRepo.create({
-          id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          clientId: request.clientId,
-          counselorId: request.counselorId,
-          severity: 'medium',
-          type: 'connection_declined',
-          title: `${counselorName} đã từ chối yêu cầu kết nối`,
-          description: `Lý do: ${declineReason}. Bạn có thể gửi yêu cầu tới tham vấn viên khác.`,
-          triggeredAt: now,
-          status: 'pending',
-          assignedToId: request.clientId,
-        }),
-      );
+      await db.insert(alerts).values({
+        id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        clientId: request.clientId,
+        counselorId: request.counselorId,
+        severity: 'medium',
+        type: 'connection_declined',
+        title: `${counselorName} đã từ chối yêu cầu kết nối`,
+        description: `Lý do: ${declineReason}. Bạn có thể gửi yêu cầu tới tham vấn viên khác.`,
+        triggeredAt: nowIso,
+        status: 'pending',
+        assignedTo: request.clientId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
 
       await audit.record({
         actorId,
@@ -661,15 +722,12 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
 
-      const updated = await requestRepo.findOne({
-        where: { id },
-        relations: { counselor: true },
-      });
+      const updated = await findRequest(id);
       res.json({
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: updated!.counselor?.fullName ?? null,
+          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           declineReason: updated!.declineReason,
@@ -694,17 +752,17 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const { id } = req.params as { id: string };
       const actorId = req.user!.id;
 
-      const request = await requestRepo.findOne({ where: { id } });
+      const request = await findRequest(id);
       if (!request) throw AppError.notFound('yeu cau ket noi');
 
       const err = assertCanCancel(request, actorId);
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
 
-      const now = new Date();
-      await requestRepo.update(
-        { id },
-        { status: 'cancelled', respondedAt: now },
-      );
+      const nowIso = new Date().toISOString();
+      await db
+        .update(connectionRequests)
+        .set({ status: 'cancelled', respondedAt: nowIso, updatedAt: nowIso })
+        .where(eq(connectionRequests.id, id));
 
       await audit.record({
         actorId,
@@ -716,15 +774,12 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
         userAgent: req.headers['user-agent'],
       });
 
-      const updated = await requestRepo.findOne({
-        where: { id },
-        relations: { counselor: true },
-      });
+      const updated = await findRequest(id);
       res.json({
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: updated!.counselor?.fullName ?? null,
+          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           terminateReason: updated!.terminateReason,
@@ -765,39 +820,41 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
       const actorRole = req.user!.role as 'client' | 'therapist';
       const reason = (req.body as { reason?: string })?.reason ?? null;
 
-      const request = await requestRepo.findOne({
-        where: { id },
-        relations: { counselor: true },
-      });
+      const request = await findRequest(id);
       if (!request) throw AppError.notFound('yeu cau ket noi');
 
       const err = assertCanTerminate(request, actorId, actorRole);
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
 
-      const now = new Date();
+      const nowIso = new Date().toISOString();
       const terminatedBy: 'client' | 'therapist' = actorRole;
 
       // 1. Request -> terminated (giu sessionId de audit, neu co).
-      await requestRepo.update(
-        { id },
-        {
+      await db
+        .update(connectionRequests)
+        .set({
           status: 'terminated',
-          respondedAt: now,
+          respondedAt: nowIso,
           terminateReason: reason,
           terminatedBy,
-        },
-      );
+          updatedAt: nowIso,
+        })
+        .where(eq(connectionRequests.id, id));
 
       // 2. Clear ClientProfile.assigned_counselor_id (single source of truth).
       //    CHI clear neu assigned_counselor_id == counselorId (tranh race voi
       //    supervisor reassign).
-      const updatedProfile = await clientProfileRepo
-        .createQueryBuilder()
-        .update(ClientProfile)
-        .set({ assignedCounselorId: null })
-        .where('user_id = :uid', { uid: request.clientId })
-        .andWhere('assigned_counselor_id = :cid', { cid: request.counselorId })
+      const cleared = await db
+        .update(clientProfiles)
+        .set({ assignedCounselorId: null, updatedAt: nowIso })
+        .where(
+          and(
+            eq(clientProfiles.userId, request.clientId),
+            eq(clientProfiles.assignedCounselorId, request.counselorId),
+          ),
+        )
         .execute();
+      const profileCleared = rowsAffected(cleared);
 
       // 3. Audit. Action='terminate' de phan biet voi cancel.
       await audit.record({
@@ -810,27 +867,24 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
           counselorId: request.counselorId,
           by: terminatedBy,
           reason: reason ?? null,
-          profileCleared: updatedProfile.affected ?? 0,
+          profileCleared,
         },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      const updated = await requestRepo.findOne({
-        where: { id },
-        relations: { counselor: true },
-      });
+      const updated = await findRequest(id);
       res.json({
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: updated!.counselor?.fullName ?? null,
+          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           terminateReason: updated!.terminateReason,
           terminatedBy: updated!.terminatedBy,
         },
-        assignedCounselorCleared: (updatedProfile.affected ?? 0) > 0,
+        assignedCounselorCleared: profileCleared > 0,
       });
     }),
   );
@@ -840,7 +894,6 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
   router.use('/', generalLimiter);
 
   // ─── Q1 D+ Race Group Endpoints ──────────────────────────────────────────────
-  const raceService = new RaceService(dataSource);
 
   /**
    * POST /api/v1/connection-requests/race
@@ -944,9 +997,6 @@ export function createConnectionRequestsRouter(dataSource: DataSource): Router {
   return router;
 }
 
-/** Suppress unused warning khi TRIAGE chua dung den. */
-void TRIAGE;
-
 // ─── Phase 5B: scheduleWithLlm (orchestrator + heuristic fallback) ──
 
 export interface ScheduleWithLlmInput {
@@ -993,14 +1043,14 @@ export interface ScheduleWithLlmResult {
  *     return `via: 'llm'`, session=null. Không fallback (đó là kết quả LLM).
  */
 export async function scheduleWithLlm(
-  dataSource: DataSource,
+  db: Db,
   input: ScheduleWithLlmInput,
 ): Promise<ScheduleWithLlmResult> {
   // 1. Try LLM.
   let llmResult: Awaited<ReturnType<typeof runSchedulingOrchestrator>> | null = null;
   let llmError: string | null = null;
   try {
-    llmResult = await runSchedulingOrchestrator(dataSource, {
+    llmResult = await runSchedulingOrchestrator(db, {
       counselorId: input.counselorId,
       counselorName: input.counselorName,
       clientId: input.clientId,
@@ -1043,7 +1093,7 @@ export async function scheduleWithLlm(
 
   // 2. LLM fail → fallback heuristic.
   try {
-    const picked = await pickAndCreateProposedSession(dataSource, {
+    const picked = await pickAndCreateProposedSession(db, {
       counselorId: input.counselorId,
       clientId: input.clientId,
       proposedAt: input.proposedAt ?? null,

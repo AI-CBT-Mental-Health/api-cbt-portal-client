@@ -20,7 +20,7 @@
  * @file modules/connection-requests/application/toolOrchestrator.ts
  */
 
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import {
   chatCompletion,
   extractToolCalls,
@@ -111,7 +111,7 @@ function tryParseFinalContent(content: string): SchedulingPromptResult | null {
  * Chạy orchestrator.
  */
 export async function runSchedulingOrchestrator(
-  dataSource: DataSource,
+  db: Db,
   input: OrchestratorInput,
 ): Promise<OrchestratorResult> {
   const horizonDays = input.horizonDays ?? DEFAULT_HORIZON_DAYS;
@@ -211,10 +211,10 @@ export async function runSchedulingOrchestrator(
         // argsObj is Record<string, unknown> but handlers expect specific shapes.
         // Cast through unknown to keep the dispatch DRY.
         const handler = TOOL_HANDLERS[toolName] as (
-          ds: DataSource,
+          ds: Db,
           a: Record<string, unknown>,
         ) => Promise<unknown>;
-        const result = await handler(dataSource, argsObj as Record<string, unknown>);
+        const result = await handler(db, argsObj as Record<string, unknown>);
 
         // Lưu session nếu tool create_proposed_session thành công.
         if (toolName === 'create_proposed_session' && result && typeof result === 'object') {

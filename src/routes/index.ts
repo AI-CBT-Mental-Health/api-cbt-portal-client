@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import type { DataSource } from 'typeorm';
 import type { NextFunction, Request, Response } from 'express';
 import { createAuthRouter } from '../modules/auth/presentation/auth.routes.js';
 import { createContentRouter } from '../modules/content/presentation/content.routes.js';
@@ -40,13 +39,13 @@ import { pingDb, type Db } from '../database/db.js';
 /**
  * Gom toan bo router v1.
  *
- * ## Pha 2 — hai client song song
+ * ## Pha 5 — TypeORM đã gỡ hoàn toàn
  *
- * `dataSource` (TypeORM) phuc vu module CHUA migrate, `db` (Drizzle) phuc vu
- * module DA migrate. Vị tri tham so giu nguyen — seam DI duy nhat cua
- * chien luoc migrate.
+ * Trước đây hàm nhận **cả hai** client (`dataSource` TypeORM phục vụ module
+ * chưa migrate, `db` Drizzle phục vụ module đã migrate). Nay toàn bộ module
+ * đã dùng Drizzle → chỉ còn `db`.
  */
-export function createV1Router(dataSource: DataSource, db: Db): Router {
+export function createV1Router(db: Db): Router {
   const router = Router();
 
   // CSRF guard dat TRUOC cac route, dung chung cho toan bo v1.
@@ -61,32 +60,16 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
 
   router.get('/health/ready', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const checks: Record<string, string> = {};
-      if (dataSource.isInitialized) {
-        await dataSource.query('SELECT 1');
-        checks.database = 'connected';
-      } else {
-        checks.database = 'disconnected';
-      }
-
       /**
-       * Client Drizzle (Pha 1+) — kiểm tra song song với TypeORM.
+       * Pha 5 — chỉ còn **một** client DB (Drizzle), nên `checks.database`
+       * đánh giá trực tiếp `pingDb()`. Trước đây có 2 chỉ số song song
+       * (`database` = TypeORM, `drizzle` = Drizzle); nay đã hợp nhất.
        *
-       * Hai client cùng trỏ tới một DB nên về lý thuyết trạng thái luôn
-       * khớp. Nhưng nếu `drizzle-orm` driver hỏng (pool không mở được,
-       * connection string sai) thì module đã migrate sẽ fail 500 trong
-       * khi TypeORM vẫn sống — health phải phản ánh đúng điều đó.
-       *
-       * `pingDb()` đã tự nuốt lỗi và trả boolean → không throw ở đây.
-       *
-       * **Lưu ý Pha 1**: readiness vẫn chỉ gate theo `database` (TypeORM).
-       * Lý do: tới Pha 1 chưa module nghiệp vụ nào dùng Drizzle, nên một
-       * sự cố riêng của driver Drizzle chưa làm hỏng request nào — gate
-       * theo nó chỉ gây restart pod vô ích. Từ **Pha 5** (khi TypeORM bị
-       * gỡ) thì đổi thành `checks.database === 'connected' &&
-       * checks.drizzle === 'connected'`.
+       * `pingDb()` tự nuốt lỗi và trả boolean → không throw ở đây.
        */
-      checks.drizzle = (await pingDb()) ? 'connected' : 'disconnected';
+      const checks: Record<string, string> = {
+        database: (await pingDb()) ? 'connected' : 'disconnected',
+      };
 
       // Redis: best-effort, khong block 503. Khi REDIS_ENABLED=false tra
       // 'disabled' (coi nhu connected). Khi Redis down chi log warning qua
@@ -161,26 +144,26 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   router.use('/crisis', createCrisisRouter(db));
   router.use('/alerts', createAlertsRouter(db));
   router.use('/dashboard', createDashboardRouter(db));
-  router.use('/audit', createAuditRouter(dataSource));
-  router.use('/admins', createAdminsRouter(dataSource));
+  router.use('/audit', createAuditRouter(db));
+  router.use('/admins', createAdminsRouter(db));
   // Admin — thong ke + danh sach phien dieu tri (Phase 6).
-  router.use('/admin/sessions', createAdminSessionsRouter(dataSource));
-  router.use('/admin/reports', createAdminReportsRouter(dataSource));
-  router.use('/admin/users', createAdminUsersRouter(dataSource));
+  router.use('/admin/sessions', createAdminSessionsRouter(db));
+  router.use('/admin/reports', createAdminReportsRouter(db));
+  router.use('/admin/users', createAdminUsersRouter(db));
   // User detail + PATCH + audit (Phase 5 — Admin Users Detail).
   // Cùng prefix `/admin/users` với list router phía trên — Express hợp nhất
   // path `:id` vào cùng router cha, không cần mount lại.
-  router.use('/admin/users', createAdminUserDetailRouter(dataSource));
+  router.use('/admin/users', createAdminUserDetailRouter(db));
   // Admin runtime toggle: disable rate-limit tam thoi (general / auth / clinical).
   router.use('/admin/rate-limit', createRateLimitAdminRouter(db));
   router.use('/exercises', createExercisesRouter(db));
   router.use('/ai', createAiRouter());
-  router.use('/sessions', createSessionRoomRouter(dataSource));
+  router.use('/sessions', createSessionRoomRouter(db));
   router.use('/auth', createAuthRouter(db));
-  router.use('/connection-requests', createConnectionRequestsRouter(dataSource));
-  router.use('/chat', createChatRouter(dataSource));
-  router.use('/crypto', createCryptoRouter(dataSource));
-  router.use('/notifications', createNotificationsRouter(dataSource));
+  router.use('/connection-requests', createConnectionRequestsRouter(db));
+  router.use('/chat', createChatRouter(db));
+  router.use('/crypto', createCryptoRouter(db));
+  router.use('/notifications', createNotificationsRouter(db));
   router.use('/account', createAccountRouter(db));
   router.use('/uploads', createUploadsRouter());
   router.use('/handout-catalog', createHandoutCatalogRouter(db));

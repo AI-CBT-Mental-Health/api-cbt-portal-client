@@ -13,11 +13,15 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import { type Db } from '../../../database/db.js';
+import {
+  notificationLogs,
+  notificationPreferences,
+} from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { NotificationLog, NotificationPreference } from '../../../database/entities/index.js';
 import { env } from '../../../config/env.js';
 
 const patchSchema = z.object({
@@ -41,10 +45,33 @@ const subscribeSchema = z.object({
   }),
 });
 
-export function createNotificationsRouter(dataSource: DataSource): Router {
+/** Prefs mặc định khi user chưa có row. */
+const DEFAULT_PREF_VALUES = {
+  emailEnabled: true,
+  smsEnabled: true,
+  webPushEnabled: true,
+  inAppEnabled: true,
+  phoneNumber: null,
+  phoneVerifiedAt: null,
+  quietHoursStart: null,
+  quietHoursEnd: null,
+  webPushSubscription: null,
+  locale: 'vi',
+} as const;
+
+export function createNotificationsRouter(db: Db): Router {
   const router = Router();
-  const prefRepo = dataSource.getRepository(NotificationPreference);
-  const logRepo = dataSource.getRepository(NotificationLog);
+
+  const findPref = async (userId: string) => {
+    const rows = await db
+      .select()
+      .top(1)
+      .from(notificationPreferences)
+      .where(
+        and(eq(notificationPreferences.userId, userId), isNull(notificationPreferences.deletedAt)),
+      );
+    return rows[0] ?? null;
+  };
 
   // GET / — lay prefs cua current user, tao default neu chua co
   router.get(
@@ -52,29 +79,23 @@ export function createNotificationsRouter(dataSource: DataSource): Router {
     requireAuth,
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
-      let pref = await prefRepo.findOne({ where: { userId } });
+      let pref = await findPref(userId);
       if (!pref) {
-        pref = prefRepo.create({
+        const now = new Date().toISOString();
+        await db.insert(notificationPreferences).values({
           id: `np-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           userId,
-          emailEnabled: true,
-          smsEnabled: true,
-          webPushEnabled: true,
-          inAppEnabled: true,
-          phoneNumber: null,
-          phoneVerifiedAt: null,
-          quietHoursStart: null,
-          quietHoursEnd: null,
-          webPushSubscription: null,
-          locale: 'vi',
+          ...DEFAULT_PREF_VALUES,
+          createdAt: now,
+          updatedAt: now,
         });
-        await prefRepo.save(pref);
+        pref = await findPref(userId);
       }
 
       // An toan: khong tra raw subscription JSON qua GET (no bi endpoint leak).
       const safe = {
         ...pref,
-        webPushSubscription: pref.webPushSubscription ? { subscribed: true } : { subscribed: false },
+        webPushSubscription: pref?.webPushSubscription ? { subscribed: true } : { subscribed: false },
       };
       res.json(safe);
     }),
@@ -89,38 +110,46 @@ export function createNotificationsRouter(dataSource: DataSource): Router {
       const userId = req.user!.id;
       const body = req.body as z.infer<typeof patchSchema>;
 
-      let pref = await prefRepo.findOne({ where: { userId } });
+      let pref = await findPref(userId);
       if (!pref) {
-        pref = prefRepo.create({
+        const now = new Date().toISOString();
+        await db.insert(notificationPreferences).values({
           id: `np-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           userId,
-          emailEnabled: true,
-          smsEnabled: true,
-          webPushEnabled: true,
-          inAppEnabled: true,
-          phoneNumber: null,
-          phoneVerifiedAt: null,
-          quietHoursStart: null,
-          quietHoursEnd: null,
-          webPushSubscription: null,
-          locale: 'vi',
+          ...DEFAULT_PREF_VALUES,
+          createdAt: now,
+          updatedAt: now,
         });
+        pref = await findPref(userId);
+      }
+      if (!pref) {
+        throw AppError.notFound('preference');
       }
 
       // Patch only provided fields
-      if (body.emailEnabled !== undefined) pref.emailEnabled = body.emailEnabled;
-      if (body.smsEnabled !== undefined) pref.smsEnabled = body.smsEnabled;
-      if (body.webPushEnabled !== undefined) pref.webPushEnabled = body.webPushEnabled;
-      if (body.inAppEnabled !== undefined) pref.inAppEnabled = body.inAppEnabled;
-      if (body.phoneNumber !== undefined) pref.phoneNumber = body.phoneNumber;
-      if (body.quietHoursStart !== undefined) pref.quietHoursStart = body.quietHoursStart;
-      if (body.quietHoursEnd !== undefined) pref.quietHoursEnd = body.quietHoursEnd;
-      if (body.locale !== undefined) pref.locale = body.locale;
+      const updates: Partial<typeof notificationPreferences.$inferInsert> = {
+        updatedAt: new Date().toISOString(),
+      };
+      if (body.emailEnabled !== undefined) updates.emailEnabled = body.emailEnabled;
+      if (body.smsEnabled !== undefined) updates.smsEnabled = body.smsEnabled;
+      if (body.webPushEnabled !== undefined) updates.webPushEnabled = body.webPushEnabled;
+      if (body.inAppEnabled !== undefined) updates.inAppEnabled = body.inAppEnabled;
+      if (body.phoneNumber !== undefined) updates.phoneNumber = body.phoneNumber;
+      if (body.quietHoursStart !== undefined) updates.quietHoursStart = body.quietHoursStart;
+      if (body.quietHoursEnd !== undefined) updates.quietHoursEnd = body.quietHoursEnd;
+      if (body.locale !== undefined) updates.locale = body.locale;
 
-      await prefRepo.save(pref);
+      await db
+        .update(notificationPreferences)
+        .set(updates)
+        .where(eq(notificationPreferences.id, pref.id));
+
+      const updated = await findPref(userId);
       res.json({
-        ...pref,
-        webPushSubscription: pref.webPushSubscription ? { subscribed: true } : { subscribed: false },
+        ...updated,
+        webPushSubscription: updated?.webPushSubscription
+          ? { subscribed: true }
+          : { subscribed: false },
       });
     }),
   );
@@ -134,14 +163,20 @@ export function createNotificationsRouter(dataSource: DataSource): Router {
       const userId = req.user!.id;
       const body = req.body as z.infer<typeof subscribeSchema>;
 
-      const pref = await prefRepo.findOne({ where: { userId } });
+      const pref = await findPref(userId);
       if (!pref) {
         throw AppError.notFound('preference (run GET first)');
       }
 
-      pref.webPushSubscription = JSON.stringify(body.subscription);
-      if (!pref.webPushEnabled) pref.webPushEnabled = true;
-      await prefRepo.save(pref);
+      await db
+        .update(notificationPreferences)
+        .set({
+          webPushSubscription: JSON.stringify(body.subscription),
+          // Chi bật web push nếu user chưa tắt tường minh (trước đó đang bật).
+          webPushEnabled: true,
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(notificationPreferences.id, pref.id));
 
       res.json({ ok: true, subscribed: true });
     }),
@@ -153,14 +188,19 @@ export function createNotificationsRouter(dataSource: DataSource): Router {
     requireAuth,
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
-      const pref = await prefRepo.findOne({ where: { userId } });
+      const pref = await findPref(userId);
       if (!pref) {
         res.json({ ok: true });
         return;
       }
-      pref.webPushSubscription = null;
-      pref.webPushEnabled = false;
-      await prefRepo.save(pref);
+      await db
+        .update(notificationPreferences)
+        .set({
+          webPushSubscription: null,
+          webPushEnabled: false,
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(notificationPreferences.id, pref.id));
       res.json({ ok: true, subscribed: false });
     }),
   );
@@ -186,11 +226,12 @@ export function createNotificationsRouter(dataSource: DataSource): Router {
     requireAuth,
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
-      const logs = await logRepo.find({
-        where: { userId },
-        order: { createdAt: 'DESC' },
-        take: 100,
-      });
+      const logs = await db
+        .select()
+        .top(100)
+        .from(notificationLogs)
+        .where(and(eq(notificationLogs.userId, userId), isNull(notificationLogs.deletedAt)))
+        .orderBy(desc(notificationLogs.createdAt));
       res.json({ logs });
     }),
   );

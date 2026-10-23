@@ -14,23 +14,36 @@
  *  - `notes` của TherapySession KHÔNG được ghi vào application log.
  *  - Audit chỉ ghi metadata (id buổi, có/không có curriculum).
  */
-import type { DataSource } from 'typeorm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
+import { type Db } from '../../../database/db.js';
 import {
-  CurriculumSession,
-  Exercise,
-  MoodLog,
-  Phq9Assessment,
-  TherapySession,
-  User,
-} from '../../../database/entities/index.js';
+  curriculumSessions,
+  exercises,
+  moodLogs,
+  phq9Assessments,
+  therapySessions,
+  users,
+} from '../../../database/drizzle/schema.js';
+
+/** Trạng thái buổi hẹn — khớp `CK_ts_status`. */
+export type SessionRoomSessionStatus =
+  | 'scheduled'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled'
+  | 'no-show';
+
+/** Trạng thái bài tập — khớp `CK_ex_status`. */
+export type SessionRoomExerciseStatus = 'assigned' | 'in_progress' | 'submitted' | 'graded';
 
 export interface SessionRoomPayload {
   session: {
     id: string;
     scheduledAt: string | null;
     durationMin: number;
-    status: TherapySession['status'];
+    status: SessionRoomSessionStatus;
     type: string;
     videoUrl: string | null;
     notes: string | null;
@@ -65,7 +78,7 @@ export interface SessionRoomPayload {
       id: string;
       title: string;
       description: string | null;
-      status: Exercise['status'];
+      status: SessionRoomExerciseStatus;
       submittedAt: string | null;
       gradeScore: number | null;
       dueDate: string | null;
@@ -94,20 +107,18 @@ const MOOD_LOG_LIMIT = 14;
 const HOMEWORK_LIMIT = 10;
 
 export async function getSessionRoom(
-  dataSource: DataSource,
+  db: Db,
   sessionId: string,
   ctx: GetSessionRoomContext,
 ): Promise<SessionRoomPayload> {
-  const sessionRepo = dataSource.getRepository(TherapySession);
-  const phqRepo = dataSource.getRepository(Phq9Assessment);
-  const moodRepo = dataSource.getRepository(MoodLog);
-  const exerciseRepo = dataSource.getRepository(Exercise);
-  const curriculumRepo = dataSource.getRepository(CurriculumSession);
-  const userRepo = dataSource.getRepository(User);
-
   // 1. Fetch session trước — nếu không có thì 404 ngay, không lộ existence
   // cho therapist khác (tránh timing attack / enumeration).
-  const session = await sessionRepo.findOne({ where: { id: sessionId } });
+  const sessionRows = await db
+    .select()
+    .top(1)
+    .from(therapySessions)
+    .where(and(eq(therapySessions.id, sessionId), isNull(therapySessions.deletedAt)));
+  const session = sessionRows[0];
   if (!session) {
     throw AppError.notFound('buoi hen');
   }
@@ -119,52 +130,70 @@ export async function getSessionRoom(
     throw AppError.forbidden('Buoi hen khong thuoc quyen quan ly');
   }
 
-  // 3. Aggregate — Promise.all để parallel.
   const clientId = session.clientId;
-  const [phq9All, moodLogs, exercises, counselor, client] = await Promise.all([
+
+  // 3. Aggregate — Promise.all để parallel.
+  const [phq9All, moodLogRows, exerciseRows, counselor, client] = await Promise.all([
     clientId
-      ? phqRepo.find({
-          where: { clientId },
-          order: { assessedAt: 'DESC' },
-          take: PHQ_TREND_LIMIT,
-        })
-      : Promise.resolve([] as Phq9Assessment[]),
+      ? db
+          .select()
+          .top(PHQ_TREND_LIMIT)
+          .from(phq9Assessments)
+          .where(and(eq(phq9Assessments.clientId, clientId), isNull(phq9Assessments.deletedAt)))
+          .orderBy(desc(phq9Assessments.assessedAt))
+      : Promise.resolve([]),
     clientId
-      ? moodRepo.find({
-          where: { clientId },
-          order: { loggedOn: 'DESC' },
-          take: MOOD_LOG_LIMIT,
-        })
-      : Promise.resolve([] as MoodLog[]),
+      ? db
+          .select()
+          .top(MOOD_LOG_LIMIT)
+          .from(moodLogs)
+          .where(and(eq(moodLogs.clientId, clientId), isNull(moodLogs.deletedAt)))
+          .orderBy(desc(moodLogs.loggedOn))
+      : Promise.resolve([]),
     clientId
-      ? exerciseRepo.find({
-          where: { clientId },
-          order: { createdAt: 'DESC' },
-          take: HOMEWORK_LIMIT,
-        })
-      : Promise.resolve([] as Exercise[]),
+      ? db
+          .select()
+          .top(HOMEWORK_LIMIT)
+          .from(exercises)
+          .where(and(eq(exercises.clientId, clientId), isNull(exercises.deletedAt)))
+          .orderBy(desc(exercises.createdAt))
+      : Promise.resolve([]),
     session.counselorId
-      ? userRepo.findOne({ where: { id: session.counselorId } })
-      : Promise.resolve(null),
+      ? db
+          .select({ fullName: users.fullName })
+          .top(1)
+          .from(users)
+          .where(and(eq(users.id, session.counselorId), isNull(users.deletedAt)))
+      : Promise.resolve([]),
     clientId
-      ? userRepo.findOne({ where: { id: clientId } })
-      : Promise.resolve(null),
+      ? db
+          .select({ fullName: users.fullName })
+          .top(1)
+          .from(users)
+          .where(and(eq(users.id, clientId), isNull(users.deletedAt)))
+      : Promise.resolve([]),
   ]);
 
   // 4. Curriculum context — optional join, đi sau vì small data + optional.
-  const curriculumContext =
+  const curriculumRows =
     session.courseId && session.sessionNumber != null
-      ? await curriculumRepo.findOne({
-          where: {
-            curriculumId: session.courseId,
-            number: session.sessionNumber,
-          },
-        })
-      : null;
+      ? await db
+          .select()
+          .top(1)
+          .from(curriculumSessions)
+          .where(
+            and(
+              eq(curriculumSessions.curriculumId, session.courseId),
+              eq(curriculumSessions.number, session.sessionNumber),
+              isNull(curriculumSessions.deletedAt),
+            ),
+          )
+      : [];
+  const curriculumContext = curriculumRows[0] ?? null;
 
   // 5. Build payload.
   const phq9Trend = phq9All.map((p) => ({
-    assessedAt: p.assessedAt.toISOString(),
+    assessedAt: p.assessedAt,
     score: p.score,
     severity: p.severity,
   }));
@@ -172,7 +201,7 @@ export async function getSessionRoom(
     ? {
         score: phq9All[0].score,
         severity: phq9All[0].severity,
-        assessedAt: phq9All[0].assessedAt.toISOString(),
+        assessedAt: phq9All[0].assessedAt,
         crisis: Boolean(phq9All[0].crisis),
       }
     : null;
@@ -180,23 +209,23 @@ export async function getSessionRoom(
   return {
     session: {
       id: session.id,
-      scheduledAt: session.scheduledAt ? session.scheduledAt.toISOString() : null,
+      scheduledAt: session.scheduledAt ?? null,
       durationMin: session.durationMin,
-      status: session.status,
+      status: session.status as SessionRoomSessionStatus,
       type: session.type,
       videoUrl: session.videoUrl,
       notes: session.notes,
       sessionNumber: session.sessionNumber,
       title: session.title,
       counselorId: session.counselorId,
-      counselorName: counselor?.fullName ?? null,
+      counselorName: counselor[0]?.fullName ?? null,
       clientId: session.clientId,
-      clientName: session.clientName ?? client?.fullName ?? null,
+      clientName: session.clientName ?? client[0]?.fullName ?? null,
     },
     clientProgress: {
       phq9Latest,
       phq9Trend,
-      moodLogsRecent: moodLogs.map((m) => ({
+      moodLogsRecent: moodLogRows.map((m) => ({
         loggedOn: m.loggedOn,
         mood: m.mood,
         energy: m.energy,
@@ -204,12 +233,12 @@ export async function getSessionRoom(
         sleep: m.sleep,
         note: m.note,
       })),
-      homeworkRecent: exercises.map((e) => ({
+      homeworkRecent: exerciseRows.map((e) => ({
         id: e.id,
         title: e.title,
         description: e.description,
-        status: e.status,
-        submittedAt: e.submittedAt ? e.submittedAt.toISOString() : null,
+        status: e.status as SessionRoomExerciseStatus,
+        submittedAt: e.submittedAt ?? null,
         gradeScore: e.gradeScore,
         dueDate: e.dueDate,
       })),
@@ -220,8 +249,8 @@ export async function getSessionRoom(
           sessionNumber: curriculumContext.number,
           sessionTitle: curriculumContext.title,
           durationMin: curriculumContext.durationMin,
-          objectives: curriculumContext.objectives ?? [],
-          agenda: curriculumContext.agenda ?? [],
+          objectives: parseJsonArray<string>(curriculumContext.objectives) ?? [],
+          agenda: parseJsonArray<string>(curriculumContext.agenda) ?? [],
         }
       : null,
   };
@@ -252,3 +281,19 @@ export const TEST_LIMITS = {
 
 // Re-export để handler không cần import riêng ERROR_CODES khi check ownership.
 export { ERROR_CODES };
+
+/**
+ * `ntext` chứa JSON → array. Nuốt lỗi parse (row hỏng không được sập endpoint).
+ *
+ * Ở TypeORM các cột này là `simple-json` ⇒ driver tự serialize/deserialize.
+ * Ở Drizzle cột là `ntext` ⇒ phải parse tay.
+ */
+function parseJsonArray<T>(raw: string | null): T[] | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
+  } catch {
+    return null;
+  }
+}

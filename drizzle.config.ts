@@ -115,5 +115,4 @@ export default defineConfig({
    */
   tablesFilter: ['*', '!migrations'],
   verbose: true,
-  strict: true,
 });

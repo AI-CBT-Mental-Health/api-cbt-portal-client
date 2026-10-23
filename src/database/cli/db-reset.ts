@@ -12,21 +12,18 @@
  * Nếu chỉ muốn clear KHÔNG reseed, dùng `npm run db:clear`.
  */
 import 'dotenv/config';
-import 'reflect-metadata';
 import { spawn } from 'node:child_process';
-import AppDataSource from '../data-source.js';
+import { closeDb, getDbSync } from '../db.js';
 import { logger } from '../../core/logger/logger.js';
 import { clearAllTables } from './db-clear.js';
 
 async function main(): Promise<void> {
   try {
-    await clearAllTables();
+    await clearAllTables(getDbSync());
   } finally {
-    // Đảm bảo DataSource được đóng dù clear có fail hay không — seed
-    // script sẽ tự khởi tạo lại connection của riêng nó.
-    if (AppDataSource.isInitialized) {
-      await AppDataSource.destroy();
-    }
+    // Đóng pool dù clear có fail hay không — seed script sẽ tự khởi tạo
+    // lại connection của riêng nó.
+    await closeDb();
   }
 
   logger.info('Starting reseed...');

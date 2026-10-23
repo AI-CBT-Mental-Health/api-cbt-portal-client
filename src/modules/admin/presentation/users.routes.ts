@@ -7,17 +7,31 @@
  * `client_profiles`) để hỗ trợ lọc "high-risk" / "hard-block" ở FE
  * (AdminUsersPage).
  *
- * Lưu ý phân quyền:
+    * Lưu ý phân quyền:
  *  - Chỉ admin + supervisor mới được xem full list (bao gồm email).
  *  - Therapist email được mask vì viewer không phải staff — pattern này
  *    cũng dùng trong `clients.routes.ts` để bảo vệ PII giữa các role.
+ *
+ * ## Vì sao giữ raw SQL
+ *
+ * Ba thứ query builder không diễn đạt trực tiếp:
+ *  - `TOP (n)` — MSSQL không nhận placeholder ở vị trí này (đã validate số
+ *    nguyên [1, 200] ở zod).
+ *  - `CASE WHEN … END` cho `hardBlock` (so sánh `phq9_score >= 15`).
+ *  - `LIKE … ESCAPE '\\'` — Drizzle không có API `ESCAPE`.
+ *
+ * Tham số chuyển từ `@0`, `@1` (TypeORM) sang `${}` interpolation của Drizzle —
+ * driver `node-mssql` tự đánh số thành `par0`, `par1`… nên **thứ tự**
+ * placeholder phải khớp tuyệt đối với thứ tự xuất hiện trong SQL.
  */
 import { Router } from 'express';
-import type { DataSource } from 'typeorm';
+import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { type Db } from '../../../database/db.js';
+import { rawRows } from '../../../database/drizzle/mssqlResult.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
-import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+    import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 
 /**
  * Zod schema cho query string.
@@ -27,7 +41,7 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
  *   limit  : optional, 1-200, default 100.
  */
 const querySchema = z.object({
-  role: z
+     role: z
     .enum(['client', 'therapist', 'supervisor', 'admin'])
     .optional(),
   search: z
@@ -37,27 +51,37 @@ const querySchema = z.object({
     .max(255)
     .optional(),
   limit: z
-    .preprocess((v) => (v == null || v === '' ? 100 : Number(v)), z.number().int().min(1).max(200)),
+       .preprocess((v) => (v == null || v === '' ? 100 : Number(v)), z.number().int().min(1).max(200)),
 });
 
 /** Staff nhan dang full identity (admin/supervisor). */
 const STAFF_ROLES = roleGuard('admin', 'supervisor');
 
+/** Shape row trả về từ raw SQL (alias camelCase để FE khớp `UserRecord`). */
+interface AdminUserRow {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string;
+  status: string;
+  createdAt: string;
+  phq9Score: number | null;
+  severity: string | null;
+  hardBlock: boolean | number | null;
+  assignedCounselorId: string | null;
+}
+
 /**
  * Tra ve danh sach users kem thong tin client khi role='client'.
  *
- * Lay qua `dataSource.query` (raw SQL) de:
- *  - 1 query cho user + client profile (LEFT JOIN de counselor/admin van
- *    tra ve row binh thuong).
- *  - Sort theo `created_at DESC` (uu tien user moi tao).
- *  - `TOP (n)` chen truc tiep vao SQL vi MSSQL khong nhan placeholder o
- *    vi tri nay (da duoc validate so nguyen [1, 200] o zod).
+ * 1 query cho user + client profile (LEFT JOIN de counselor/admin van
+ * tra ve row binh thuong), sort `created_at DESC` (uu tien user moi tao).
  */
-export function createAdminUsersRouter(dataSource: DataSource): Router {
+export function createAdminUsersRouter(db: Db): Router {
   const router = Router();
 
   router.get(
-    '/',
+       '/',
     requireAuth,
     STAFF_ROLES,
     validate({ query: querySchema }),
@@ -65,13 +89,13 @@ export function createAdminUsersRouter(dataSource: DataSource): Router {
       const q = (req as unknown as { validatedQuery: z.infer<typeof querySchema> })
         .validatedQuery;
       const limit = q.limit;
-      const conditions: string[] = ['1=1'];
-      const params: unknown[] = [];
 
-      if (q.role) {
-        conditions.push(`u.role = @${params.length}`);
-        params.push(q.role);
-      }
+      // Điều kiện động: giữ nguyên string SQL cho từng filter, nối bằng `AND`.
+      // Bản TypeORM dùng `@${params.length}` — ở đây dùng fragment `sql` của
+      // Drizzle để driver tự sinh tên param, khỏi phải đếm thủ công.
+      const conditions: SQL[] = [sql`1=1`];
+
+      if (q.role) conditions.push(sql`u.role = ${q.role}`);
 
       // Search full_name hoac email — MSSQL dung LIKE khong phan biet
       // chu hoa/thuong. Escape ky tu wildcard `%` va `_` de tranh user bop
@@ -79,29 +103,11 @@ export function createAdminUsersRouter(dataSource: DataSource): Router {
       if (q.search) {
         const escaped = q.search.replace(/[%_]/g, (m) => `\\${m}`);
         conditions.push(
-          `(u.full_name LIKE @${params.length} ESCAPE '\\' OR u.email LIKE @${
-            params.length + 1
-          } ESCAPE '\\')`,
+          sql`(u.full_name LIKE ${`%${escaped}%`} ESCAPE '\\' OR u.email LIKE ${`%${escaped}%`} ESCAPE '\\')`,
         );
-        params.push(`%${escaped}%`, `%${escaped}%`);
       }
 
-      // Cot SELECT giu alias camelCase de FE khop voi type UserRecord.
-      type AdminUserRow = {
-        id: string;
-        email: string;
-        fullName: string;
-        role: string;
-        status: string;
-        createdAt: Date;
-        phq9Score: number | null;
-        severity: string | null;
-        hardBlock: boolean;
-        assignedCounselorId: string | null;
-      };
-
-      const rows = await dataSource.query<AdminUserRow[]>(
-        `
+      const result = await db.execute(sql`
         SELECT TOP (${limit})
           u.id,
           u.email,
@@ -119,11 +125,16 @@ export function createAdminUsersRouter(dataSource: DataSource): Router {
           cp.assigned_counselor_id AS assignedCounselorId
         FROM users u
         LEFT JOIN client_profiles cp ON cp.user_id = u.id
-        WHERE ${conditions.join(' AND ')}
+        WHERE ${sql.join(conditions, sql` AND `)}
         ORDER BY u.created_at DESC, u.id ASC
-        `,
-        params,
-      );
+      `);
+
+      const rows = rawRows<AdminUserRow>(result).map((u) => ({
+        ...u,
+        // Driver `mssql` trả `BIT` dạng `boolean` sau map, nhưng raw SQL có thể
+        // trả `0`/`1` — chuẩn hoá về boolean để FE không phải tự parse.
+        hardBlock: Boolean(u.hardBlock),
+      }));
 
       // Therapist email được mask vì viewer không phải staff — pattern
       // này đã có trong `clients.routes.ts` (`maskClientForTherapist`). Ở
@@ -147,7 +158,7 @@ export function createAdminUsersRouter(dataSource: DataSource): Router {
 
       res.json({ users });
     }),
-  );
+    );
 
   return router;
 }

@@ -18,9 +18,6 @@
     "exactOptionalPropertyTypes": false,
     "forceConsistentCasingInFileNames": true,
 
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
-
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
@@ -34,6 +31,14 @@
   // Lưu ý: `scripts/**` đã được dọn — repo chỉ còn `src/`, `tests/`,
   // `vitest.config.ts`. ESLint type-aware rules scan qua tsconfig này,
   // nên chỉ include đúng những gì còn lint/build.
-  "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"],
+  // `drizzle.config.ts` được include vì ESLint parse nó bằng project
+  // service — không có trong `include` thì báo "was not found by the
+  // project service" (dù không nằm trong `src/`).
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts",
+    "drizzle.config.ts"
+  ],
   "exclude": ["node_modules", "dist", "coverage"]
 }

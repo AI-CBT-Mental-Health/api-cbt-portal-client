@@ -35,11 +35,11 @@ realtime cho SPA [`cbt-portal-client`](https://github.com/ai-cbt-mental-health/c
 | Runtime | Node.js | `>= 22.0.0` (xem `engines.node`) |
 | Ngôn ngữ | TypeScript | `6.0.3` (strict + `noUncheckedIndexedAccess`) |
 | HTTP framework | Express | `5.2.1` |
-| ORM | TypeORM | `1.1.1` (`synchronize: false` — chỉ migration) |
+| ORM | Drizzle ORM | `1.0.0-rc.5` (driver `mssql`, dialect `mssql`) |
 | Database | MS SQL Server | 2022 Express (image `mcr.microsoft.com/mssql/server:2022-latest`) |
 | Cache | Redis | `7-alpine` |
 | Realtime | Socket.IO | `^4.8.1` (mount tại `/chat`) |
-| Validation | Zod | `4.6.5` (cả schema entity lẫn env) |
+| Validation | Zod | `4.6.5` (cả schema nghiệp vụ lẫn env) |
 | Logging | Pino + pino-http + pino-pretty | `10.x` / `11.x` / `13.x` |
 | Security | helmet, cors, csrf-csrf, express-rate-limit | – |
 | Email | nodemailer | `^10.0.16` |
@@ -48,7 +48,7 @@ realtime cho SPA [`cbt-portal-client`](https://github.com/ai-cbt-mental-health/c
 | Background job | node-cron (in-process) | race-timeout / reminder / retention / deletion |
 | Test | Vitest + Supertest | `5.0.3` / `7.3.1` |
 | TS executor | tsx | `4.23.15` |
-| Migrations | 2 file (`1792280024050-migrationV1.ts`, `1792281094127-AddHomeVideoTable.ts`) | – |
+| Migrations | drizzle-kit (`src/database/drizzle/migrations/`) | `1.0.0-rc.5` |
 
 > **Môi trường dev chính**: Windows 10/11 + WSL Ubuntu 22+ + Docker Desktop
 > (WSL integration bật). Tất cả lệnh trong tài liệu này giả định bạn mở
@@ -79,7 +79,7 @@ tận dụng hot-reload của `tsx watch` và debug dễ hơn từ IDE.
 ```
 api-cbt-portal-client/
 ├── src/
-│   ├── server.ts                       # Bootstrap: dotenv → DataSource → Express → Socket.io → Cron
+│   ├── server.ts                       # Bootstrap: dotenv → Drizzle db → Express → Socket.io → Cron
 │   ├── app.ts                          # Express app: middleware chain + v1 router + Swagger
 │   ├── config/
 │   │   └── env.ts                      # Zod schema validate env (fail-fast lúc startup)
@@ -89,14 +89,11 @@ api-cbt-portal-client/
 │   │   ├── errors/                     # AppError + ERROR_CODES + notFoundHandler/errorHandler
 │   │   └── cache/                      # Redis client + budget tracking + periodic log
 │   ├── database/
-│   │   ├── data-source.ts              # TypeORM DataSource duy nhất (glob migrations)
-│   │   ├── database.ts                 # Instance AppDataSource dùng runtime
-│   │   ├── entities/                   # 58 entity — match schema MSSQL
-│   │   ├── migrations/                 # 2 migration TypeORM (auto-load qua glob)
-│   │   ├── seeds/                      # run-seeds.ts + seed-users.ts
-│   │   ├── naming-strategy.ts          # SnakeNamingStrategy
-│   │   ├── utils/                      # relationRef, helpers
-│   │   └── cli/                        # CLI scripts (xem scripts dưới)
+│   │   ├── db.ts                       # Drizzle client (getDb/getDbSync/closeDb/withTx)
+│   │   ├── drizzle/                    # schema Drizzle (tables/*, relations.ts, enum-checks.ts)
+│   │   ├── drizzle/migrations/         # migration drizzle-kit
+│   │   ├── seeds/                      # run-seeds.ts + seed-users.ts (Drizzle)
+│   │   └── cli/                        # CLI scripts (db-clear, db-reset, reset-course-images)
 │   ├── modules/                        # 24 module — mỗi module = domain + application + infrastructure + presentation
 │   │   ├── auth/                       # Login / register / cookie session / CSRF
 │   │   ├── matching/                   # AI therapist matching (PHQ-9 scoring)
@@ -221,7 +218,7 @@ Get-Content .env.development | ForEach-Object {
 sqlcmd -S localhost,1434 -U sa -P "$env:__DB_PWD" -C -Q "CREATE DATABASE cbt_portal"
 Remove-Item Env:__DB_PWD -ErrorAction SilentlyContinue
 
-npm run migration:run                  # apply migration (2 file)
+npm run migration:run                  # apply migration (drizzle-kit)
 npm run seed                           # nạp dữ liệu demo (idempotent)
 ```
 
@@ -384,7 +381,7 @@ npx web-push generate-vapid-keys
 
 ### Tạo database lần đầu
 
-MSSQL không tự tạo database (chỉ tự tạo schema qua TypeORM migration).
+MSSQL không tự tạo database (chỉ tự tạo schema qua migration).
 Lần đầu phải `CREATE DATABASE` thủ công qua `sqlcmd` (KHÔNG mở SSMS /
 Azure Data Studio / DBeaver — theo rule `sql-server-sqlcmd.mdc`):
 
@@ -408,69 +405,36 @@ cd D:\Sources\ai-cbt-mental-health\api-cbt-portal-client
 npm run migration:run
 ```
 
-Script `src/database/cli/run-migrations.ts`:
+Lệnh này gọi `drizzle-kit migrate` — đọc `drizzle.config.ts`
+(`dialect: 'mssql'`, `out: src/database/drizzle/migrations`) rồi chạy các
+file SQL đã generate theo thứ tự, ghi lịch sử vào bảng `__drizzle_migrations`.
 
-1. `AppDataSource.initialize()`.
-2. `dataSource.runMigrations({ transaction: 'all' })` — chạy theo thứ tự
-   timestamp.
-3. Log danh sách migration đã apply + cảnh báo nếu còn pending.
+> Lưu ý: `drizzle-kit` **không** có lệnh revert tích hợp cho MSSQL. Muốn
+> rollback → xoá row tương ứng trong `__drizzle_migrations` rồi chạy lại
+> `npm run migration:run`, hoặc dùng `npm run db:reset` để dựng lại DB.
 
-Hiện có **2 migration** trong `src/database/migrations/`:
+### Tạo migration mới từ diff schema ↔ DB
 
-- `1792280024050-migrationV1.ts` — schema ban đầu (58 entity).
-- `1792281094127-AddHomeVideoTable.ts` — thêm bảng `home_videos` cho
-  video trang chủ (public + admin CRUD).
-
-### Revert migration
+Khi thêm/sửa bảng trong `src/database/drizzle/tables/*.ts`, chạy:
 
 ```powershell
-# Revert file migration MỚI NHẤT đã apply
-npm run migration:revert
+npm run migration:generate
+# → tạo file: src/database/drizzle/migrations/0XXX_<ten>.sql + snapshot.json
 ```
 
-Script `src/database/cli/revert-migration.ts` (wrapper quanh TypeORM API
-vì CLI gốc của TypeORM khó chạy ổn trong ESM).
-
-> TypeORM 1.x **không** hỗ trợ revert nhiều file một lúc. Muốn xoá sạch
-> → dùng `db:reset`.
-
-### Tạo migration mới từ diff entities ↔ DB
-
-Khi thêm/sửa entity, dùng wrapper `src/database/cli/generate-migration.ts`
-đã inject `tsx/esm` cho TypeORM CLI (fix lỗi ESM resolve `.js` → `.ts`):
+### Kiểm tra tính nhất quán migration
 
 ```powershell
-npm run migration:generate -- TenMigrationMoi
-# Ví dụ:
-npm run migration:generate -- AddUserAvatarColumn
-# → tạo file: src/database/migrations/<timestamp>-AddUserAvatarColumn.ts
-```
-
-### Tạo migration rỗng (chỉ skeleton)
-
-```powershell
-npm run migration:create
-# → TypeORM CLI tạo file rỗng với up()/down() mặc định
+npm run migration:check
+# → drizzle-kit check: xác nhận snapshot không bị lệch
 ```
 
 ### Auto-load migration
 
-`data-source.ts` dùng glob `migrations/*.{ts,js}` để auto-load mọi file
-trong folder. Chỉ cần `npm run migration:generate TenMoi` → file mới tự
-động được pick up, **không cần sửa `data-source.ts`**.
-
-### Force re-run migration (advanced)
-
-Khi cần chạy lại migration đã apply (vd sửa logic bên trong nhưng TypeORM
-skip vì mark là applied):
-
-```powershell
-# Xoá row trong bảng `migrations` để TypeORM apply lại
-tsx --env-file=.env.development src/database/cli/force-rerun-migration.ts <MigrationName>
-```
-
-Mặc định hard-code tên migration `BackfillCourseImageByCategory1820000000000`.
-Truyền tên khác làm argv[2] nếu cần.
+`drizzle-kit` tự đọc toàn bộ file `.sql` trong
+`src/database/drizzle/migrations/` theo thứ tự tên. Chỉ cần
+`npm run migration:generate` → file mới tự động được pick up, **không
+cần sửa config**.
 
 ---
 
@@ -553,10 +517,9 @@ Hoặc nếu script này được wrap thành npm script trong tương lai → s
 | `npm run dev:debug` | Như trên + `AI_DEBUG=1` (verbose cho AI chat use-case) |
 | `npm run build` | `tsc -p tsconfig.build.json` → `dist/` |
 | `npm start` | Chạy production từ `dist/server.js` (cũng dùng `--env-file=.env.development`) |
-| `npm run migration:run` | Apply toàn bộ migration chưa apply |
-| `npm run migration:revert` | Revert migration mới nhất (wrapper ESM) |
-| `npm run migration:generate` | Tạo migration từ diff entities ↔ DB (cú pháp: `-- TenFile`) |
-| `npm run migration:create` | Tạo migration rỗng (skeleton) |
+| `npm run migration:run` | Apply toàn bộ migration chưa apply (`drizzle-kit migrate`) |
+| `npm run migration:generate` | Tạo migration từ diff schema Drizzle ↔ DB (`drizzle-kit generate`) |
+| `npm run migration:check` | Kiểm tra snapshot migration (`drizzle-kit check`) |
 | `npm run seed` | Nạp dữ liệu demo từ JSON + 4 user demo |
 | `npm run seed:users` | Chỉ nạp 4 tài khoản demo (reset password) |
 | `npm run db:clear` | Xoá sạch data, KHÔNG reseed (DEV ONLY) |
@@ -573,7 +536,6 @@ Hoặc nếu script này được wrap thành npm script trong tương lai → s
 
 | Lệnh | Mục đích |
 | --- | --- |
-| `tsx --env-file=.env.development src/database/cli/force-rerun-migration.ts <Name>` | Force re-apply 1 migration đã mark applied |
 | `tsx --env-file=.env.development src/database/cli/reset-course-images.ts` | Reset ảnh khoá học (one-shot) |
 
 ---
@@ -683,7 +645,7 @@ nhiều hơn số module.
 5. `generalLimiter` (rate limit chung 100 req/15min/IP).
 6. **Fetch Metadata check** — lớp chặn CSRF rẻ tiền, đọc `Sec-Fetch-Site`: `same-origin` / `same-site` / `none` pass; `cross-site` chỉ pass khi `Origin` thuộc `CORS_ORIGINS`; không có header (curl/test) → pass (CSRF token là lớp bảo vệ thật sự). Áp dụng cho mọi non-safe method.
 7. Swagger UI: `GET /api/docs` + `GET /api/docs.json`.
-8. **Router v1**: `app.use('/api/v1', createV1Router(dataSource))`. Trong v1 router: `csrfProtection` (double-submit cookie, bỏ qua safe methods) **mount trước tất cả resource router**, sau đó `GET /health` + `GET /health/ready` + 24 resource router.
+8. **Router v1**: `app.use('/api/v1', createV1Router(db))`. Trong v1 router: `csrfProtection` (double-submit cookie, bỏ qua safe methods) **mount trước tất cả resource router**, sau đó `GET /health` + `GET /health/ready` + 24 resource router.
 9. `notFoundHandler` → `errorHandler` (LUÔN cuối cùng).
 
 Auth flow chi tiết xem `src/docs/openapi.ts` + Swagger UI.
@@ -709,13 +671,13 @@ rồi restart. Nhớ:
 
 ### Migration bị skip im lặng
 
-`data-source.ts` dùng glob `migrations/*.{ts,js}` nên TypeORM tự load.
+`drizzle-kit` tự đọc file `.sql` trong `src/database/drizzle/migrations/`.
 Kiểm tra:
 
-- Tên file đúng format `<timestamp>-TenMoi.ts` chưa?
-- File có export class implement `MigrationInterface` không?
-- File mới chưa pick up → restart `tsx` (auto-restart khi đổi file,
-  nhưng nếu glob cache → restart tay).
+- Tên file có đúng format `<NNNN>_<ten>.sql` chưa?
+- File `.sql` có nằm trong `out` của `drizzle.config.ts` không?
+- `npm run migration:check` có báo lỗi snapshot không?
+- Row trong bảng `__drizzle_migrations` đã ghi chưa?
 
 ### WebSocket không kết nối
 

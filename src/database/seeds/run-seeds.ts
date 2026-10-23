@@ -11,14 +11,14 @@
  *  - Tất cả cột image / avatar / logo = null (text-only theo yêu cầu).
  *
  * Lệnh:
- *  - `npm run seed`           → TRUNCATE content + upsert (mặc định)
+ *  - `npm run seed`           → xoá content + insert lại (mặc định)
  *  - `npm run seed:users`     → chỉ tạo 4 users (an toàn tuyệt đối)
  *  - `npm run db:clear`       → xoá trắng (KHÔNG reseed)
  *  - `npm run db:reset`       → clear + reseed
  *
- * Idempotent: chạy nhiều lần an toàn (TRUNCATE rồi INSERT).
+ * Idempotent: chạy nhiều lần an toàn (DELETE content rồi INSERT).
  *
- * LƯU Ý AN TOÀN: chỉ TRUNCATE các bảng content, KHÔNG động tới:
+ * LƯU Ý AN TOÀN: chỉ DELETE trong content tables, KHÔNG động tới:
  *  - users (giữ user thật + demo accounts)
  *  - *_profiles (giữ client_profiles / counselor_profiles nếu user tạo tay)
  *  - audit_logs (giữ lịch sử hành vi)
@@ -27,26 +27,28 @@
  * ⚠ KHÔNG BAO GIỜ chạy ở production (env.NODE_ENV === 'production' → throw).
  */
 import 'dotenv/config';
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hash } from 'bcryptjs';
-import AppDataSource from '../data-source.js';
+import { getTableName, inArray, sql, type Table } from 'drizzle-orm';
 import { logger } from '../../core/logger/logger.js';
 import { env } from '../../config/env.js';
+import { closeDb, getDbSync, type Db } from '../db.js';
 import {
-  Article,
-  Course,
-  CrisisResource,
-  CurriculumTemplate,
-  Faq,
-  HandoutDefinition,
-  HowItWorksStep,
-  Partner,
-  PlatformStat,
-  Testimonial,
-  User,
-} from '../entities/index.js';
+  articles,
+  courses,
+  crisisResources,
+  curriculumTemplates,
+  faq,
+  handoutDefinitions,
+  howItWorks,
+  partners,
+  platformStats,
+  testimonials,
+  users,
+} from '../drizzle/schema.js';
+import { encodeJson } from './json.js';
 
 /* ─── Helpers ───────────────────────────────────────────────────────── */
 
@@ -72,6 +74,11 @@ function toText(value: unknown): string {
   return '';
 }
 
+/** `?` → undefined để Drizzle tự dùng `default` của cột. */
+function optionalInt(value: unknown): number | undefined {
+  return value == null ? undefined : Number(value);
+}
+
 /* ─── 4 demo accounts ───────────────────────────────────────────────── */
 
 /**
@@ -88,25 +95,29 @@ const DEMO_ACCOUNTS = [
   { id: 'demo-client-2',  email: 'demo.client2@cbt.vn',   fullName: 'Client Demo 2',  role: 'client' },
 ] as const;
 
-/** Bảng content sẽ được TRUNCATE trước khi INSERT. Thứ tự theo FK dependency. */
-const CONTENT_TABLES_TRUNCATE_ORDER = [
-  // Không có bảng content nào reference tới bảng content khác, nhưng giữ
-  // thứ tự alphabet để dễ đọc. Có thể mở rộng sau.
-  'articles',
-  'courses',
-  'crisis_resources',
-  'curriculum_templates',
-  'faq',
-  'handout_definitions',
-  'how_it_works',
-  'partners',
-  'platform_stats',
-  'testimonials',
+/**
+ * Bảng content sẽ được xoá trước khi INSERT.
+ *
+ * Không bảng content nào reference bảng content khác, nhưng vẫn bỏ FK
+ * constraint quanh vòng để không phụ thuộc thứ tự (nếu sau này thêm quan
+ * hệ mới mà quên cập nhật list này).
+ */
+const CONTENT_TABLES = [
+  articles,
+  courses,
+  crisisResources,
+  curriculumTemplates,
+  faq,
+  handoutDefinitions,
+  howItWorks,
+  partners,
+  platformStats,
+  testimonials,
 ] as const;
 
 /* ─── main seed function ────────────────────────────────────────────── */
 
-export async function runSeeds(): Promise<void> {
+export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   if (env.NODE_ENV === 'production') {
     throw new Error('Refusing to run seed in production');
   }
@@ -114,53 +125,62 @@ export async function runSeeds(): Promise<void> {
   const password = env.SEED_DEMO_PASSWORD;
   const passwordHash = await hash(password, env.BCRYPT_ROUNDS);
   const counts: Record<string, number> = {};
+  const now = new Date().toISOString();
 
   // ─── 1. Users: tạo 4 demo accounts (idempotent) ──────────────────
-  const userRepo = AppDataSource.getRepository(User);
-  for (const account of DEMO_ACCOUNTS) {
-    const existing = await userRepo.findOneBy({ id: account.id });
-    if (existing) continue;
-    await userRepo.save(
-      userRepo.create({
+  // Bản TypeORM dùng `repo.findOneBy` rồi `save` — tốn 2 round-trip/row.
+  // Drizzle: `NOT IN` 1 query rồi `insert` duy nhất cho phần còn thiếu.
+  const existingIds = new Set(
+    (
+      await db
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          inArray(
+            users.id,
+            DEMO_ACCOUNTS.map((a) => a.id),
+          ),
+        )
+    ).map((r) => r.id),
+  );
+  const missing = DEMO_ACCOUNTS.filter((a) => !existingIds.has(a.id));
+  if (missing.length > 0) {
+    await db.insert(users).values(
+      missing.map((account) => ({
         id: account.id,
         email: account.email,
         passwordHash,
         fullName: account.fullName,
-        // Cast qua 'never' vì entity User khai báo kiểu Role từ constants.
-        role: account.role as never,
+        role: account.role,
         status: 'active',
-        joinedAt: new Date(),
+        joinedAt: now,
+        createdAt: now,
+        updatedAt: now,
         // avatar = null theo yêu cầu "không seed hình ảnh"
         avatar: null,
         imagePublicId: null,
-      }),
+      })),
     );
   }
   counts.demoAccounts = DEMO_ACCOUNTS.length;
 
-  // ─── 2. TRUNCATE content tables (không touch user/profile) ───────
-  // Tắt FK constraint để xoá tự do, sau đó bật lại. Pattern lấy cảm hứng
-  // từ `db-clear.ts` nhưng scope giới hạn ở content tables.
-  const dataSource = AppDataSource;
+  // ─── 2. Xoá content tables (không touch user/profile) ────────────
   // Ép session dùng QUOTED_IDENTIFIER ON (xem comment trong db-clear.ts).
-  await dataSource.query('SET QUOTED_IDENTIFIER ON');
+  await db.execute(sql`SET QUOTED_IDENTIFIER ON`);
 
-  for (const table of CONTENT_TABLES_TRUNCATE_ORDER) {
-    const fqn = `[dbo].[${table}]`;
-    await dataSource.query(`ALTER TABLE ${fqn} NOCHECK CONSTRAINT ALL`);
+  const tableNames = CONTENT_TABLES.map((t) => `[dbo].[${getTableName(t as Table)}]`);
+
+  for (const fqn of tableNames) {
+    await db.execute(sql.raw(`ALTER TABLE ${fqn} NOCHECK CONSTRAINT ALL`));
   }
-
-  for (const table of CONTENT_TABLES_TRUNCATE_ORDER) {
-    const fqn = `[dbo].[${table}]`;
-    await dataSource.query(`DELETE FROM ${fqn}`);
+  for (const fqn of tableNames) {
+    await db.execute(sql.raw(`DELETE FROM ${fqn}`));
   }
-
-  for (const table of CONTENT_TABLES_TRUNCATE_ORDER) {
-    const fqn = `[dbo].[${table}]`;
-    await dataSource.query(`ALTER TABLE ${fqn} WITH CHECK CHECK CONSTRAINT ALL`);
+  for (const fqn of tableNames) {
+    await db.execute(sql.raw(`ALTER TABLE ${fqn} WITH CHECK CHECK CONSTRAINT ALL`));
   }
   logger.info(
-    { tables: CONTENT_TABLES_TRUNCATE_ORDER.length },
+    { tables: tableNames.length },
     'Content tables cleared (users + profiles untouched)',
   );
 
@@ -168,24 +188,29 @@ export async function runSeeds(): Promise<void> {
   const feArticles = readFe<{ articles: Array<Record<string, unknown> & { id: string }> }>(
     'articles',
   ).articles;
-  const articleRepo = dataSource.getRepository(Article);
-  for (const a of feArticles) {
-    await articleRepo.save(
-      articleRepo.create({
-        id: a.id,
-        category: toText(a.category) || 'Tong quat',
-        title: toText(a.title),
-        excerpt: toText(a.excerpt) || null,
-        author: toText(a.author) || null,
-        readTime: Number(a.readTime ?? 5),
-        // JSON có thể dùng `ts: number` (epoch ms) hoặc string ISO.
-        ts: a.ts != null ? toText(a.ts) : null,
-        published: a.published !== false,
-        // image = null theo yêu cầu
-        image: null,
-        imagePublicId: null,
-        body: toText(a.body) || null,
-        slug: toText(a.id), // dùng id làm slug
+  if (feArticles.length > 0) {
+    await db.insert(articles).values(
+      feArticles.map((a) => {
+        // `ts` là `bigint`. Fixture có thể là epoch number HOẶC chuỗi ISO.
+        // Cột chỉ nhận number → chuỗi ISO không phải số thì bỏ (null).
+        const rawTs = a.ts == null ? null : Number(a.ts);
+        return {
+          id: a.id,
+          category: toText(a.category) || 'Tổng quat',
+          title: toText(a.title),
+          excerpt: toText(a.excerpt) || null,
+          author: toText(a.author) || null,
+          readTime: Number(a.readTime ?? 5),
+          ts: rawTs != null && Number.isFinite(rawTs) ? rawTs : null,
+          published: a.published !== false,
+          // image = null theo yêo cầu
+          image: null,
+          imagePublicId: null,
+          body: toText(a.body) || null,
+          slug: toText(a.id), // dùng id làm slug
+          createdAt: now,
+          updatedAt: now,
+        };
       }),
     );
   }
@@ -195,10 +220,9 @@ export async function runSeeds(): Promise<void> {
   const feCourses = readFe<{ courses: Array<Record<string, unknown> & { id: string }> }>(
     'courses',
   ).courses;
-  const courseRepo = dataSource.getRepository(Course);
-  for (const c of feCourses) {
-    await courseRepo.save(
-      courseRepo.create({
+  if (feCourses.length > 0) {
+    await db.insert(courses).values(
+      feCourses.map((c) => ({
         id: c.id,
         title: toText(c.title),
         subtitle: toText(c.subtitle) || null,
@@ -210,29 +234,33 @@ export async function runSeeds(): Promise<void> {
         category: toText(c.category) || null,
         level: toText(c.level) || null,
         description: toText(c.description) || null,
-        outcomes: (c.outcomes as string[] | undefined) ?? null,
+        // `outcomes` là `simple-json` ở bản TypeORM → cột `ntext`
+        outcomes: encodeJson(c.outcomes ?? null),
         duration: toText(c.duration) || null,
-        sessions: c.sessions != null ? Number(c.sessions) : null,
+        sessions: optionalInt(c.sessions) ?? null,
         certificate: Boolean(c.certificate),
         featured: Boolean(c.featured),
         counselorId: null, // chưa gán TVV cụ thể
-      }),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.courses = feCourses.length;
 
   // ─── 5. FAQ (homepage FAQ + /admin/faq) ──────────────────────────
   const feFaqs = readFe<{ faqs: Array<Record<string, unknown> & { id: string }> }>('faq').faqs;
-  const faqRepo = dataSource.getRepository(Faq);
-  for (const [index, f] of feFaqs.entries()) {
-    await faqRepo.save(
-      faqRepo.create({
+  if (feFaqs.length > 0) {
+    await db.insert(faq).values(
+      feFaqs.map((f, index) => ({
         id: toText(f.id),
         question: toText(f.question),
         answer: toText(f.answer),
         // Thứ tự trong file JSON = thứ tự hiển thị ở FE
         position: index,
-      }),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.faqs = feFaqs.length;
@@ -241,17 +269,18 @@ export async function runSeeds(): Promise<void> {
   const feSteps = readFe<{ steps: Array<Record<string, unknown> & { id: string }> }>(
     'how-it-works',
   ).steps;
-  const stepRepo = dataSource.getRepository(HowItWorksStep);
-  for (const [index, s] of feSteps.entries()) {
-    await stepRepo.save(
-      stepRepo.create({
+  if (feSteps.length > 0) {
+    await db.insert(howItWorks).values(
+      feSteps.map((s, index) => ({
         id: toText(s.id),
         // position 0-based; BE tự +1 thành "step" khi trả về FE
         position: index,
         title: toText(s.title),
         description: toText(s.description) || null,
         icon: toText(s.icon) || null,
-      }),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.howItWorks = feSteps.length;
@@ -260,22 +289,23 @@ export async function runSeeds(): Promise<void> {
   const feHandouts = readFe<{
     handouts: Array<Record<string, unknown> & { id: string }>;
   }>('handouts').handouts;
-  const handoutRepo = dataSource.getRepository(HandoutDefinition);
-  for (const h of feHandouts) {
-    await handoutRepo.save(
-      handoutRepo.create({
+  if (feHandouts.length > 0) {
+    await db.insert(handoutDefinitions).values(
+      feHandouts.map((h) => ({
         id: toText(h.id),
         title: toText(h.title),
         category: toText(h.category) || 'general',
         duration: toText(h.duration) || null,
         source: toText(h.source) || null,
         description: toText(h.description) || null,
-        fields: (h.fields as unknown[]) ?? null,
+        fields: encodeJson(h.fields ?? null),
         // global template (admin/seed, moi counselor deu thay)
         scope: 'global',
         createdById: null,
         version: 1,
-      }),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.handouts = feHandouts.length;
@@ -297,34 +327,35 @@ export async function runSeeds(): Promise<void> {
     'academic',
     'association',
   ]);
-  const partnerRepo = dataSource.getRepository(Partner);
-  for (const p of fePartners) {
-    // Validate URL — chỉ nhận http/https, còn lại null
-    let website: string | null = null;
-    if (typeof p.url === 'string' && p.url.trim()) {
-      try {
-        const u = new URL(p.url);
-        if (u.protocol === 'http:' || u.protocol === 'https:') {
-          website = u.toString();
+  if (fePartners.length > 0) {
+    await db.insert(partners).values(
+      fePartners.map((p) => {
+        // Validate URL — chỉ nhận http/https, còn lại null
+        let website: string | null = null;
+        if (typeof p.url === 'string' && p.url.trim()) {
+          try {
+            const u = new URL(p.url);
+            if (u.protocol === 'http:' || u.protocol === 'https:') {
+              website = u.toString();
+            }
+          } catch {
+            website = null;
+          }
         }
-      } catch {
-        website = null;
-      }
-    }
-    const partnerType =
-      typeof p.type === 'string' && ALLOWED_TYPES.has(p.type)
-        ? (p.type as Partner['type'])
-        : 'association';
-
-    await partnerRepo.save(
-      partnerRepo.create({
-        id: toText(p.id),
-        name: toText(p.name),
-        // logo = null theo yêu cầu (admin tự upload sau)
-        logo: null,
-        imagePublicId: null,
-        url: website,
-        type: partnerType,
+        return {
+          id: toText(p.id),
+          name: toText(p.name),
+          // logo = null theo yêu cầu (admin tự upload sau)
+          logo: null,
+          imagePublicId: null,
+          url: website,
+          type:
+            typeof p.type === 'string' && ALLOWED_TYPES.has(p.type)
+              ? p.type
+              : 'association',
+          createdAt: now,
+          updatedAt: now,
+        };
       }),
     );
   }
@@ -334,20 +365,21 @@ export async function runSeeds(): Promise<void> {
   const feTestimonials = readFe<{
     testimonials: Array<Record<string, unknown> & { id: string }>;
   }>('testimonials').testimonials;
-  const testimonialRepo = dataSource.getRepository(Testimonial);
-  for (const t of feTestimonials) {
-    await testimonialRepo.save(
-      testimonialRepo.create({
+  if (feTestimonials.length > 0) {
+    await db.insert(testimonials).values(
+      feTestimonials.map((t) => ({
         id: toText(t.id),
         name: toText(t.name),
         role: toText(t.role) || null,
-        // JSON dùng field `text`, entity dùng `content`
+        // JSON dùng field `text`, cột DB tên `content`
         content: toText(t.text) || null,
         rating: Number(t.rating ?? 5),
         // avatar = null theo yêu cầu
         avatar: null,
         imagePublicId: null,
-      }),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.testimonials = feTestimonials.length;
@@ -356,11 +388,10 @@ export async function runSeeds(): Promise<void> {
   const feStats = readFe<{ stats: Array<Record<string, unknown> & { id: string }> }>(
     'stats',
   ).stats;
-  const statRepo = dataSource.getRepository(PlatformStat);
-  for (const s of feStats) {
-    await statRepo.save(
-      statRepo.create({
-        // Entity dùng `key` unique; JSON dùng `id` — gán cả 2 để BE trả đúng.
+  if (feStats.length > 0) {
+    await db.insert(platformStats).values(
+      feStats.map((s) => ({
+        // Cột `key` unique; JSON dùng `id` — gán cả 2 để BE trả đúng.
         id: `ps-${toText(s.id)}`,
         key: toText(s.id),
         value: Number(s.value ?? 0),
@@ -368,7 +399,9 @@ export async function runSeeds(): Promise<void> {
         label: toText(s.label),
         source: toText(s.source) || null,
         icon: null,
-      }),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.stats = feStats.length;
@@ -377,21 +410,21 @@ export async function runSeeds(): Promise<void> {
   const feHotlines = readFe<{
     hotlines: Array<Record<string, unknown> & { id: string; name: string; phone: string }>;
   }>('crisis-resources').hotlines;
-  const crisisRepo = dataSource.getRepository(CrisisResource);
-  for (const h of feHotlines) {
-    await crisisRepo.save(
-      crisisRepo.create({
+  if (feHotlines.length > 0) {
+    await db.insert(crisisResources).values(
+      feHotlines.map((h) => ({
         id: toText(h.id),
         name: toText(h.name),
         phone: toText(h.phone),
         availability: toText(h.availability) || null,
-        languages: (h.languages as string[] | undefined) ?? null,
+        languages: encodeJson(h.languages ?? null),
         region: toText(h.region) || null,
-        type:
-          (h.type as 'crisis' | 'emergency' | 'psychological' | 'facility' | 'text' | undefined) ??
-          'crisis',
+        // CHECK constraint `CK_cr_type` chỉ nhận 6 giá trị này
+        type: normalizeCrisisType(h.type),
         description: toText(h.description) || null,
-      }),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.crisisResources = feHotlines.length;
@@ -400,10 +433,9 @@ export async function runSeeds(): Promise<void> {
   const feTemplates = readFe<{
     templates: Array<Record<string, unknown> & { id: string }>;
   }>('curriculum-templates').templates;
-  const templateRepo = dataSource.getRepository(CurriculumTemplate);
-  for (const t of feTemplates) {
-    await templateRepo.save(
-      templateRepo.create({
+  if (feTemplates.length > 0) {
+    await db.insert(curriculumTemplates).values(
+      feTemplates.map((t) => ({
         id: toText(t.id),
         name: toText(t.name),
         shortTitle: toText(t.shortTitle) || null,
@@ -412,44 +444,64 @@ export async function runSeeds(): Promise<void> {
         sessionDurationMin: Number(t.sessionDurationMin ?? 50),
         minSeverity: toText(t.minSeverity) || 'mild',
         maxSeverity: toText(t.maxSeverity) || 'severe',
-        targetSpecialty: (t.targetSpecialty as string[] | undefined) ?? null,
-        populationSuitability: (t.populationSuitability as string[] | undefined) ?? null,
-        techniques: (t.techniques as string[] | undefined) ?? null,
+        // 4 cột `simple-json` → `ntext`
+        targetSpecialty: encodeJson(t.targetSpecialty ?? null),
+        populationSuitability: encodeJson(t.populationSuitability ?? null),
+        techniques: encodeJson(t.techniques ?? null),
         source: toText(t.source) || null,
-        sessions: (t.sessions as NonNullable<CurriculumTemplate['sessions']>) ?? null,
-      }),
+        sessions: encodeJson(t.sessions ?? null),
+        createdAt: now,
+        updatedAt: now,
+      })),
     );
   }
   counts.curriculumTemplates = feTemplates.length;
 
   // ─── Báo cáo tổng kết ─────────────────────────────────────────────
-  logger.info({ counts, demoPassword: password }, 'Seed completed');
+  logger.info({ counts }, 'Seed completed');
   console.log('\n=== SEED RESULT ===');
   for (const [key, value] of Object.entries(counts)) {
     console.log(`  ${key.padEnd(22)} ${value}`);
   }
-  console.log(`\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`);
+  console.log(
+    `\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`,
+  );
   for (const account of DEMO_ACCOUNTS) {
     console.log(`    ${account.role.padEnd(11)} ${account.email}`);
   }
   console.log(`\n  Image/avatar/logo: all NULL (text-only seed)`);
-  console.log(`  Users + profiles + audit_logs: PRESERVED (content tables cleared only)\n`);
+  console.log(
+    `  Users + profiles + audit_logs: PRESERVED (content tables cleared only)\n`,
+  );
 }
 
-/* ─── Auto-invoke khi chạy trực tiếp `npm run seed` ────────────────── */
+/** 6 giá trị mà `CK_cr_type` cho phép. */
+const CRISIS_TYPES = new Set([
+  'crisis',
+  'emergency',
+  'psychological',
+  'facility',
+  'text',
+]);
+
+function normalizeCrisisType(value: unknown): string {
+  return typeof value === 'string' && CRISIS_TYPES.has(value) ? value : 'crisis';
+}
+
+/* ─── Auto-invoke khi chạn trực tiếp `npm run seed` ────────────────── */
 
 const isDirectRun =
   import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}`;
 if (isDirectRun) {
-  AppDataSource.initialize()
-    .then(runSeeds)
-    .then(async () => {
-      await AppDataSource.destroy();
-      process.exit(0);
+  runSeeds()
+    .then(() => {
+      process.exitCode = 0;
     })
-    .catch(async (error) => {
+    .catch((error: unknown) => {
       console.error('Seed failed:', error);
-      await AppDataSource.destroy().catch(() => undefined);
-      process.exit(1);
+      process.exitCode = 1;
+    })
+    .finally(() => {
+      void closeDb();
     });
 }

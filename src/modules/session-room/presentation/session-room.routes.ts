@@ -12,7 +12,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
+import { type Db } from '../../../database/db.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AuditService } from '../../audit/application/AuditService.js';
@@ -24,9 +24,9 @@ const paramsSchema = z.object({
   id: z.string().min(1).max(64),
 });
 
-export function createSessionRoomRouter(dataSource: DataSource): Router {
+export function createSessionRoomRouter(db: Db): Router {
   const router = Router();
-  const audit = new AuditService(dataSource);
+  const audit = new AuditService(db);
 
   /**
    * GET /api/v1/sessions/:id
@@ -49,7 +49,7 @@ export function createSessionRoomRouter(dataSource: DataSource): Router {
       // requireAuth đảm bảo req.user tồn tại — narrow cho compiler.
       const user = req.user!;
 
-      const payload = await getSessionRoom(dataSource, id, {
+      const payload = await getSessionRoom(db, id, {
         user: { id: user.id, role: user.role },
       });
 

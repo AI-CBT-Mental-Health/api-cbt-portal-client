@@ -26,7 +26,6 @@ import { getDb } from '../../src/database/db.js';
 import {
   connectionRequests,
   counselorProfiles,
-  users,
 } from '../../src/database/drizzle/schema.js';
 import { CounselorsService } from '../../src/modules/counselors/application/CounselorsService.js';
 

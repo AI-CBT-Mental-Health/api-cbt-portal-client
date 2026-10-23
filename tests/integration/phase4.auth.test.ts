@@ -83,7 +83,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
           password: PASSWORD,
           fullName: 'Nguyen Van Auth',
           role: 'client',
-        } as never,
+        },
         { ipAddress: '127.0.0.1', userAgent: 'vitest' },
       );
 
@@ -118,7 +118,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
       const service = new AuthService(db);
       await expect(
         service.register(
-          { email: EMAIL, password: PASSWORD, fullName: 'x', role: 'client' } as never,
+          { email: EMAIL, password: PASSWORD, fullName: 'x', role: 'client' },
           {},
         ),
       ).rejects.toMatchObject({ status: 409 });
