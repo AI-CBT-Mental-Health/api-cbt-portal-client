@@ -20,7 +20,6 @@ import { articles, faq, howItWorks, homeVideos, partners, testimonials, platform
 import { notificationLogs, notificationPreferences } from './tables/notifications.js';
 import { auditLogs, rateLimitSettings, dataRetentionPolicies, deletionRequests, crisisResources } from './tables/operations.js';
 import {
-  archiveSchema,
   archiveChatMessages,
   archiveChatThreads,
   archiveConnectionRequests,

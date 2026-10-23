@@ -38,10 +38,15 @@ const EXPECTED_TABLES = [
   'suicideRiskAssessments', 'supervisorCounselor', 'supervisorProfiles',
   'testimonials', 'therapySessions', 'thoughtRecords', 'treatmentCurricula',
   'users',
+  // 8 bảng schema `archive` (mirror bảng gốc, composite PK) — xem
+  // `src/database/drizzle/tables/archive.ts`.
+  'archiveChatMessages', 'archiveChatThreads', 'archiveConnectionRequests',
+  'archiveTherapySessions', 'archiveAuditLogs', 'archiveAlerts',
+  'archiveNotificationLogs', 'archiveRefreshTokens',
 ];
 
 describe('drizzle/schema compile + shape', () => {
-  it('đủ 58 bảng đã introspect', () => {
+  it('đủ 66 bảng đã introspect', () => {
     expect(Object.keys(schema).sort()).toEqual([...EXPECTED_TABLES].sort());
   });
 
@@ -54,9 +59,36 @@ describe('drizzle/schema compile + shape', () => {
   });
 
   it('mọi bảng trong schema đều có PK `id` và cột `created_at`', () => {
+    // Bảng `archive.*` là ngoại lệ: composite PK `(original_id,
+    // original_created_at)` — cột `id`/`created_at` không tồn tại vì bảng
+    // mirror bảng gốc, dùng cặp khóa gốc để trace. Xem
+    // `src/database/drizzle/tables/archive.ts`.
+    const ARCHIVE_TABLES = new Set([
+      'archiveChatMessages',
+      'archiveChatThreads',
+      'archiveConnectionRequests',
+      'archiveTherapySessions',
+      'archiveAuditLogs',
+      'archiveAlerts',
+      'archiveNotificationLogs',
+      'archiveRefreshTokens',
+    ]);
+
     for (const [name, table] of Object.entries(schema)) {
       const config = getTableConfig(table);
       expect(config.primaryKeys.length, `${name} thiếu PK`).toBeGreaterThan(0);
+
+      if (ARCHIVE_TABLES.has(name)) {
+        const pkCols = config.primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name));
+        expect(pkCols, `${name} PK phải là original_id + original_created_at`).toEqual([
+          'original_id',
+          'original_created_at',
+        ]);
+        const colNames = config.columns.map((c) => c.name);
+        expect(colNames, `${name} thiếu original_created_at`).toContain('original_created_at');
+        continue;
+      }
+
       const pkCols = config.primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name));
       expect(pkCols, `${name} PK khác 'id'`).toContain('id');
       const colNames = config.columns.map((c) => c.name);

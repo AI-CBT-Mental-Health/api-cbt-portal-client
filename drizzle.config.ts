@@ -82,14 +82,26 @@ const out = process.env.DRIZZLE_OUT ?? './src/database/drizzle/migrations';
 export default defineConfig({
   dialect: 'mssql',
   out,
+  /**
+   * Schema TypeScript dùng làm nguồn cho `drizzle-kit generate`.
+   *
+   * Không có field này thì `generate` không biết đọc schema file nào →
+   * chỉ `pull` (introspect) chạy được. File `schema.ts` là barrel export
+   * từ `src/database/drizzle/tables/*.ts`.
+   */
+  schema: './src/database/drizzle/schema.ts',
   dbCredentials: {
     url,
   },
   /**
-   * Lọc schema `dbo` — TypeORM hiện dùng `SnakeNamingStrategy` + `@Entity('xxx')`
+   * Lọc schema — TypeORM hiện dùng `SnakeNamingStrategy` + `@Entity('xxx')`
    * nên không đụng schema name, mọi bảng nằm trong `dbo`.
+   *
+   * Thêm `archive`: 8 bảng archive có schema riêng (xem
+   * `src/database/drizzle/tables/archive.ts`) — `generate` cần thấy chúng
+   * để sinh migration `CREATE SCHEMA archive` + `CREATE TABLE archive.*`.
    */
-  schemaFilter: ['dbo'],
+  schemaFilter: ['dbo', 'archive'],
   /**
    * Sinh property camelCase kèm tên cột SQL gốc.
    * Ví dụ: `passwordHash: nvarchar("password_hash", ...)`.

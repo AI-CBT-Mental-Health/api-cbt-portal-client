@@ -28,7 +28,6 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { HomeVideoService } from '../application/HomeVideoService.js';
 import {
-  HOME_VIDEO_PROVIDERS,
   isHomeVideoProvider,
   normalizeVideoUrl,
 } from '../application/videoUrl.js';
@@ -105,7 +104,9 @@ export function createHomeVideosAdminRouter(db: Db): Router {
     validate({ body: upsertSchema }),
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof upsertSchema>;
-      const provider = body.provider as (typeof HOME_VIDEO_PROVIDERS)[number];
+      // `upsertSchema.provider` đã qua `refine(isHomeVideoProvider)` → Zod
+      // narrow sẵn sang `HomeVideoProvider`, không cần assertion.
+      const provider = body.provider;
 
       // 1. Chuẩn hoá URL + lấy default poster (chỉ áp dụng cho youtube).
       const normalized = normalizeVideoUrl(provider, body.src);

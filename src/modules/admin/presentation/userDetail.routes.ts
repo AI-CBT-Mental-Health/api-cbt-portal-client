@@ -44,7 +44,7 @@ import {
   SupervisorProfile,
   User,
 } from '../../../database/entities/index.js';
-import { ROLES, type Role, type UserStatus } from '../../../config/constants.js';
+import { ROLES, type Role } from '../../../config/constants.js';
 
 /** Các field được phép update qua PATCH. */
 const updateSchema = z.object({
@@ -97,11 +97,11 @@ async function canAccessUser(
   if (actor.role !== 'supervisor') return false;
 
   // Tìm supervisor's counselorIds trong supervisor_counselor
-  const counselorRows = (await dataSource.query(
+  const counselorRows = await dataSource.query<Array<{ counselor_id: string }>>(
     `SELECT counselor_id FROM supervisor_counselor
      WHERE supervisor_id = @0 AND deleted_at IS NULL`,
     [actor.id],
-  )) as Array<{ counselor_id: string }>;
+  );
   const counselorIds = counselorRows.map((r) => r.counselor_id);
 
   if (counselorIds.length === 0) return false;
@@ -196,10 +196,10 @@ export function createAdminUserDetailRouter(dataSource: DataSource): Router {
 
       // Đếm audit log của user — dùng AuditService.list với limit=1 chỉ để
       // lấy count; đếm thật qua query COUNT(*) riêng cho chính xác.
-      const auditCountRows = (await dataSource.query(
+      const auditCountRows = await dataSource.query<Array<{ cnt: number | string }>>(
         `SELECT COUNT(*) AS cnt FROM audit_logs WHERE actor_id = @0`,
         [id],
-      )) as Array<{ cnt: number | string }>;
+      );
       const auditCount = Number(auditCountRows[0]?.cnt ?? 0);
 
       const payload: UserDetailResponse = {
@@ -299,11 +299,11 @@ export function createAdminUserDetailRouter(dataSource: DataSource): Router {
       }
       if (patch.role !== undefined && patch.role !== existing.role) {
         changes.role = { old: existing.role, new: patch.role };
-        fieldsToUpdate.role = patch.role as Role;
+        fieldsToUpdate.role = patch.role;
       }
       if (patch.status !== undefined && patch.status !== existing.status) {
         changes.status = { old: existing.status, new: patch.status };
-        fieldsToUpdate.status = patch.status as UserStatus;
+        fieldsToUpdate.status = patch.status;
       }
       if (patch.avatar !== undefined && patch.avatar !== existing.avatar) {
         changes.avatar = { old: existing.avatar, new: patch.avatar };

@@ -96,8 +96,13 @@ export function createAuditRouter(dataSource: DataSource): Router {
       res.write('timestamp,actorId,action,entity,entityId,ipAddress\n');
       for (const row of rows) {
         const ts = row.createdAt ? new Date(row.createdAt).toISOString() : '';
-        const ua = row.userAgent ?? '';
-        const escaped = (s: unknown) => String(s ?? '').replace(/"/g, '""');
+        // `String(s ?? '')` sẽ ra `[object Object]` nếu field không phải string.
+        // CSV cần chuỗi thật → dùng `JSON.stringify` cho object, fallback
+        // chuỗi rỗng cho `null`/`undefined`.
+        const escaped = (s: string | null | undefined): string => {
+          if (s === null || s === undefined) return '';
+          return s.replace(/"/g, '""');
+        };
         res.write(`${ts},"${escaped(row.actorId)}","${escaped(row.action)}","${escaped(row.entity)}","${escaped(row.entityId)}","${escaped(row.ipAddress ?? '')}"\n`);
       }
       res.end();

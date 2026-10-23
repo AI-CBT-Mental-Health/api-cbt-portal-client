@@ -32,8 +32,6 @@ export interface RateLimitHotState {
 
 /** Redis key prefix cho raw cache. */
 const REDIS_KEY_PREFIX = 'ratelimit:config:';
-/** TTL mac dinh cho Redis cache (giay). */
-const REDIS_TTL_SECONDS = 600;
 
 /** Hot cache in-memory — module singleton, lazy init. */
 const HOT_CACHE: Map<RateLimitKey, RateLimitHotState> = new Map();

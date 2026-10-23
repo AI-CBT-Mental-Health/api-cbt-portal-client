@@ -74,7 +74,6 @@ import {
   archiveChatMessages,
   archiveChatThreads,
   archiveConnectionRequests,
-  archiveRefreshTokens,
   archiveTherapySessions,
   auditLogs,
   chatMessages,
@@ -473,17 +472,19 @@ async function archiveRows(tx: Db, opts: ArchiveRowOptions): Promise<number> {
   const rowCount = await countDueRows(tx, opts.sourceTable, due);
   if (rowCount === 0) return 0;
 
-  const insertColumns = opts.columns
-    .map(([target]) => sql.identifier(target.name))
-    .join(', ');
-  const selectColumns = opts.columns
-    .map(([, origin]) => sql`${source}.${sql.identifier(origin.name)}`)
-    .join(', ');
+  const insertColumns = sql.join(
+    opts.columns.map(([target]) => sql.identifier(target.name)),
+    ', ',
+  );
+  const selectColumns = sql.join(
+    opts.columns.map(([, origin]) => sql`${source}.${sql.identifier(origin.name)}`),
+    ', ',
+  );
 
   // 1. INSERT … SELECT — chỉ copy row chưa có trong archive.
   await tx.execute(sql`
-    insert into ${archive} (${sql.raw(insertColumns)})
-    select ${sql.raw(selectColumns)}
+    insert into ${archive} (${insertColumns})
+    select ${selectColumns}
     from ${source}
     where ${due} and ${notArchived}
   `);

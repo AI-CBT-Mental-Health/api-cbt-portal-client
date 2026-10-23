@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { DataSource } from 'typeorm';
+import type { DataSource } from 'typeorm';
 import { logger } from '../core/logger/logger.js';
 import AppDataSourceImport from './data-source.js';
 

@@ -37,14 +37,14 @@ export class RestoreEnumCheckConstraints1792510000000 implements MigrationInterf
   public async up(queryRunner: QueryRunner): Promise<void> {
     // Lấy danh sách constraint đang tồn tại trong DB để skip idempotent.
     const existing = new Set<string>();
-    const rows = await queryRunner.query(`
+    const rows = (await queryRunner.query(`
       SELECT cc.name
       FROM sys.check_constraints cc
       INNER JOIN sys.tables t ON cc.parent_object_id = t.object_id
       INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
       WHERE s.name = 'dbo'
-    `);
-    for (const row of rows as { name: string }[]) {
+    `)) as { name: string }[];
+    for (const row of rows) {
       existing.add(row.name);
     }
 

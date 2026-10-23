@@ -100,7 +100,7 @@ export function createAdminUsersRouter(dataSource: DataSource): Router {
         assignedCounselorId: string | null;
       };
 
-      const rows = (await dataSource.query(
+      const rows = await dataSource.query<AdminUserRow[]>(
         `
         SELECT TOP (${limit})
           u.id,
@@ -123,7 +123,7 @@ export function createAdminUsersRouter(dataSource: DataSource): Router {
         ORDER BY u.created_at DESC, u.id ASC
         `,
         params,
-      )) as AdminUserRow[];
+      );
 
       // Therapist email được mask vì viewer không phải staff — pattern
       // này đã có trong `clients.routes.ts` (`maskClientForTherapist`). Ở

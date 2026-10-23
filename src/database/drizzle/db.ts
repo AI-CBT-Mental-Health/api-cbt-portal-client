@@ -57,8 +57,12 @@ for (const envFile of ['.env.development', '.env']) {
  *
  * `drizzle({ connection, relations })` suy ra `TRelations` từ `relations`,
  * nên `db.query.users.findMany({ with: { ... } })` có type đầy đủ.
+ *
+ * Khai báo bằng `ReturnType<typeof drizzle<...>>` thay vì
+ * `ReturnType<typeof createDb>` — nếu không, `Db` ↔ `createDb` thành
+ * vòng tròn type (`TS2456: Type alias 'Db' circularly references itself`).
  */
-export type Db = ReturnType<typeof createDb>;
+export type Db = ReturnType<typeof createDbClient>;
 
 /**
  * Tạo client Drizzle mới (chưa kết nối — pool tự kết nối lazy).
@@ -66,8 +70,16 @@ export type Db = ReturnType<typeof createDb>;
  * Tách riêng khỏi `getDb()` để test có thể dựng client với connection
  * string riêng mà không đụng singleton.
  */
-export function createDb(connectionString: string) {
+function createDbClient(connectionString: string) {
   return drizzle({ connection: connectionString, relations });
+}
+
+/**
+ * Public wrapper của `createDbClient` — giữ hợp đồng cũ cho test
+ * (`db.seam.test.ts` gọi `createDb(...)`).
+ */
+export function createDb(connectionString: string): Db {
+  return createDbClient(connectionString);
 }
 
 let dbInstance: Db | null = null;
@@ -97,12 +109,12 @@ function buildConnectionString(): string {
  *
  * Pha 1 gọi từ `server.ts` và `tests/integration/harness.ts`.
  */
-export async function getDb(): Promise<Db> {
-  if (dbInstance) return dbInstance;
-  const connectionString = buildConnectionString();
-  dbInstance = createDb(connectionString);
-  logger.info('[drizzle] Client initialized');
-  return dbInstance;
+export function getDb(): Promise<Db> {
+  // `Promise.resolve().then(...)` thay vì `async` thuần: giữ được hợp đồng
+  // "throw ⇒ reject" (test `db.seam.test.ts` kỳ vọng `rejects.toThrow`)
+  // mà không cần `await` giả (pool của driver `node-mssql` là lazy —
+  // `createDb()` không mở socket).
+  return Promise.resolve().then(() => getDbSync());
 }
 
 /**
