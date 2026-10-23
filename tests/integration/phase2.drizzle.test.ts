@@ -23,7 +23,7 @@
  * nên chạy lặp lại không tích rác.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, like } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase, buildApp, PREFIX } from './harness.js';
 import { getDb } from '../../src/database/db.js';
@@ -162,12 +162,44 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
   });
 
   /**
-   * `rate_limit_settings` có **unique index trên `setting_key`** và DB dev
-   * đã seed sẵn 3 row (`general` / `auth` / `clinical`).
+ * Bảo đảm có 1 row trong `rate_limit_settings` cho `key`.
+ *
+ * Lý do tồn tại: bảng này có **unique index trên `setting_key`**, và môi
+ * trường dev có thể đã bị xoá sạch dữ liệu seed (bảng rỗng hoàn toàn). Test
+ * không được phụ thuộc vào việc ai đó đã chạy `npm run seed` — nếu không, toàn
+ * bộ suite fail chỉ vì dữ liệu vắng mặt.
+ *
+ * Idempotent: đã có row thì **không** insert (tránh vi phạm unique index).
+ */
+  async function ensureSettingKey(key: 'general' | 'auth' | 'clinical'): Promise<void> {
+    const db = await getDb();
+    const existing = await db
+      .select({ id: rateLimitSettings.id })
+      .top(1)
+      .from(rateLimitSettings)
+      .where(eq(rateLimitSettings.settingKey, key));
+
+    if (existing.length > 0) return;
+
+    await db.insert(rateLimitSettings).values({
+      id: `rls-${key}`,
+      settingKey: key,
+      isDisabled: false,
+      disabledReason: null,
+      disabledBy: null,
+      expiresAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * `rate_limit_settings` có **unique index trên `setting_key`**, nên test
+   * **không insert** row mới mà update row có sẵn rồi **khôi phục lại** trong
+   * `finally` — nhờ vậy test chạy lặp lại vẫn cho kết quả giống nhau.
    *
-   * Vì vậy test **không insert** row mới (sẽ vi phạm unique index) mà
-   * update row có sẵn rồi **khôi phục lại** trong `finally` — nhờ vậy
-   * test chạy lặp lại vẫn cho kết quả giống nhau.
+   * Nếu row chưa tồn tại (DB dev bị xoá sạch), `ensureSettingKey()` tạo trước
+   * rồi xoá trong `finally` để không để lại rác.
    */
   async function withSettingKey<T>(
     key: 'general' | 'auth' | 'clinical',
@@ -175,6 +207,17 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     run: () => Promise<T>,
   ): Promise<T> {
     const db = await getDb();
+
+    // Tự tạo row nếu thiếu, và đánh dấu để dọn sau.
+    await ensureSettingKey(key);
+    const seededByTest = await db
+      .select({ id: rateLimitSettings.id })
+      .top(1)
+      .from(rateLimitSettings)
+      .where(
+        and(eq(rateLimitSettings.settingKey, key), eq(rateLimitSettings.id, `rls-${key}`)),
+      );
+    const isTestRow = seededByTest.length > 0;
 
     // Lưu trạng thái gốc để khôi phục.
     const original = await db
@@ -191,9 +234,7 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
       .where(eq(rateLimitSettings.settingKey, key));
 
     const before = original[0];
-    // DB chưa seed row này → không có gì để patch.
-    expect(before, `thiếu row seed cho setting_key='${key}'`).toBeDefined();
-    if (!before) throw new Error(`thiếu row seed cho setting_key='${key}'`);
+    if (!before) throw new Error(`khong tao duoc row cho setting_key='${key}'`);
 
     await db
       .update(rateLimitSettings)
@@ -218,6 +259,11 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
           updatedAt: new Date().toISOString(),
         })
         .where(eq(rateLimitSettings.settingKey, key));
+
+      // Row do test tự tạo thì xoá hẳn để không để lại rác trong DB dev.
+      if (isTestRow) {
+        await db.delete(rateLimitSettings).where(eq(rateLimitSettings.id, `rls-${key}`));
+      }
     }
   }
 
