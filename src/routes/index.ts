@@ -153,11 +153,11 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   // GET router o tren (Express 5 merge stack ky hon Express 4 khi 2 router
   // cung prefix '/' lien tiep). Caller FE them `/content-admin` prefix.
   router.use('/content-admin', createContentAdminRouter(db));
-  router.use('/counselors', createCounselorsRouter(dataSource));
-  router.use('/clients', createClientsRouter(dataSource));
-  router.use('/curricula', createTreatmentRouter(dataSource));
+  router.use('/counselors', createCounselorsRouter(db));
+  router.use('/clients', createClientsRouter(db));
+  router.use('/curricula', createTreatmentRouter(db));
   router.use('/schedule', createTherapySessionsRouter(db));
-  router.use('/quizzes', createQuizRouter(dataSource));
+  router.use('/quizzes', createQuizRouter(db));
   router.use('/crisis', createCrisisRouter(db));
   router.use('/alerts', createAlertsRouter(db));
   router.use('/dashboard', createDashboardRouter(db));
@@ -176,12 +176,12 @@ export function createV1Router(dataSource: DataSource, db: Db): Router {
   router.use('/exercises', createExercisesRouter(db));
   router.use('/ai', createAiRouter());
   router.use('/sessions', createSessionRoomRouter(dataSource));
-  router.use('/auth', createAuthRouter(dataSource));
+  router.use('/auth', createAuthRouter(db));
   router.use('/connection-requests', createConnectionRequestsRouter(dataSource));
   router.use('/chat', createChatRouter(dataSource));
   router.use('/crypto', createCryptoRouter(dataSource));
   router.use('/notifications', createNotificationsRouter(dataSource));
-  router.use('/account', createAccountRouter(dataSource));
+  router.use('/account', createAccountRouter(db));
   router.use('/uploads', createUploadsRouter());
   router.use('/handout-catalog', createHandoutCatalogRouter(db));
   // Public: video giới thiệu trên landing.

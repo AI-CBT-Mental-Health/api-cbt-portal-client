@@ -11,9 +11,9 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { DataSource } from 'typeorm';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
+import { type Db } from '../../../database/db.js';
 import { DeletionService } from '../domain/deletionService.js';
 
 const requestSchema = z.object({
@@ -24,9 +24,9 @@ const confirmSchema = z.object({
   confirmToken: z.string().min(64).max(128),
 });
 
-export function createAccountRouter(dataSource: DataSource): Router {
+export function createAccountRouter(db: Db): Router {
   const router = Router();
-  const service = new DeletionService(dataSource);
+  const service = new DeletionService(db);
 
   // POST /request-deletion
   router.post(

@@ -1,6 +1,28 @@
-import { IsNull } from 'typeorm';
-import type { DataSource, Repository } from 'typeorm';
-import { RefreshToken, User } from '../../../database/entities/index.js';
+/**
+ * Auth service — đăng ký, đăng nhập, xoay token, đăng xuất.
+ *
+ * ## Pha 4 — đã migrate sang Drizzle
+ *
+ * Nhận `Db` thay vì `DataSource`. Bốn hành vi của TypeORM phải viết tay:
+ *
+ * | Hành vi TypeORM | Cách làm ở đây |
+ * | --- | --- |
+ * | `@DeleteDateColumn` tự thêm `deleted_at IS NULL` | `isNull(deletedAt)` **tường minh** ở mọi query đọc |
+ * | `repo.save(entity)` (insert hoặc update) | `db.insert(...)` / `db.update(...).set(...)` — tách rõ 2 nhánh |
+ * | `repo.update({ id }, partial)` | `db.update(users).set(partial).where(eq(users.id, id))` |
+ * | `findOne({ relations: { user: true } })` | `innerJoin(users)` — refresh token cần `user.status` |
+ * | `datetime2` trả `Date` | cột `mode: 'string'` → driver trả **chuỗi ISO**; so sánh thời gian bằng `Date.parse()` |
+ *
+ * ## Vì sao `expiresAt`/`lockedUntil` so sánh bằng `Date.parse()`
+ *
+ * `datetime2({ mode: 'string' })` map driver value thành chuỗi ISO
+ * (`2026-10-23T10:11:00.000Z`). Cột `mode: 'date'` sẽ trả `Date` nhưng khi
+ * **ghi** thì TypeORM-style `new Date()` không parse được bởi driver MSSQL
+ * (`node-mssql` cần chuỗi). Vì vậy toàn bộ service dùng **chuỗi ISO** cho
+ * cả đọc lẫn ghi — nhất quán với `HomeVideoService` / `HandoutCatalogService`.
+ */
+import { and, eq, isNull } from 'drizzle-orm';
+
 import {
   generateRefreshToken,
   hashRefreshToken,
@@ -13,6 +35,8 @@ import { env } from '../../../config/env.js';
 import { comparePassword, hashPassword } from './password.js';
 import type { RegisterInput } from '../presentation/schemas.js';
 import type { Role } from '../../../config/constants.js';
+import { type Db } from '../../../database/db.js';
+import { refreshTokens, users } from '../../../database/drizzle/schema.js';
 
 export interface AuthUserResponse {
   id: string;
@@ -34,61 +58,63 @@ export interface RequestContext {
   userAgent?: string | null;
 }
 
+/** Row `users` đọc từ DB (cột `datetime2` là chuỗi ISO). */
+type UserRow = typeof users.$inferSelect;
+
 export class AuthService {
-  constructor(private readonly dataSource: DataSource) {}
-
-  private get userRepo(): Repository<User> {
-    return this.dataSource.getRepository(User);
-  }
-
-  private get tokenRepo(): Repository<RefreshToken> {
-    return this.dataSource.getRepository(RefreshToken);
-  }
+  constructor(private readonly db: Db) {}
 
   /**
-   * Dang ky moi. Chi cho phep client | therapist (xem SELF_REGISTER_ROLES);
-   * supervisor/admin chi duoc tao qua seed.
+   * Đăng ký mới. Chỉ cho phép client | therapist (xem SELF_REGISTER_ROLES);
+   * supervisor/admin chỉ được tạo qua seed.
    */
   async register(input: RegisterInput, context: RequestContext): Promise<AuthResult> {
     const email = input.email.toLowerCase().trim();
-    const existing = await this.userRepo.findOne({ where: { email } });
+    const existing = await this.findUserByEmail(email);
     if (existing) {
       throw AppError.conflict('Email da duoc su dung');
     }
 
-    const user = this.userRepo.create({
-      id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    const now = new Date().toISOString();
+    const id = `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    await this.db.insert(users).values({
+      id,
       email,
       fullName: input.fullName,
       phone: input.phone ?? null,
       avatar: null,
+      imagePublicId: null,
       role: input.role as Role,
       status: 'active',
       passwordHash: await hashPassword(input.password),
       failedLoginAttempts: 0,
       lockedUntil: null,
       lastLoginAt: null,
-      joinedAt: new Date(),
+      joinedAt: now,
+      createdAt: now,
+      updatedAt: now,
     });
 
-    const saved = await this.userRepo.save(user);
+    const saved = await this.findUserById(id);
+    if (!saved) throw AppError.notFound('user');
     return this.issueTokens(saved, context);
   }
 
-  /** Dang nhap. Khoa tai khoan sau MAX_LOGIN_ATTEMPTS lan sai. */
+  /** Đăng nhập. Khoá tài khoản sau MAX_LOGIN_ATTEMPTS lần sai. */
   async login(email: string, password: string, context: RequestContext): Promise<AuthResult> {
     const normalized = email.toLowerCase().trim();
-    const user = await this.userRepo.findOne({ where: { email: normalized } });
+    const user = await this.findUserByEmail(normalized);
 
-    // Thong bao giong nhau cho email sai va mat khau sai
-    // (khong lo user ton tai — chong user enumeration).
+    // Thông báo giống nhau cho email sai và mật khẩu sai
+    // (không lộ user tồn tại — chống user enumeration).
     if (!user) {
       throw new AppError(ERROR_CODES.INVALID_CREDENTIALS);
     }
     if (user.status === 'inactive') {
       throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE);
     }
-    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+    if (user.lockedUntil && Date.parse(user.lockedUntil) > Date.now()) {
       throw new AppError(ERROR_CODES.ACCOUNT_LOCKED);
     }
 
@@ -99,22 +125,26 @@ export class AuthService {
       throw new AppError(ERROR_CODES.INVALID_CREDENTIALS);
     }
 
-    await this.userRepo.update(
-      { id: user.id },
-      { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
-    );
-    const fresh = await this.userRepo.findOneByOrFail({ id: user.id });
+    await this.db
+      .update(users)
+      .set({
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        lastLoginAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(users.id, user.id));
+
+    const fresh = await this.findUserById(user.id);
+    if (!fresh) throw AppError.notFound('user');
 
     return this.issueTokens(fresh, context);
   }
 
-  /** Cap lai access token tu refresh token hop le (token rotation). */
+  /** Cấp lại access token từ refresh token hợp lệ (token rotation). */
   async refresh(refreshToken: string, context: RequestContext): Promise<AuthResult> {
     const tokenHash = hashRefreshToken(refreshToken);
-    const stored = await this.tokenRepo.findOne({
-      where: { tokenHash },
-      relations: { user: true },
-    });
+    const stored = await this.findRefreshTokenWithUser(tokenHash);
 
     if (!stored || !verifyRefreshToken(refreshToken, stored.tokenHash)) {
       throw new AppError(ERROR_CODES.INVALID_CREDENTIALS, 'Refresh token khong hop le');
@@ -122,76 +152,141 @@ export class AuthService {
     if (stored.revokedAt) {
       throw new AppError(ERROR_CODES.INVALID_CREDENTIALS, 'Refresh token da bi thu hoi');
     }
-    if (stored.expiresAt.getTime() < Date.now()) {
+    if (Date.parse(stored.expiresAt) < Date.now()) {
       throw new AppError(ERROR_CODES.TOKEN_EXPIRED, 'Refresh token da het han');
     }
     if (stored.user.status !== 'active') {
       throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE);
     }
 
-    // Rotate: thu hoi token cu truoc khi cap token moi.
-    stored.revokedAt = new Date();
-    await this.tokenRepo.save(stored);
+    // Rotate: thu hồi token cũ trước khi cấp token mới.
+    await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+      .where(eq(refreshTokens.id, stored.id));
 
     return this.issueTokens(stored.user, context);
   }
 
-  /** Thu hoi refresh token cua phien hien tai. */
+  /** Thu hồi refresh token của phiên hiện tại. */
   async logout(refreshToken: string): Promise<void> {
     const tokenHash = hashRefreshToken(refreshToken);
-    const stored = await this.tokenRepo.findOne({
-      where: { tokenHash, revokedAt: IsNull() },
-    });
-    if (stored) {
-      stored.revokedAt = new Date();
-      await this.tokenRepo.save(stored);
-    }
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(refreshTokens)
+      .where(and(eq(refreshTokens.tokenHash, tokenHash), isNull(refreshTokens.revokedAt)));
+
+    const stored = rows[0];
+    if (!stored) return;
+
+    await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+      .where(eq(refreshTokens.id, stored.id));
   }
 
-  /** Lay thong tin user hien tai. */
+  /** Lấy thông tin user hiện tại. */
   async me(userId: string): Promise<AuthUserResponse> {
-    const user = await this.userRepo.findOneByOrFail({ id: userId });
+    const user = await this.findUserById(userId);
+    if (!user) throw AppError.notFound('user');
     return this.toResponse(user);
   }
 
-  private async registerFailedAttempt(user: User): Promise<void> {
+  /* -------------------------------------------------------------- helpers */
+
+  /** Tìm user theo email — `email` có UNIQUE index nên tối đa 1 row. */
+  private async findUserByEmail(email: string): Promise<UserRow | undefined> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(users)
+      .where(and(eq(users.email, email), isNull(users.deletedAt)));
+    return rows[0];
+  }
+
+  /** Tìm user theo id (khoá chính). */
+  private async findUserById(id: string): Promise<UserRow | undefined> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(users)
+      .where(and(eq(users.id, id), isNull(users.deletedAt)));
+    return rows[0];
+  }
+
+  /**
+   * Refresh token + user.
+   *
+   * `token_hash` có UNIQUE index nên tối đa 1 row — không cần `TOP 1` sau
+   * `innerJoin` (driver MSSQL của Drizzle 1.0 RC không cho `.top()` sau join).
+   */
+  private async findRefreshTokenWithUser(
+    tokenHash: string,
+  ): Promise<(typeof refreshTokens.$inferSelect & { user: UserRow }) | undefined> {
+    const rows = await this.db
+      .select({
+        id: refreshTokens.id,
+        createdAt: refreshTokens.createdAt,
+        updatedAt: refreshTokens.updatedAt,
+        deletedAt: refreshTokens.deletedAt,
+        userId: refreshTokens.userId,
+        tokenHash: refreshTokens.tokenHash,
+        expiresAt: refreshTokens.expiresAt,
+        revokedAt: refreshTokens.revokedAt,
+        userAgent: refreshTokens.userAgent,
+        ipAddress: refreshTokens.ipAddress,
+        user: users,
+      })
+      .from(refreshTokens)
+      .innerJoin(users, eq(users.id, refreshTokens.userId))
+      .where(and(eq(refreshTokens.tokenHash, tokenHash), isNull(refreshTokens.deletedAt)));
+
+    return rows[0];
+  }
+
+  private async registerFailedAttempt(user: UserRow): Promise<void> {
     const attempts = user.failedLoginAttempts + 1;
     const shouldLock = attempts >= env.MAX_LOGIN_ATTEMPTS;
     const lockedUntil = shouldLock
-      ? new Date(Date.now() + env.LOCK_DURATION_MINUTES * 60 * 1000)
+      ? new Date(Date.now() + env.LOCK_DURATION_MINUTES * 60 * 1000).toISOString()
       : null;
 
-    await this.userRepo.update(
-      { id: user.id },
-      {
+    await this.db
+      .update(users)
+      .set({
         failedLoginAttempts: attempts,
         lockedUntil,
         status: shouldLock ? 'locked' : user.status,
-      },
-    );
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(users.id, user.id));
   }
 
-  /** Cap access + refresh token, luu hash refresh token vao DB. */
-  private async issueTokens(user: User, context: RequestContext): Promise<AuthResult> {
+  /** Cấp access + refresh token, lưu hash refresh token vào DB. */
+  private async issueTokens(user: UserRow, context: RequestContext): Promise<AuthResult> {
     const accessToken = signAccessToken({
       sub: user.id,
       email: user.email,
-      role: user.role,
+      // Cột `role` là `nvarchar` → Drizzle suy ra `string`; enum thật nằm ở
+      // `CHECK CK_users_role` (xem `drizzle/enum-checks.ts`).
+      role: user.role as Role,
       fullName: user.fullName,
     });
 
     const refreshToken = generateRefreshToken();
-    await this.tokenRepo.save(
-      this.tokenRepo.create({
-        id: `rt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        userId: user.id,
-        tokenHash: hashRefreshToken(refreshToken),
-        expiresAt: refreshTokenExpiry(),
-        revokedAt: null,
-        userAgent: context.userAgent ?? null,
-        ipAddress: context.ipAddress ?? null,
-      }),
-    );
+    const now = new Date().toISOString();
+    await this.db.insert(refreshTokens).values({
+      id: `rt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      userId: user.id,
+      tokenHash: hashRefreshToken(refreshToken),
+      expiresAt: refreshTokenExpiry().toISOString(),
+      revokedAt: null,
+      userAgent: context.userAgent ?? null,
+      ipAddress: context.ipAddress ?? null,
+      createdAt: now,
+      updatedAt: now,
+    });
 
     return {
       user: this.toResponse(user),
@@ -201,13 +296,13 @@ export class AuthService {
     };
   }
 
-  /** Chuyen entity sang shape `MockUser` ma frontend dang doc. */
-  private toResponse(user: User): AuthUserResponse {
+  /** Chuyển row sang shape `MockUser` mà frontend đang đọc. */
+  private toResponse(user: UserRow): AuthUserResponse {
     const base: AuthUserResponse = {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
-      role: user.role,
+      role: user.role as Role,
     };
     if (user.avatar) base.avatar = user.avatar;
     return base;

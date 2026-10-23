@@ -19,6 +19,17 @@ import { chatThreads, chatMessages, chatSystemEvents } from './tables/chat.js';
 import { articles, faq, howItWorks, homeVideos, partners, testimonials, platformStats, courses } from './tables/content.js';
 import { notificationLogs, notificationPreferences } from './tables/notifications.js';
 import { auditLogs, rateLimitSettings, dataRetentionPolicies, deletionRequests, crisisResources } from './tables/operations.js';
+import {
+  archiveSchema,
+  archiveChatMessages,
+  archiveChatThreads,
+  archiveConnectionRequests,
+  archiveTherapySessions,
+  archiveAuditLogs,
+  archiveAlerts,
+  archiveNotificationLogs,
+  archiveRefreshTokens,
+} from './tables/archive.js';
 
 export * from './tables/identity.js';
 export * from './tables/assessments.js';
@@ -32,6 +43,7 @@ export * from './tables/chat.js';
 export * from './tables/content.js';
 export * from './tables/notifications.js';
 export * from './tables/operations.js';
+export * from './tables/archive.js';
 
 /**
  * Schema object dùng cho `defineRelations()` trong `relations.ts`.
@@ -98,6 +110,14 @@ export const schema = {
   dataRetentionPolicies,
   deletionRequests,
   crisisResources,
+  archiveChatMessages,
+  archiveChatThreads,
+  archiveConnectionRequests,
+  archiveTherapySessions,
+  archiveAuditLogs,
+  archiveAlerts,
+  archiveNotificationLogs,
+  archiveRefreshTokens,
 } as const;
 
 export type Schema = typeof schema;

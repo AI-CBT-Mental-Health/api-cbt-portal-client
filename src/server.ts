@@ -161,8 +161,8 @@ async function bootstrap(): Promise<void> {
   startReminderCron(AppDataSource);
 
   // ─── Retention cron (Phase 10) ─────────────────────────────────────────────
-  startRetentionCron(AppDataSource);
-  startDeletionCron(AppDataSource);
+  startRetentionCron(getDbSync());
+  startDeletionCron(getDbSync());
 
   // ─── Redis periodic stats log (1h/lan) ─────────────────────────────
   // Log 1 dong JSON gom hitRate, vndSpentMonth, opCountMonth de monitoring
@@ -238,7 +238,11 @@ void bootstrap();
 async function runRateLimitAutoExpire(): Promise<void> {
   if (!AppDataSource.isInitialized) return;
   const now = new Date();
-  const expired = (await AppDataSource.query(
+  const expired = await AppDataSource.query<Array<{
+    setting_key: RateLimitKey;
+    disabled_by: string | null;
+    disabled_reason: string | null;
+  }>>(
     `SELECT setting_key, disabled_by, disabled_reason
        FROM rate_limit_settings
       WHERE is_disabled = 1
@@ -246,7 +250,7 @@ async function runRateLimitAutoExpire(): Promise<void> {
         AND expires_at <= @0
         AND deleted_at IS NULL`,
     [now.toISOString()],
-  )) as Array<{ setting_key: RateLimitKey; disabled_by: string | null; disabled_reason: string | null }>;
+  );
 
   if (expired.length === 0) return;
 

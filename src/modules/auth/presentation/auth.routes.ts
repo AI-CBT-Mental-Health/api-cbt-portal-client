@@ -6,7 +6,6 @@
  * doc duoc token. `GET /csrf` la noi duy nh FE lay CSRF token de gan header.
  */
 import { Router, type Request } from 'express';
-import type { DataSource } from 'typeorm';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { authLimiter } from '../../../core/http/rateLimit.js';
 import { logger } from '../../../core/logger/logger.js';
@@ -20,6 +19,7 @@ import {
   setAuthCookies,
 } from './cookieAuth.js';
 import { accessTokenMaxAgeMs } from '../domain/token.js';
+import { type Db } from '../../../database/db.js';
 import {
   loginSchema,
   registerSchema,
@@ -39,9 +39,9 @@ function sessionResponse(result: { user: unknown; expiresIn: string }) {
   return { user: result.user, expiresIn: result.expiresIn };
 }
 
-export function createAuthRouter(dataSource: DataSource): Router {
+export function createAuthRouter(db: Db): Router {
   const router = Router();
-  const service = new AuthService(dataSource);
+  const service = new AuthService(db);
 
   /**
    * GET /api/v1/auth/csrf — cap CSRF token cho FE.
