@@ -15,19 +15,37 @@ import { chatMessages, chatThreads } from '../../../database/drizzle/schema.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { generateAlias, aliasSeedFor } from './alias.js';
+import {
+  assertCanMessageInThread,
+  assertThreadShape,
+  resolveSenderRole,
+  resolveUnreadBucket,
+  type ChatSenderRole,
+  type ChatThreadKind,
+  type UnreadBucket,
+} from './chatSupervision.js';
 
 /** Gioi han do dai body message. ADR-002 §F Q5. */
 export const MAX_MESSAGE_BODY_LENGTH = 4000;
 export const MESSAGE_LENGTH_WARN_THRESHOLD = 2000;
 
-/** Vai tro nguoi gui trong thread. */
-export type ChatSenderRole = 'client' | 'counselor';
+/**
+ * Vai tro nguoi gui trong thread.
+ *
+ * Re-export tu `chatSupervision.ts` — nguon suy luat duy nhat, tranh 2 noi
+ * khai bao 2 tap gia tri khac nhau (da tung gay loi enum).
+ */
+export type { ChatSenderRole };
 
 /** Thread chat — shape tương đương entity `ChatThread` cũ. */
 export interface ChatThreadRecord {
   id: string;
   clientId: string;
   counselorId: string | null;
+  /** NULL với thread `care`. Có giá trị với thread `supervision`. */
+  supervisorId: string | null;
+  /** `care` (client ↔ bác sĩ) hoặc `supervision` (client ↔ giám sát viên). */
+  kind: ChatThreadKind;
   clientAlias: string;
   lastMessageAt: string | null;
   clientUnreadCount: number;
@@ -85,6 +103,8 @@ export class ChatService {
       id,
       clientId,
       counselorId,
+      supervisorId: null,
+      kind: 'care',
       clientAlias,
       lastMessageAt: null,
       clientUnreadCount: 0,
@@ -104,7 +124,74 @@ export class ChatService {
       action: 'chat_thread_created',
       entity: 'chat_thread',
       entityId: thread.id,
-      metadata: { counselorId, alias: thread.clientAlias },
+      metadata: { counselorId, alias: thread.clientAlias, kind: 'care' },
+    });
+
+    return thread;
+  }
+
+  /**
+   * Lay hoac tao thread GIAM SAT cho cap (client, supervisor).
+   *
+   * Thread giám sát mở được TRƯỚC khi client có bác sĩ — đó là mục đích của
+   * nó: client nói chuyện với giám sát viên, giám sát viên nắm tình trạng rồi
+   * mới duyệt bác sĩ (Phase D).
+   *
+   * Khác với thread chăm sóc:
+   *  - `counselor_id` = NULL, `supervisor_id` = supervisorId.
+   *  - `kind` = 'supervision'.
+   *  - Alias seed tách riêng (`supervisor:` thay vì `counselor:`) để cùng 1
+   *    client-supervisor không đụng alias với cặp client-counselor.
+   */
+  async getOrCreateSupervisionThread(
+    clientId: string,
+    supervisorId: string,
+  ): Promise<ChatThreadRecord> {
+    const shapeError = assertThreadShape({
+      kind: 'supervision',
+      clientId,
+      counselorId: null,
+      supervisorId,
+    });
+    if (shapeError) {
+      throw new AppError(ERROR_CODES.VALIDATION_ERROR, shapeError);
+    }
+
+    const existing = await this.findActiveSupervisionThread(clientId, supervisorId);
+    if (existing) return existing;
+
+    const id = `ct-${Date.now()}-${randomHex(6)}`;
+    const now = new Date().toISOString();
+    const clientAlias = generateAlias(
+      aliasSeedFor(clientId, supervisorId, 'supervisor'),
+    );
+
+    await this.db.insert(chatThreads).values({
+      id,
+      clientId,
+      counselorId: null,
+      supervisorId,
+      kind: 'supervision',
+      clientAlias,
+      lastMessageAt: null,
+      clientUnreadCount: 0,
+      counselorUnreadCount: 0,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const thread = await this.findThreadById(id);
+    if (!thread) {
+      throw new AppError(ERROR_CODES.INTERNAL_ERROR, 'Khong tao duoc chat thread giám sát');
+    }
+
+    await this.audit.record({
+      actorId: clientId,
+      action: 'chat_thread_created',
+      entity: 'chat_thread',
+      entityId: thread.id,
+      metadata: { supervisorId, alias: thread.clientAlias, kind: 'supervision' },
     });
 
     return thread;
@@ -114,6 +201,9 @@ export class ChatService {
    * Kiem tra user la member cua thread.
    * Dung cho WS va REST endpoint.
    *
+   * Nhanh 3 phia: client, counselor, supervisor. Thread `supervision` khong co
+   * counselor nen chi client + supervisor la member.
+   *
    * @throws AppError(NOT_FOUND) neu thread khong ton tai.
    * @throws AppError(FORBIDDEN) neu user khong phai member.
    */
@@ -122,8 +212,9 @@ export class ChatService {
     if (!thread) {
       throw new AppError(ERROR_CODES.NOT_FOUND, 'Thread không tồn tại');
     }
-    if (thread.clientId !== userId && thread.counselorId !== userId) {
-      throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không phải thành viên của thread này');
+    const err = assertCanMessageInThread(thread, userId);
+    if (err) {
+      throw new AppError(ERROR_CODES.FORBIDDEN, err);
     }
     return thread;
   }
@@ -142,8 +233,10 @@ export class ChatService {
     body: string,
     clientMessageId?: string,
   ): Promise<ChatMessageRecord> {
-    const isClient = thread.clientId === senderId;
-    const senderRole: ChatSenderRole = isClient ? 'client' : 'counselor';
+    const senderRole = resolveSenderRole(thread, senderId);
+    if (senderRole === null) {
+      throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không phải thành viên của thread này');
+    }
 
     const id = `cm-${Date.now()}-${randomHex(6)}`;
     const now = new Date().toISOString();
@@ -163,8 +256,8 @@ export class ChatService {
       updatedAt: now,
     });
 
-    // Cap nhat unread count cua nguoi nhan (nguoi gui khong tang)
-    await this.bumpUnreadCount(thread.id, isClient);
+    // Cap nhat unread count cua phia nhan (nguoi gui khong tang)
+    await this.bumpUnreadCount(thread.id, senderId);
     // Cap nhat last_message_at
     await this.touchLastMessage(thread.id);
 
@@ -213,8 +306,10 @@ export class ChatService {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Nonce phai dung 24 bytes');
     }
 
-    const isClient = thread.clientId === senderId;
-    const senderRole: ChatSenderRole = isClient ? 'client' : 'counselor';
+    const senderRole = resolveSenderRole(thread, senderId);
+    if (senderRole === null) {
+      throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không phải thành viên của thread này');
+    }
 
     const id = `cm-${Date.now()}-${randomHex(6)}`;
     const now = new Date().toISOString();
@@ -235,7 +330,7 @@ export class ChatService {
       updatedAt: now,
     });
 
-    await this.bumpUnreadCount(thread.id, isClient);
+    await this.bumpUnreadCount(thread.id, senderId);
     await this.touchLastMessage(thread.id);
 
     await this.audit.record({
@@ -274,14 +369,21 @@ export class ChatService {
    */
   async markRead(threadId: string, userId: string): Promise<void> {
     const thread = await this.assertCanMessage(threadId, userId);
-    const isClient = thread.clientId === userId;
     const now = new Date().toISOString();
 
-    // Reset unread count
-    await this.db
-      .update(chatThreads)
-      .set(isClient ? { clientUnreadCount: 0 } : { counselorUnreadCount: 0 })
-      .where(eq(chatThreads.id, thread.id));
+    // Reset unread count cua phia doc
+    const bucket = resolveUnreadBucket(thread, userId);
+    if (bucket === 'client') {
+      await this.db
+        .update(chatThreads)
+        .set({ clientUnreadCount: 0 })
+        .where(eq(chatThreads.id, thread.id));
+    } else if (bucket === 'counselor') {
+      await this.db
+        .update(chatThreads)
+        .set({ counselorUnreadCount: 0 })
+        .where(eq(chatThreads.id, thread.id));
+    }
 
     // Danh dau cac message chua doc cua nguoi gui
     await this.db
@@ -320,20 +422,28 @@ export class ChatService {
 
   /**
    * Lay thread list cua user (phan trang).
+   *
+   * `role` quyết định phía nhìn:
+   *  - `client` → thread có `client_id = userId` (cả chăm sóc lẫn giám sát).
+   *  - `counselor` → thread có `counselor_id = userId` (chỉ thread chăm sóc).
+   *  - `supervisor` → thread có `supervisor_id = userId` (chỉ thread giám sát).
    */
-  async listThreads(userId: string, role: 'client' | 'counselor'): Promise<ChatThreadRecord[]> {
+  async listThreads(
+    userId: string,
+    role: 'client' | 'counselor' | 'supervisor',
+  ): Promise<ChatThreadRecord[]> {
+    const condition =
+      role === 'client'
+        ? eq(chatThreads.clientId, userId)
+        : role === 'supervisor'
+          ? eq(chatThreads.supervisorId, userId)
+          : eq(chatThreads.counselorId, userId);
+
     const rows = await this.db
       .select()
       .top(50)
       .from(chatThreads)
-      .where(
-        and(
-          role === 'client'
-            ? eq(chatThreads.clientId, userId)
-            : eq(chatThreads.counselorId, userId),
-          isNull(chatThreads.deletedAt),
-        ),
-      )
+      .where(and(condition, isNull(chatThreads.deletedAt)))
       .orderBy(desc(chatThreads.lastMessageAt));
 
     return rows.map(mapThread);
@@ -417,12 +527,50 @@ export class ChatService {
     return row ? mapThread(row) : null;
   }
 
-  /** Tăng unread count của phía nhận (client gửi → tăng của counselor). */
-  private async bumpUnreadCount(threadId: string, senderIsClient: boolean): Promise<void> {
-    const column = senderIsClient ? chatThreads.counselorUnreadCount : chatThreads.clientUnreadCount;
+  /** Thread giám sát đang hoạt động của cặp (client, supervisor). */
+  private async findActiveSupervisionThread(
+    clientId: string,
+    supervisorId: string,
+  ): Promise<ChatThreadRecord | null> {
+    const rows = await this.db
+      .select()
+      .top(1)
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.clientId, clientId),
+          eq(chatThreads.supervisorId, supervisorId),
+          eq(chatThreads.kind, 'supervision'),
+          isNull(chatThreads.deletedAt),
+        ),
+      );
+    const row = rows[0];
+    return row ? mapThread(row) : null;
+  }
+
+  /**
+   * Tăng unread count của phía nhận (người gửi không tăng).
+   *
+   * Thread giám sát không có `counselor_unread_count` riêng cho supervisor —
+   * dùng chung cột `counselor_unread_count` làm "unread của phía đối diện
+   * client" để không phải thêm cột mới (và không phải migrate lần 2).
+   */
+  private async bumpUnreadCount(threadId: string, senderId: string): Promise<void> {
+    const thread = await this.findThreadById(threadId);
+    if (!thread) return;
+
+    const bucket = resolveUnreadBucket(thread, senderId);
+    if (bucket === null) return;
+
+    const column =
+      bucket === 'client'
+        ? chatThreads.clientUnreadCount
+        : chatThreads.counselorUnreadCount;
+    const field = bucket === 'client' ? 'clientUnreadCount' : 'counselorUnreadCount';
+
     await this.db
       .update(chatThreads)
-      .set({ [senderIsClient ? 'counselorUnreadCount' : 'clientUnreadCount']: sql`${column} + 1` })
+      .set({ [field]: sql`${column} + 1` })
       .where(eq(chatThreads.id, threadId));
   }
 
@@ -445,6 +593,8 @@ function mapThread(row: typeof chatThreads.$inferSelect): ChatThreadRecord {
     id: row.id,
     clientId: row.clientId,
     counselorId: row.counselorId,
+    supervisorId: row.supervisorId,
+    kind: (row.kind ?? 'care') as ChatThreadKind,
     clientAlias: row.clientAlias,
     lastMessageAt: row.lastMessageAt ?? null,
     clientUnreadCount: row.clientUnreadCount,

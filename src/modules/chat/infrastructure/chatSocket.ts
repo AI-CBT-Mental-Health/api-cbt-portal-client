@@ -121,7 +121,7 @@ export function createChatSocket({ httpServer, db, chatService, corsOrigins }: C
         logger.debug({ socketId: socket.id, threadId }, 'WS joined thread');
 
         if (ack) {
-          ack({ ok: true, threadId, alias: thread.clientAlias });
+          ack({ ok: true, threadId, alias: thread.clientAlias, kind: thread.kind });
         }
       } catch (err) {
         const msg = (err as Error).message;
@@ -190,7 +190,7 @@ export function createChatSocket({ httpServer, db, chatService, corsOrigins }: C
           );
 
           io.to(`thread:${threadId}`).emit('message:new', {
-            thread: { id: thread.id, clientAlias: thread.clientAlias },
+            thread: { id: thread.id, clientAlias: thread.clientAlias, kind: thread.kind },
             message: serializeMessage(message),
           });
           if (ack) ack({ ok: true, message: serializeMessage(message) });
@@ -216,7 +216,7 @@ export function createChatSocket({ httpServer, db, chatService, corsOrigins }: C
 
         // Broadcast to all in room (including sender)
         io.to(`thread:${threadId}`).emit('message:new', {
-          thread: { id: thread.id, clientAlias: thread.clientAlias },
+          thread: { id: thread.id, clientAlias: thread.clientAlias, kind: thread.kind },
           message: serializeMessage(message),
         });
 
@@ -294,13 +294,15 @@ export interface AckResponse {
   deduped?: boolean;
   threadId?: string;
   alias?: string;
+  /** `care` hoặc `supervision` — FE dùng để hiển thị badge "Kênh giám sát". */
+  kind?: 'care' | 'supervision';
 }
 
 export interface SerializedMessage {
   id: string;
   threadId: string;
   senderId: string;
-  senderRole: 'client' | 'counselor';
+  senderRole: 'client' | 'counselor' | 'supervisor';
   body: string | null;
   clientMessageId: string | null;
   readAt: string | null;

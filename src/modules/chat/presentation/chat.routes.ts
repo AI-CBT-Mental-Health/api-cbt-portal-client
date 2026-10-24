@@ -6,6 +6,7 @@
  * - GET  /api/v1/chat/threads/:id      — get thread
  * - GET  /api/v1/chat/threads/:id/messages — paginated history
  * - POST /api/v1/chat/threads           — create thread (client only)
+ * - POST /api/v1/chat/threads/supervision — create supervision thread
  * - POST /api/v1/chat/threads/:id/read   — mark read
  * - POST /api/v1/chat/threads/:id/archive — archive thread
  *
@@ -20,6 +21,8 @@ import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { ChatService, type ChatMessageRecord, type ChatThreadRecord } from '../domain/chatService.js';
 import { addSystemEvent, getSystemEvents, type ChatSystemEventRecord } from '../domain/systemEventsStore.js';
+import { IntakeService } from '../../intake/application/IntakeService.js';
+import { resolveSupervisorForClient } from '../application/supervisorResolver.js';
 
 const CLIENT_ONLY = roleGuard('client');
 const THREAD_MEMBER = roleGuard('client', 'therapist', 'supervisor', 'admin');
@@ -32,6 +35,19 @@ const createThreadSchema = z.object({
   counselorId: z.string().min(1).max(64),
 });
 
+/**
+ * Body của `POST /threads/supervision`.
+ *
+ * Client KHÔNG gửi `supervisorId` — server tự chọn giám sát viên phụ trách.
+ * Nếu client tự chọn được supervisor thì mất hết ý nghĩa của bước duyệt.
+ */
+const createSupervisionThreadSchema = z.object({
+  /** Tuỳ chọn — chỉ supervisor/admin dùng để mở thread cho client cụ thể. */
+  clientId: z.string().min(1).max(64).optional(),
+  /** Tuỳ chọn — supervisor mở thread với client mà mình đang duyệt. */
+  supervisorId: z.string().min(1).max(64).optional(),
+});
+
 const messagesQuery = z.object({
   cursor: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -40,6 +56,8 @@ const messagesQuery = z.object({
 export function createChatRouter(db: Db): Router {
   const router = Router();
   const chatService = new ChatService(db);
+  /** Chỉ đọc intake của chính mình — dùng để chặn client chưa làm đánh giá. */
+  const ownIntakeService = new IntakeService(db, { mode: 'own' });
 
   /**
    * GET /api/v1/chat/threads
@@ -50,11 +68,13 @@ export function createChatRouter(db: Db): Router {
     requireAuth,
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
-      const role = req.user!.role as 'client' | 'counselor';
+      const role = req.user!.role as 'client' | 'counselor' | 'supervisor';
 
       const threads = await chatService.listThreads(userId, role);
       const totalUnread = threads.reduce(
-        (sum, t) => sum + (role === 'client' ? t.clientUnreadCount : t.counselorUnreadCount),
+        (sum, t) =>
+          sum +
+          (role === 'client' ? t.clientUnreadCount : t.counselorUnreadCount),
         0,
       );
 
@@ -105,6 +125,73 @@ export function createChatRouter(db: Db): Router {
       }
 
       const thread = await chatService.getOrCreateThread(clientId, counselorId);
+      res.status(201).json({ thread: serializeThread(thread) });
+    }),
+  );
+
+  /**
+   * POST /api/v1/chat/threads/supervision
+   * Mo (hoac lay lai) thread GIAM SAT giua client va supervisor.
+   *
+   * ## Ai duoc goi
+   *
+   * - `client` — mo thread giam sat cua CHINH minh. Server tu chon supervisor
+   *   phu trách. Client CHUA hoan tat danh gia ban dau -> 422 (supervisor can
+   *   ho so de duyet bac si; khong co ho so thi chat giam sat vo nghia).
+   * - `supervisor` — mo thread giam sat voi client minh dang duyet.
+   *
+   * ## Vì sao client KHÔNG tự chọn supervisor
+   *
+   * Nếu client tự chọn được giám sát viên thì bước duyệt mất hết nghĩa — ai
+   * cũng duyệt được cho mình. Server chọn supervisor theo quan hệ
+   * `supervisor_counselor` (supervisor phụ trách các bác sĩ trong danh sách).
+   */
+  router.post(
+    '/threads/supervision',
+    requireAuth,
+    roleGuard('client', 'supervisor', 'admin'),
+    validate({ body: createSupervisionThreadSchema }),
+    asyncHandler(async (req, res) => {
+      const actor = req.user!;
+      const body = req.body as z.infer<typeof createSupervisionThreadSchema>;
+
+      let clientId: string;
+      let supervisorId: string;
+
+      if (actor.role === 'client') {
+        clientId = actor.id;
+        // Client chua lam danh gia -> chua du dieu kien mo kenh giam sat.
+        const completed = await ownIntakeService.hasCompleted(clientId);
+        if (!completed) {
+          throw new AppError(
+            ERROR_CODES.VALIDATION_ERROR,
+            'Bạn cần hoàn tất đánh giá ban đầu trước khi trao đổi với giám sát viên',
+          );
+        }
+        const resolved = await resolveSupervisorForClient(db, clientId);
+        if (!resolved) {
+          throw new AppError(
+            ERROR_CODES.CONFLICT,
+            'Hiện chưa có giám sát viên phụ trách. Vui lòng thử lại sau hoặc liên hệ tổ đường dây nóng.',
+          );
+        }
+        supervisorId = resolved;
+      } else {
+        // Supervisor/admin: mở thread với client cụ thể.
+        clientId = body.clientId ?? '';
+        supervisorId = body.supervisorId ?? actor.id;
+        if (!clientId) {
+          throw new AppError(
+            ERROR_CODES.VALIDATION_ERROR,
+            'Thiếu clientId để mở thread giám sát',
+          );
+        }
+      }
+
+      const thread = await chatService.getOrCreateSupervisionThread(
+        clientId,
+        supervisorId,
+      );
       res.status(201).json({ thread: serializeThread(thread) });
     }),
   );
@@ -254,6 +341,10 @@ interface SerializedThread {
   id: string;
   clientId: string;
   counselorId: string | null;
+  /** Chỉ có giá trị với thread `kind='supervision'`. */
+  supervisorId: string | null;
+  /** `care` (client ↔ bác sĩ) hoặc `supervision` (client ↔ giám sát viên). */
+  kind: 'care' | 'supervision';
   clientAlias: string;
   lastMessageAt: string | null;
   clientUnreadCount: number;
@@ -284,6 +375,8 @@ function serializeThread(t: ChatThreadRecord): SerializedThread {
     id: t.id,
     clientId: t.clientId,
     counselorId: t.counselorId,
+    supervisorId: t.supervisorId,
+    kind: t.kind,
     clientAlias: t.clientAlias,
     lastMessageAt: t.lastMessageAt,
     clientUnreadCount: t.clientUnreadCount,

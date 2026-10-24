@@ -88,6 +88,14 @@ export const CONTENT_TABLE_NAMES = Object.keys(CONTENT_TABLES) as ReadonlyArray<
 >;
 
 /**
+ * Kiểu union của tên bảng trong allowlist.
+ *
+ * Route dùng kiểu này làm ràng buộc generic để sai tên bảng bị TS **báo lỗi
+ * compile** thay vì nổ 500 lúc chạy (đã xảy ra với `handout_definitions`).
+ */
+export type ContentTableName = keyof typeof CONTENT_TABLES;
+
+/**
  * Bảng có cột `position` không — quyết định có `ORDER BY` hay không.
  *
  * Tách riêng khỏi `POSITION_TABLES` vì đây là **metadata runtime** dùng
@@ -113,8 +121,8 @@ export class ContentService {
    * @throws 500 (không phải 404) nếu `table` không có trong allowlist — đây
    *   là lỗi lập trình (route gọi sai tên), không phải lỗi người dùng.
    */
-  async list<TKey extends string, TItem>(
-    table: string,
+  async list<TTable extends ContentTableName, TKey extends string, TItem>(
+    table: TTable,
     key: TKey,
     options: { order?: SQL; where?: SQL } = {},
   ): Promise<ResourceEnvelope<TKey, TItem>> {
@@ -144,7 +152,7 @@ export class ContentService {
    * dịch `.limit()` thành `OFFSET/FETCH` yêu cầu `ORDER BY`, còn `.top()`
    * dịch thẳng ra `TOP (n)` — đúng với cú pháp của TypeORM `take`.
    */
-  async findById<TItem>(table: string, id: string): Promise<TItem | null> {
+  async findById<TItem>(table: ContentTableName, id: string): Promise<TItem | null> {
     const resolved = this.resolve(table);
     const rows = (await this.db
       .select()
@@ -162,8 +170,8 @@ export class ContentService {
    * Dùng `keyof typeof CONTENT_TABLES` làm kiểu khoá để TS chặn tên sai lúc
    * compile; ở runtime vẫn cần check vì `table` là `string` từ caller.
    */
-  private resolve<T extends ContentTable>(table: string): T {
-    const found = CONTENT_TABLES[table as keyof typeof CONTENT_TABLES] as T | undefined;
+  private resolve<T extends ContentTable>(table: ContentTableName): T {
+    const found = CONTENT_TABLES[table] as T | undefined;
     if (!found) {
       throw new Error(
         `[content] Table is not in the read allowlist: "${table}". ` +

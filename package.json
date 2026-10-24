@@ -17,6 +17,7 @@
     "migration:check": "drizzle-kit check",
     "seed": "tsx --env-file=.env.development src/database/seeds/run-seeds.ts",
     "seed:users": "tsx --env-file=.env.development src/database/seeds/seed-users.ts",
+    "seed:counselors": "tsx --env-file=.env.development src/database/seeds/seed-counselors.ts",
     "db:clear": "tsx --env-file=.env.development src/database/cli/db-clear.ts",
     "db:reset": "tsx --env-file=.env.development src/database/cli/db-reset.ts",
     "db:pull": "drizzle-kit pull",

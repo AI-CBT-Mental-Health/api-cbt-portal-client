@@ -23,7 +23,7 @@ import { and, desc, eq, isNull, or } from 'drizzle-orm';
 
 import { asyncHandler } from '../../../core/http/validate.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
-import { ContentService } from '../application/ContentService.js';
+import { ContentService, type ContentTableName } from '../application/ContentService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { type Db } from '../../../database/db.js';
 import { quizQuestions } from '../../../database/drizzle/schema.js';
@@ -47,12 +47,21 @@ export function createContentRouter(db: Db): Router {
    *
    * `table` phải có trong allowlist của `ContentService`, nếu không service
    * ném lỗi ngay khi request tới — an toàn hơn là im lặng đọc bảng khác.
+   *
+   * Kiểu `TTable extends ContentTableName` khiến TS **báo lỗi compile** khi
+   * route truyền sai tên bảng. Trước đây tham số là `string` nên
+   * `resource('/handouts', 'handout_definitions', ...)` (tên bảng thật trong DB
+   * thay vì key trong allowlist) chỉ nổ 500 lúc chạy — đã xảy ra 1 lần thật.
    */
-  const resource = (path: string, table: string, key: string): void => {
+  const resource = <TTable extends ContentTableName>(
+    path: string,
+    table: TTable,
+    key: string,
+  ): void => {
     router.get(
       path,
       asyncHandler(async (_req, res) => {
-        const result = await service.list<typeof key, unknown>(table, key);
+        const result = await service.list<TTable, string, unknown>(table, key);
         res.json(result);
       }),
     );
@@ -87,7 +96,10 @@ export function createContentRouter(db: Db): Router {
         avatar: string | null;
         imagePublicId: string | null;
       };
-      const result = await service.list<'testimonials', TestimonialDto>('testimonials', 'testimonials');
+      const result = await service.list<'testimonials', 'testimonials', TestimonialDto>(
+        'testimonials',
+        'testimonials',
+      );
       const testimonials = (result.testimonials ?? []).map((t: TestimonialDto) => ({
         ...t,
         name: maskFullName(t.name) ?? '',
@@ -101,7 +113,7 @@ export function createContentRouter(db: Db): Router {
   resource('/articles', 'articles', 'articles');
   resource('/courses', 'courses', 'courses');
   resource('/crisis-resources', 'crisis_resources', 'hotlines');
-  resource('/handouts', 'handout_definitions', 'handouts');
+  resource('/handouts', 'handouts', 'handouts');
   resource('/faq', 'faq', 'faqs');
   resource('/partners', 'partners', 'partners');
   resource('/stats', 'platform_stats', 'stats');

@@ -395,8 +395,10 @@ export const openApiSpec: OpenApiSpec = {
         tags: ['Counselors'],
         summary: 'Xep hang counselor theo 7 trong so',
         description: [
-          'Hard filter: client dang crisis **bat buoc** counselor co `crisisCompetent=true`.',
-          'PHQ-9 >= 20 loai counselor voi `maxSeverity` la mild/moderate.',
+          'Soft penalty — KHONG loai counselor khoi danh sach.',
+          'Client dang crisis: counselor thieu `crisisCompetent` bi tru diem, khong bi loai.',
+          'PHQ-9 >= 20: counselor co `maxSeverity` thap bi tru diem theo do lech ngu vien.',
+          'Moi truong hop deu van tra ve danh sach xep hang (co the rong neu he thong chua co du lieu).',
         ].join('\n'),
         parameters: [
           { name: 'phq9Score', in: 'query', schema: { type: 'integer', minimum: 0, maximum: 27 } },

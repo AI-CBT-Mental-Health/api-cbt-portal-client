@@ -30,9 +30,20 @@ export function generateAlias(seed: string): string {
     .join('');
 }
 
-/** Sinh seed cho cap (client, counselor). */
-export function aliasSeedFor(clientId: string, counselorId: string): string {
-  return `client:${clientId}:counselor:${counselorId}`;
+/**
+ * Sinh seed cho cap (client, counselor).
+ *
+ * `counterpartyRole` mặc định `'counselor'` — thread chăm sóc. Thread giám sát
+ * dùng `'supervisor'` để seed KHÁC, nếu không cùng 1 client + cùng 1 id
+ * (hiếm nhưng có thể xảy ra khi user id trùng namespace giữa 2 bảng) sẽ sinh
+ * trùng alias.
+ */
+export function aliasSeedFor(
+  clientId: string,
+  counterpartyId: string,
+  counterpartyRole: 'counselor' | 'supervisor' = 'counselor',
+): string {
+  return `client:${clientId}:${counterpartyRole}:${counterpartyId}`;
 }
 
 /**
