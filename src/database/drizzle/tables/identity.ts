@@ -159,26 +159,14 @@ export const clientProfiles = mssqlTable("client_profiles", {
 	uniqueIndex("REL_542bfcd136b7ef76af7e4edf1d").on(table.userId).where(sql`([user_id] IS NOT NULL)`),
 	unique("UQ_32d8d3224fec89ec191c4617f8e").on(table.anonCode),	unique("UQ_542bfcd136b7ef76af7e4edf1d7").on(table.userId),check("CK_client_profiles_sev", sql`([severity] IS NULL OR ([severity]='severe' OR [severity]='moderately-severe' OR [severity]='moderate' OR [severity]='mild' OR [severity]='minimal'))`),]);
 
-export const counselorApprovals = mssqlTable("counselor_approvals", {
-	id: nvarchar({ length: 64 }).notNull(),
-	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
-	counselorId: nvarchar("counselor_id", { length: 64 }).notNull(),
-	status: nvarchar({ length: 32 }).default("pending").notNull(),
-	reviewedBy: nvarchar("reviewed_by", { length: 64 }),
-	reviewedAt: datetime2("reviewed_at", { mode: 'string', precision: 7 }),
-	reason: nvarchar({ length: 1000 }),
-}, (table) => [
-	primaryKey({ columns: [table.id], name: "PK_ff90d9906117cfe30139fe4d892"}),
-	foreignKey({
-		columns: [table.counselorId],
-		foreignColumns: [users.id],
-		name: "FK_4ae245d74a17d0cba7813505819"
-	}),
-	index("IDX_85ec890d3899ba391d1f916433").on(table.status),
-check("CK_ca_status", sql`([status]='rejected' OR [status]='approved' OR [status]='pending')`),]);
-
+/**
+ * Bảng khoá E2E encryption của tham vấn viên.
+ *
+ * ⚠️ KHÔNG gộp với `counselor_approvals` — bảng duyệt hồ sơ đăng ký đã bị
+ * thu hồi ở Phase D (`migration 20261024140000_drop_counselor_approvals`).
+ * Trạng thái duyệt hiện nằm trên `connection_requests`
+ * (`origin` / `reviewed_by` / `reviewed_at` / `review_note`).
+ */
 export const counselorKeys = mssqlTable("counselor_keys", {
 	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),

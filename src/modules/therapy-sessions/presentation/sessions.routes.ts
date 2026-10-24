@@ -30,6 +30,7 @@ import {
   TherapySessionService,
   type UpdateSessionInput,
 } from '../application/TherapySessionService.js';
+import { TreatmentService } from '../../treatment/application/TreatmentService.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -87,6 +88,7 @@ const updateSchema = z.object({
 export function createTherapySessionsRouter(db: Db): Router {
   const router = Router();
   const service = new TherapySessionService(db);
+  const treatmentService = new TreatmentService(db);
   const audit = new DrizzleAuditService(db);
 
   /** GET /api/v1/schedule/sessions. */
@@ -201,6 +203,21 @@ export function createTherapySessionsRouter(db: Db): Router {
       };
 
       const updated = await service.update(id, patch);
+
+      // Phase E — buổi vừa hoàn thành → tính lại % tiến độ của enrollment.
+      // Chỉ chạy khi status vừa chuyển sang 'completed' và buổi gắn với
+      // curriculum + client (cần cả 2 để suy ra enrollment tương ứng).
+      if (
+        updated.status === 'completed' &&
+        existing.status !== 'completed' &&
+        updated.clientId &&
+        updated.courseId
+      ) {
+        await treatmentService.recomputeEnrollmentProgress({
+          clientId: updated.clientId,
+          curriculumId: updated.courseId,
+        });
+      }
 
       await audit.record({
         actorId: req.user?.id ?? null,

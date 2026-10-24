@@ -3,7 +3,7 @@
  *
  * KHÔNG cần MSSQL container — chỉ test compile-time / runtime data tĩnh.
  * Schema được sinh từ `drizzle-kit pull` nên bộ test này là hàng rào bảo vệ
- * việc schema không bị lệch khỏi DB (58 bảng, 50 FK, 36 CHECK).
+ * việc schema không bị lệch khỏi DB (bảng, FK, CHECK).
  */
 import { describe, it, expect } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/mssql-core';
@@ -20,14 +20,14 @@ import {
   TOTAL_CHECKS,
 } from '@/database/drizzle/index.js';
 
-/** Danh sách bảng — khớp output của `drizzle-kit pull` (58 bảng, trừ `migrations`). */
+/** Danh sách bảng — khớp output của `drizzle-kit pull` (trừ `migrations`). */
 const EXPECTED_TABLES = [
   'abcRecords', 'adminProfiles', 'alerts', 'articles', 'auditLogs',
   'behavioralActivations', 'caseConceptualizations', 'chatMessages',
   'chatSystemEvents', 'chatThreads', 'clientIntakes', 'clientProfiles',
   'connectionRequests',
-  'counselorApprovals', 'counselorKeys', 'counselorProfiles', 'courses',
-  'crisisResources', 'curriculumSessions', 'curriculumTemplates',
+  'counselorKeys', 'counselorProfiles',
+  'crisisResources', 'curriculumSessions',
   'dataRetentionPolicies', 'deletionRequests', 'enrollments', 'exercises',
   'exposureHierarchies', 'faq', 'gad7Assessments', 'gad7Responses',
   'handoutDefinitions', 'handoutSubmissions', 'homeVideos', 'howItWorks',
@@ -47,7 +47,7 @@ const EXPECTED_TABLES = [
 ];
 
 describe('drizzle/schema compile + shape', () => {
-  it('đủ 67 bảng đã introspect', () => {
+  it('đủ 63 bảng đã introspect', () => {
     expect(Object.keys(schema).sort()).toEqual([...EXPECTED_TABLES].sort());
   });
 
@@ -139,7 +139,7 @@ describe('drizzle/schema compile + shape', () => {
     }
   });
 
-  it('36 CHECK constraint trong registry khớp 36 CHECK trong DB', () => {
+  it('CHECK constraint trong registry khớp CHECK trong DB', () => {
     // `drizzle-kit pull` đọc được `sys.check_constraints` — nên schema đã
     // chứa luôn check. Số lượng phải khớp registry, không lệch.
     let checksInSchema = 0;

@@ -119,27 +119,3 @@ export const platformStats = mssqlTable("platform_stats", {
 	uniqueIndex("IDX_26bf562aee76b3b1ea2c19eb09").on(table.key),
 ]);
 
-export const courses = mssqlTable("courses", {
-	id: nvarchar({ length: 64 }).notNull(),
-	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
-	title: nvarchar({ length: 500 }).notNull(),
-	subtitle: nvarchar({ length: 500 }),
-	image: nvarchar({ length: 500 }),
-	imagePublicId: nvarchar("image_public_id", { length: 200 }),
-	price: int().default(0).notNull(),
-	priceLabel: nvarchar("price_label", { length: 100 }),
-	originalPrice: nvarchar("original_price", { length: 100 }),
-	category: nvarchar({ length: 100 }),
-	level: nvarchar({ length: 100 }),
-	description: nvarchar({ length: 4000 }),
-	outcomes: ntext(),
-	duration: nvarchar({ length: 100 }),
-	sessions: int(),
-	certificate: bit().default(false).notNull(),
-	featured: bit().default(false).notNull(),
-	counselorId: nvarchar("counselor_id", { length: 64 }),
-}, (table) => [
-	primaryKey({ columns: [table.id], name: "PK_3f70a487cc718ad8eda4e6d58c9"}),
-]);

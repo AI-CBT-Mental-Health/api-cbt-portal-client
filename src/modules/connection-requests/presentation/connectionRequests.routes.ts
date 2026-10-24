@@ -22,11 +22,12 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, count, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import { rowsAffected } from '../../../database/drizzle/mssqlResult.js';
 import {
   alerts,
+  clientIntakes,
   clientProfiles,
   connectionRequests,
   users,
@@ -39,10 +40,15 @@ import { maskFullName } from '../../../core/format/identityMask.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import {
   assertCanCancel,
+  assertCanClientAcceptSuggestion,
+  assertCanClientRejectSuggestion,
   assertCanCreateRequest,
   assertCanRespond,
+  assertCanSupervisorReview,
   assertCanTerminate,
+  assertCounselorCannotSelfAccept,
   generateConnectionRequestId,
+  type ConnectionOrigin,
   type ConnectionStatus,
 } from '../domain/connectionRequestService.js';
 import { pickAndCreateProposedSession } from '../application/slotPicker.js';
@@ -50,6 +56,7 @@ import { runSchedulingOrchestrator, OrchestratorTimeoutError } from '../applicat
 import { RaceService } from '../application/raceService.js';
 import { logger } from '../../../core/logger/logger.js';
 import { ChatService } from '../../chat/domain/chatService.js';
+import { cacheInvalidate } from '../../../core/cache/index.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const CLIENT_ONLY = roleGuard('client');
@@ -67,6 +74,27 @@ const declineSchema = z.object({
 
 const terminateSchema = z.object({
   reason: z.string().max(500).optional(),
+});
+
+/**
+ * Phase D — Supervisor duyet yeu cau.
+ *
+ * `note` la ghi chu review (ly do / nhan xet) — luu vao `review_note`.
+ */
+const supervisorApproveSchema = z.object({
+  note: z.string().max(1000).optional(),
+});
+
+/**
+ * Phase D — Supervisor tu choi yeu cau, tuy chon dinh nghia.
+ *
+ * Khong co `suggestedCounselorId` → status `declined`.
+ * Co `suggestedCounselorId` → tao request moi `origin='supervisor'`,
+ * `status='awaiting_client'`, cho client xac nhan.
+ */
+const supervisorRejectSchema = z.object({
+  reason: z.string().min(1, 'Vui long nhap ly do').max(1000),
+  suggestedCounselorId: z.string().min(1).max(64).optional(),
 });
 
 const idParamSchema = z.object({
@@ -101,8 +129,12 @@ export function createConnectionRequestsRouter(db: Db): Router {
     const row = rows[0];
     if (!row) return null;
     // `status` trong DB là nvarchar; ép sang union `ConnectionStatus` để
-    // khớp contract của domain service.
-    return { ...row, status: row.status as ConnectionStatus };
+    // khớp contract của domain service. Tương tự `origin`.
+    return {
+      ...row,
+      status: row.status as ConnectionStatus,
+      origin: (row.origin ?? 'client') as ConnectionOrigin,
+    };
   };
 
   /** Tên counselor (nếu còn). */
@@ -113,6 +145,33 @@ export function createConnectionRequestsRouter(db: Db): Router {
       .from(users)
       .where(and(eq(users.id, userId), isNull(users.deletedAt)));
     return rows[0]?.fullName ?? null;
+  };
+
+  /**
+   * Xoá cache ranking của client khi trạng thái yêu cầu kết nối đổi.
+   *
+   * Vì sao cần: `GET /counselors/match/ranked` cache kết quả 5 phút và
+   * loại các counselor mà client đã `declined`. Nếu không invalidate, sau khi
+   * một request chuyển sang `declined`, client vẫn thấy counselor đó trong
+   * danh sách gợi ý tới hết TTL — vi phạm §6.2 (không gợi ý lại người đã
+   * từ chối).
+   *
+   * Key cache có dạng `counselors:match:<clientId>:<hash>` → invalidate theo
+   * prefix `counselors:match:<clientId>:` cho đúng client, không đụng cache
+   * của client khác.
+   */
+  const invalidateMatchCache = async (clientId: string): Promise<void> => {
+    if (!clientId) return;
+    try {
+      await cacheInvalidate(`counselors:match:${clientId}:*`);
+    } catch (err) {
+      // Cache lỗi không được làm hỏng luồng nghiệp vụ — TTL 5 phút tự chữa
+      // lành nếu invalidate fail.
+      logger.warn(
+        { err: (err as Error).message, clientId },
+        'invalidateMatchCache failed',
+      );
+    }
   };
 
   /**
@@ -262,10 +321,13 @@ export function createConnectionRequestsRouter(db: Db): Router {
         counselorId: row.request.counselorId,
         counselorName: maskFullName(row.counselorName ?? null),
         status: row.request.status,
+        origin: row.request.origin ?? 'client',
         message: row.request.message ?? null,
         proposedAt: row.request.proposedAt ?? null,
         respondedAt: row.request.respondedAt ?? null,
         declineReason: row.request.declineReason ?? null,
+        reviewNote: row.request.reviewNote ?? null,
+        reviewedAt: row.request.reviewedAt ?? null,
         sessionId: row.request.sessionId ?? null,
         createdAt: row.request.createdAt,
         terminateReason: row.request.terminateReason ?? null,
@@ -313,10 +375,14 @@ export function createConnectionRequestsRouter(db: Db): Router {
           clientName: row.clientName ?? null,
           clientEmail: row.clientEmail ?? null,
           status: row.request.status,
+          origin: row.request.origin ?? 'client',
           message: row.request.message ?? null,
           proposedAt: row.request.proposedAt ?? null,
           respondedAt: row.request.respondedAt ?? null,
           declineReason: row.request.declineReason ?? null,
+          reviewNote: row.request.reviewNote ?? null,
+          reviewedAt: row.request.reviewedAt ?? null,
+          reviewedBy: row.request.reviewedBy ?? null,
           sessionId: row.request.sessionId ?? null,
           createdAt: row.request.createdAt,
           terminateReason: row.request.terminateReason ?? null,
@@ -335,8 +401,605 @@ export function createConnectionRequestsRouter(db: Db): Router {
   );
 
   /**
+   * GET /api/v1/connection-requests/review
+   * Danh sach yeu cau cho supervisor duyet (Phase D).
+   *
+   * Mac dinh chi tra yeu cau `status='pending'` — dung la hang duyet.
+   * Query `?status=all` de xem ca yeu cau da xu ly (approved / declined /
+   * awaiting_client) — supervisor can hoi "cai nay ai xu ly roi".
+   *
+   * Moi yeu cau kem tom tat intake (PHQ-9 / GAD-7 / muc do / muc tieu) tu
+   * `client_intakes` — supervisor phai duyet tren co so khoa hoc, khong phai
+   * tren ten bai sic.
+   */
+  router.get(
+    '/review',
+    requireAuth,
+    TRIAGE,
+    asyncHandler(async (req, res) => {
+      const statusFilter = (req.query.status as string | undefined) ?? 'pending';
+      const conditions = [isNull(connectionRequests.deletedAt)];
+      if (statusFilter !== 'all') {
+        conditions.push(eq(connectionRequests.status, statusFilter));
+      }
+
+      const rows = await db
+        .select({
+          request: connectionRequests,
+          clientName: users.fullName,
+          clientEmail: users.email,
+        })
+        .top(200)
+        .from(connectionRequests)
+        .innerJoin(users, eq(users.id, connectionRequests.clientId))
+        .where(and(...conditions))
+        .orderBy(desc(connectionRequests.createdAt));
+
+      // Lay intake cho cac client trong danh sach — 1 query, khong N+1.
+      const clientIds = [...new Set(rows.map((r) => r.request.clientId))];
+      const intakeRows =
+        clientIds.length > 0
+          ? await db
+              .select()
+              .from(clientIntakes)
+              .where(
+                and(
+                  inArray(clientIntakes.clientId, clientIds),
+                  isNull(clientIntakes.deletedAt),
+                ),
+              )
+          : [];
+      const intakeByClient = new Map(
+        intakeRows.map((i) => [i.clientId, i] as const),
+      );
+
+      // Counselor name cho context (supervisor duyet ai).
+      const counselorIds = [...new Set(rows.map((r) => r.request.counselorId))];
+      const counselorRows =
+        counselorIds.length > 0
+          ? await db
+              .select({ id: users.id, fullName: users.fullName })
+              .from(users)
+              .where(inArray(users.id, counselorIds))
+          : [];
+      const counselorById = new Map(
+        counselorRows.map((c) => [c.id, c.fullName] as const),
+      );
+
+      const items = rows.map((row) => {
+        const intake = intakeByClient.get(row.request.clientId);
+        return {
+          id: row.request.id,
+          clientId: row.request.clientId,
+          clientName: row.clientName ?? null,
+          clientEmail: row.clientEmail ?? null,
+          counselorId: row.request.counselorId,
+          counselorName: counselorById.get(row.request.counselorId) ?? null,
+          status: row.request.status,
+          origin: row.request.origin ?? 'client',
+          message: row.request.message ?? null,
+          proposedAt: row.request.proposedAt ?? null,
+          respondedAt: row.request.respondedAt ?? null,
+          declineReason: row.request.declineReason ?? null,
+          reviewNote: row.request.reviewNote ?? null,
+          reviewedAt: row.request.reviewedAt ?? null,
+          reviewedBy: row.request.reviewedBy ?? null,
+          createdAt: row.request.createdAt,
+          intake: intake
+            ? {
+                phq9Score: intake.phq9Score,
+                phq9Severity: intake.phq9Severity,
+                phq9Crisis: Boolean(intake.phq9Crisis),
+                gad7Score: intake.gad7Score ?? null,
+                broadGoal: intake.broadGoal ?? null,
+                operationalGoals: intake.operationalGoals ?? null,
+                suitability: intake.suitability ?? null,
+                ageGroup: intake.ageGroup ?? null,
+                completedAt: intake.completedAt ?? null,
+              }
+            : null,
+        };
+      });
+
+      res.json({ requests: items });
+    }),
+  );
+
+  /**
+   * POST /api/v1/connection-requests/:id/supervisor-approve
+   * Supervisor duyet yeu cau — gan thang bai toan cho bai sic da duoc chon.
+   *
+   * ## Luu y ve state machine
+   *
+   * Plan mo ta `pending -> approved -> accepted`. implementation nay gop
+   * `approved` + `accepted` lai mot buoc: khi supervisor duyet, client da duoc
+   * gan bai sic ngay (`client_profiles.assigned_counselor_id`) va chat thread
+   * duoc tao — dung nhu y "ngay set assigned_counselor_id va tao chat thread"
+   * trong plan.
+   *
+   * Ly do gop: client KHONG can "xac nhan" lai mot bai sic supervisor vua duyet
+   * — neu bat buoc, client co the chon bo qua va he thong rơi vao trang thai
+   * `approved` ma khong ai duoc gan. Thay vao do, client duoc sua doi yeu cau
+   * (gui yeu cau moi) neu khong phu hop.
+   *
+   * Cac buoc phu (cancel peer pending, tao chat thread, alert, audit) reuse
+   * logic cua accept cu — tach ra helper de khong nhan doi.
+   */
+  router.post(
+    '/:id/supervisor-approve',
+    requireAuth,
+    TRIAGE,
+    clinicalLimiter,
+    validate({ params: idParamSchema, body: supervisorApproveSchema }),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      const actor = req.user!;
+      const { note } = req.body as z.infer<typeof supervisorApproveSchema>;
+
+      const request = await findRequest(id);
+      if (!request) throw AppError.notFound('yeu cau ket noi');
+
+      const err = assertCanSupervisorReview(request, {
+        id: actor.id,
+        role: actor.role,
+      });
+      if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
+
+      const nowIso = new Date().toISOString();
+
+      // 1. Request -> approved, ghi nguoi duyet.
+      await db
+        .update(connectionRequests)
+        .set({
+          status: 'approved',
+          respondedAt: nowIso,
+          reviewedBy: actor.id,
+          reviewedAt: nowIso,
+          reviewNote: note ?? null,
+          updatedAt: nowIso,
+        })
+        .where(eq(connectionRequests.id, id));
+
+      // 2. Gan bai sic cho client (single source of truth).
+      await db
+        .update(clientProfiles)
+        .set({ assignedCounselorId: request.counselorId, updatedAt: nowIso })
+        .where(eq(clientProfiles.userId, request.clientId));
+
+      // 3. Tao chat thread client <-> bai sic (non-fatal).
+      let chatThread: Awaited<ReturnType<ChatService['getOrCreateThread']>> | null = null;
+      try {
+        chatThread = await chatService.getOrCreateThread(request.clientId, request.counselorId);
+      } catch (err) {
+        logger.warn(
+          { err, clientId: request.clientId, counselorId: request.counselorId },
+          'Supervisor approve: getOrCreateThread failed',
+        );
+      }
+
+      // 4. Cancel peer pending cung client (giong accept — chi 1 bai sic duoc gan).
+      const peerPendingRows = await db
+        .select({ id: connectionRequests.id })
+        .from(connectionRequests)
+        .where(
+          and(
+            eq(connectionRequests.clientId, request.clientId),
+            ne(connectionRequests.id, id),
+            eq(connectionRequests.status, 'pending'),
+            isNull(connectionRequests.deletedAt),
+          ),
+        );
+      const peerPending = peerPendingRows.map((p) => p.id);
+      if (peerPending.length > 0) {
+        await db
+          .update(connectionRequests)
+          .set({ status: 'cancelled', respondedAt: nowIso, updatedAt: nowIso })
+          .where(
+            and(
+              eq(connectionRequests.clientId, request.clientId),
+              ne(connectionRequests.id, id),
+              eq(connectionRequests.status, 'pending'),
+            ),
+          );
+        for (const peerId of peerPending) {
+          await audit.record({
+            actorId: actor.id,
+            action: 'cancel',
+            entity: 'connection_request',
+            entityId: peerId,
+            metadata: {
+              clientId: request.clientId,
+              via: 'peer_approved',
+              triggeredBy: id,
+            },
+            ipAddress: req.ip,
+            userAgent: req.headers['user-agent'],
+          });
+        }
+      }
+
+      // 5. Alert cho client biet da duyet.
+      const counselorName = (await findUserFullName(request.counselorId)) ?? 'Tham vấn viên';
+      await db.insert(alerts).values({
+        id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        clientId: request.clientId,
+        counselorId: request.counselorId,
+        severity: 'low',
+        type: 'connection_approved',
+        title: `Yêu cầu kết nối của bạn đã được duyệt`,
+        description: `${counselorName} đã được giám sát viên duyệt cho bạn. Bạn có thể chat ngay với tham vấn viên.`,
+        triggeredAt: nowIso,
+        status: 'pending',
+        assignedTo: request.clientId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      // 6. Audit.
+      await audit.record({
+        actorId: actor.id,
+        action: 'approve',
+        entity: 'connection_request',
+        entityId: id,
+        metadata: {
+          clientId: request.clientId,
+          counselorId: request.counselorId,
+          peerCancelledCount: peerPending.length,
+          hasNote: !!note,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await findRequest(id);
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          counselorName,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+          reviewedAt: updated!.reviewedAt,
+          reviewNote: updated!.reviewNote,
+        },
+        peerCancelled: peerPending,
+        chatThreadId: chatThread?.id ?? null,
+      });
+    }),
+  );
+
+  /**
+   * POST /api/v1/connection-requests/:id/supervisor-reject
+   * Supervisor tu choi yeu cau.
+   *
+   * - Khong co `suggestedCounselorId` → `status='declined'`.
+   * - Co `suggestedCounselorId` → tao request moi `origin='supervisor'`,
+   *   `status='awaiting_client'` cho client xac nhan.
+   */
+  router.post(
+    '/:id/supervisor-reject',
+    requireAuth,
+    TRIAGE,
+    clinicalLimiter,
+    validate({ params: idParamSchema, body: supervisorRejectSchema }),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      const actor = req.user!;
+      const { reason, suggestedCounselorId } = req.body as z.infer<typeof supervisorRejectSchema>;
+
+      const request = await findRequest(id);
+      if (!request) throw AppError.notFound('yeu cau ket noi');
+
+      const err = assertCanSupervisorReview(request, {
+        id: actor.id,
+        role: actor.role,
+      });
+      if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
+
+      const nowIso = new Date().toISOString();
+
+      // 1. Request goc -> declined.
+      await db
+        .update(connectionRequests)
+        .set({
+          status: 'declined',
+          respondedAt: nowIso,
+          declineReason: reason,
+          reviewedBy: actor.id,
+          reviewedAt: nowIso,
+          reviewNote: reason,
+          updatedAt: nowIso,
+        })
+        .where(eq(connectionRequests.id, id));
+
+      // Yêu cầu chuyển sang `declined` → client không được thấy counselor này
+      // nữa trong danh sách gợi ý (§6.2). Xoá cache ranking tương ứng.
+      await invalidateMatchCache(request.clientId);
+
+      // 2. Neu co de xuat bai sic → tao request moi cho client xac nhan.
+      let suggestion: { id: string; counselorId: string; status: ConnectionStatus } | null = null;
+      if (suggestedCounselorId) {
+        // Bai sic de xuat phai ton tai + role therapist.
+        const suggestedRows = await db
+          .select({ id: users.id, role: users.role })
+          .top(1)
+          .from(users)
+          .where(and(eq(users.id, suggestedCounselorId), isNull(users.deletedAt)));
+        if (!suggestedRows[0] || suggestedRows[0].role !== 'therapist') {
+          throw AppError.notFound('tham van vien de xuat');
+        }
+
+        const suggestionId = generateConnectionRequestId();
+        await db.insert(connectionRequests).values({
+          id: suggestionId,
+          clientId: request.clientId,
+          counselorId: suggestedCounselorId,
+          status: 'awaiting_client',
+          message: request.message ?? null,
+          proposedAt: request.proposedAt ?? null,
+          respondedAt: null,
+          declineReason: null,
+          sessionId: null,
+          raceGroupId: null,
+          raceExpiresAt: null,
+          racePosition: null,
+          origin: 'supervisor',
+          reviewedBy: actor.id,
+          reviewedAt: nowIso,
+          reviewNote: reason,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        suggestion = { id: suggestionId, counselorId: suggestedCounselorId, status: 'awaiting_client' };
+
+        // Audit cho request de xuat.
+        await audit.record({
+          actorId: actor.id,
+          action: 'suggest',
+          entity: 'connection_request',
+          entityId: suggestionId,
+          metadata: {
+            clientId: request.clientId,
+            counselorId: suggestedCounselorId,
+            sourceRequestId: id,
+          },
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      }
+
+      // 3. Alert cho client.
+      await db.insert(alerts).values({
+        id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        clientId: request.clientId,
+        counselorId: request.counselorId,
+        severity: suggestion ? 'medium' : 'medium',
+        type: suggestion ? 'connection_suggested' : 'connection_declined',
+        title: suggestion
+          ? 'Giám sát viên đã đề xuất tham vấn viên khác cho bạn'
+          : 'Yêu cầu kết nối của bạn chưa được duyệt',
+        description: suggestion
+          ? `Lý do: ${reason}. Bạn có thể đồng ý hoặc từ chối đề xuất này.`
+          : `Lý do: ${reason}. Bạn có thể gửi yêu cầu tới tham vấn viên khác.`,
+        triggeredAt: nowIso,
+        status: 'pending',
+        assignedTo: request.clientId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      // 4. Audit request goc.
+      await audit.record({
+        actorId: actor.id,
+        action: 'reject',
+        entity: 'connection_request',
+        entityId: id,
+        metadata: {
+          clientId: request.clientId,
+          counselorId: request.counselorId,
+          suggestedCounselorId: suggestedCounselorId ?? null,
+          suggestionRequestId: suggestion?.id ?? null,
+          reasonLength: reason.length,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await findRequest(id);
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+          declineReason: updated!.declineReason,
+          reviewedAt: updated!.reviewedAt,
+          reviewNote: updated!.reviewNote,
+        },
+        suggestion,
+      });
+    }),
+  );
+
+  /**
+   * POST /api/v1/connection-requests/:id/client-accept-suggestion
+   * Client xac nhan de xuat cua supervisor → gan bai sic + tao chat thread.
+   */
+  router.post(
+    '/:id/client-accept-suggestion',
+    requireAuth,
+    CLIENT_ONLY,
+    clinicalLimiter,
+    validate({ params: idParamSchema }),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      const actorId = req.user!.id;
+
+      const request = await findRequest(id);
+      if (!request) throw AppError.notFound('yeu cau ket noi');
+
+      const err = assertCanClientAcceptSuggestion(request, actorId);
+      if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
+
+      const nowIso = new Date().toISOString();
+
+      // 1. Request -> accepted.
+      await db
+        .update(connectionRequests)
+        .set({ status: 'accepted', respondedAt: nowIso, updatedAt: nowIso })
+        .where(eq(connectionRequests.id, id));
+
+      // 2. Gan bai sic cho client.
+      await db
+        .update(clientProfiles)
+        .set({ assignedCounselorId: request.counselorId, updatedAt: nowIso })
+        .where(eq(clientProfiles.userId, request.clientId));
+
+      // 3. Tao chat thread (non-fatal).
+      let chatThread: Awaited<ReturnType<ChatService['getOrCreateThread']>> | null = null;
+      try {
+        chatThread = await chatService.getOrCreateThread(request.clientId, request.counselorId);
+      } catch (err) {
+        logger.warn(
+          { err, clientId: request.clientId, counselorId: request.counselorId },
+          'Client accept suggestion: getOrCreateThread failed',
+        );
+      }
+
+      // 4. Cancel peer pending cung client.
+      const peerPendingRows = await db
+        .select({ id: connectionRequests.id })
+        .from(connectionRequests)
+        .where(
+          and(
+            eq(connectionRequests.clientId, request.clientId),
+            ne(connectionRequests.id, id),
+            eq(connectionRequests.status, 'pending'),
+            isNull(connectionRequests.deletedAt),
+          ),
+        );
+      const peerPending = peerPendingRows.map((p) => p.id);
+      if (peerPending.length > 0) {
+        await db
+          .update(connectionRequests)
+          .set({ status: 'cancelled', respondedAt: nowIso, updatedAt: nowIso })
+          .where(
+            and(
+              eq(connectionRequests.clientId, request.clientId),
+              ne(connectionRequests.id, id),
+              eq(connectionRequests.status, 'pending'),
+            ),
+          );
+      }
+
+      // 5. Alert cho client.
+      const counselorName = (await findUserFullName(request.counselorId)) ?? 'Tham vấn viên';
+      await db.insert(alerts).values({
+        id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        clientId: request.clientId,
+        counselorId: request.counselorId,
+        severity: 'low',
+        type: 'connection_accepted',
+        title: `${counselorName} đã được chấp nhận yêu cầu kết nối`,
+        description: 'Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.',
+        triggeredAt: nowIso,
+        status: 'pending',
+        assignedTo: request.clientId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+
+      // 6. Audit.
+      await audit.record({
+        actorId,
+        action: 'accept',
+        entity: 'connection_request',
+        entityId: id,
+        metadata: {
+          clientId: request.clientId,
+          counselorId: request.counselorId,
+          via: 'client_accepted_suggestion',
+          peerCancelledCount: peerPending.length,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await findRequest(id);
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          counselorName,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+        },
+        peerCancelled: peerPending,
+        chatThreadId: chatThread?.id ?? null,
+      });
+    }),
+  );
+
+  /**
+   * POST /api/v1/connection-requests/:id/client-reject-suggestion
+   * Client tu choi de xuat cua supervisor → `status='cancelled'`.
+   */
+  router.post(
+    '/:id/client-reject-suggestion',
+    requireAuth,
+    CLIENT_ONLY,
+    clinicalLimiter,
+    validate({ params: idParamSchema }),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      const actorId = req.user!.id;
+
+      const request = await findRequest(id);
+      if (!request) throw AppError.notFound('yeu cau ket noi');
+
+      const err = assertCanClientRejectSuggestion(request, actorId);
+      if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
+
+      const nowIso = new Date().toISOString();
+      await db
+        .update(connectionRequests)
+        .set({ status: 'cancelled', respondedAt: nowIso, updatedAt: nowIso })
+        .where(eq(connectionRequests.id, id));
+
+      await audit.record({
+        actorId,
+        action: 'cancel',
+        entity: 'connection_request',
+        entityId: id,
+        metadata: {
+          clientId: request.clientId,
+          counselorId: request.counselorId,
+          by: 'client',
+          via: 'rejected_suggestion',
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      const updated = await findRequest(id);
+      res.json({
+        request: {
+          id: updated!.id,
+          counselorId: updated!.counselorId,
+          status: updated!.status,
+          respondedAt: updated!.respondedAt,
+        },
+      });
+    }),
+  );
+
+  /**
    * POST /api/v1/connection-requests/:id/accept
    * Counselor accept yeu cau.
+   *
+   * Phase D: DUONG CU BI CHAN. Viec gan bai toan cho bai sic la quyet dinh
+   * cua giam sat vien — neu bai toan tu accept, kenh duyet bi bo qua.
+   * Bac si chi con the decline (tu choi) de giam sat vien xem xet lai.
    *
    * Phase 1 implementation (khong LLM):
    *  - Set status=accepted, respondedAt=now.
@@ -364,6 +1027,12 @@ export function createConnectionRequestsRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const { id } = req.params as { id: string };
       const actorId = req.user!.id;
+
+      // Chan duong cu: bac si khong duoc tu nhan client.
+      const selfAcceptErr = assertCounselorCannotSelfAccept(req.user!.role);
+      if (selfAcceptErr) {
+        throw new AppError(ERROR_CODES.FORBIDDEN, selfAcceptErr);
+      }
 
       const request = await findRequest(id);
       if (!request) throw AppError.notFound('yeu cau ket noi');
@@ -689,6 +1358,10 @@ export function createConnectionRequestsRouter(db: Db): Router {
         .update(connectionRequests)
         .set({ status: 'declined', respondedAt: nowIso, declineReason, updatedAt: nowIso })
         .where(eq(connectionRequests.id, id));
+
+      // Yêu cầu chuyển sang `declined` → client không được thấy counselor này
+      // nữa trong danh sách gợi ý (§6.2). Xoá cache ranking tương ứng.
+      await invalidateMatchCache(request.clientId);
 
       const counselorName = (await findUserFullName(request.counselorId)) ?? req.user!.fullName;
 

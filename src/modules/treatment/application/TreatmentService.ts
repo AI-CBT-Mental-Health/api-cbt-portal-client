@@ -31,14 +31,16 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
   curriculumSessions,
-  curriculumTemplates,
   enrollments,
   handoutSubmissions,
   treatmentCurricula,
+  therapySessions,
   users,
 } from '../../../database/drizzle/schema.js';
 import {
   calculateCurriculumProgress,
+  enrollmentProgressPercent,
+  enrollmentStatusAfterProgress,
   nextSessionAfter,
   recommendCurricula,
   recommendSessionCount,
@@ -49,8 +51,13 @@ import {
 export type CurriculumRow = typeof treatmentCurricula.$inferSelect;
 /** Row `curriculum_sessions` đọc từ DB. */
 export type CurriculumSessionRow = typeof curriculumSessions.$inferSelect;
-/** Row `curriculum_templates` đọc từ DB. */
-export type CurriculumTemplateRow = typeof curriculumTemplates.$inferSelect;
+/**
+ * Row template trong kho chung.
+ *
+ * Phase E: template không còn nằm ở bảng riêng mà là dòng `treatment_curricula`
+ * có `scope='global'` + `isListing=0` (outline lâm sàng do admin soạn).
+ */
+export type CurriculumTemplateRow = typeof treatmentCurricula.$inferSelect;
 /** Row `enrollments` đọc từ DB. */
 export type EnrollmentRow = typeof enrollments.$inferSelect;
 
@@ -69,17 +76,36 @@ export class TreatmentService {
   /**
    * Danh sách curriculum kèm sessions.
    *
+   * @param filter.scope - `global` (kho chung) hoặc `personal` (kho riêng của
+   *   bác sĩ). Không truyền → trả tất cả (dùng cho admin).
    * @param filter.mine - chỉ curriculum do counselor đang đăng nhập soạn.
    * @param filter.counselorId - lọc theo tác giả (ghi đè `mine` nếu có).
    * @param filter.limit - `take` của TypeORM → `.top(limit)`.
+   * @param filter.listing - `true` chỉ lấy khoá học landing (marketing),
+   *   `false` (mặc định) chỉ lấy outline lâm sàng.
    */
   async listCurricula(filter: {
     mine: boolean;
     counselorId?: string;
     actorId: string;
     limit: number;
+    scope?: 'global' | 'personal';
+    /**
+     * Lọc theo cờ landing (marketing).
+     *
+     * Mặc định `false` — outline lâm sàng. Khoá học landing (`is_listing=1`)
+     * sống chung bảng sau Phase E nhưng KHÔNG phải curriculum lâm sàng: bác sĩ
+     * không clone/giao chúng cho bệnh nhân, và admin không muốn thấy chúng xen
+     * giữa thư viện template. Landing đọc qua endpoint riêng `/courses`.
+     */
+    listing?: boolean;
   }): Promise<CurriculumWithSessions[]> {
     const conditions = [isNull(treatmentCurricula.deletedAt)];
+
+    if (filter.scope) conditions.push(eq(treatmentCurricula.scope, filter.scope));
+
+    // Mặc định loại khoá học landing — chỉ endpoint landing yêu cầu `listing`.
+    conditions.push(eq(treatmentCurricula.isListing, filter.listing ?? false));
 
     // `mine` và `counselorId` cùng lọc theo `authorCounselorId` — `counselorId`
     // ưu tiên vì cụ thể hơn.
@@ -168,12 +194,23 @@ export class TreatmentService {
     };
   }
 
-  /** Template curriculum để clone. */
+  /**
+   * Template curriculum để clone — kho chung.
+   *
+   * Phase E: template là dòng `treatment_curricula` có `scope='global'` và
+   * `isListing=0` (outline lâm sàng của hệ thống CBT).
+   */
   async listTemplates(): Promise<CurriculumTemplateRow[]> {
     return this.db
       .select()
-      .from(curriculumTemplates)
-      .where(isNull(curriculumTemplates.deletedAt));
+      .from(treatmentCurricula)
+      .where(
+        and(
+          isNull(treatmentCurricula.deletedAt),
+          eq(treatmentCurricula.scope, 'global'),
+          eq(treatmentCurricula.isListing, false),
+        ),
+      );
   }
 
   /* -------------------------------------------------------------- sessions */
@@ -252,6 +289,15 @@ export class TreatmentService {
       agenda: string[];
     }>;
     authorCounselorId: string | null;
+    /**
+     * Kho đích — Phase E.
+     *
+     * `global` — kho chung do admin soạn (bác sĩ chỉ xem + sao chép).
+     * `personal` — kho riêng của bác sĩ (sửa/xoá được).
+     *
+     * Mặc định `personal` để không vô tình đẩy bản của bác sĩ lên kho chung.
+     */
+    scope?: 'global' | 'personal';
   }): Promise<CurriculumWithSessions> {
     const id = `cur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const now = new Date().toISOString();
@@ -273,6 +319,12 @@ export class TreatmentService {
         source: params.source,
         templateId: null,
         authorCounselorId: params.authorCounselorId,
+        // Phase E — curriculum do bác sĩ tự soạn nằm ở kho riêng
+        // (`scope='personal'`); admin soạn kho chung (`scope='global'`).
+        // Không set → DB default `'global'` → bản của bác sĩ sẽ lọt vào kho
+        // chung của mọi bác sĩ.
+        scope: params.scope ?? 'personal',
+        isListing: false,
         createdAt: now,
         updatedAt: now,
       });
@@ -297,30 +349,52 @@ export class TreatmentService {
   }
 
   /**
-   * Clone curriculum template.
+   * Clone curriculum từ kho chung (scope='global') về kho của actor.
    *
-   * `sessions` của template nằm trong cột `ntext` (JSON) — parse trước khi
-   * dùng.
+   * Phase E: template nằm trong chính bảng `treatment_curricula`, sessions nằm
+   * ở bảng `curriculum_sessions` (không còn cột JSON `sessions` như cũ).
+   *
+   * @param templateId - id curriculum nguồn (`scope='global'`, `is_listing=0`).
+   * @param authorCounselorId - tác giả của bản clone.
+   * @param scope - kho đích: bác sĩ clone về `'personal'`, admin clone trong
+   *   kho chung thì giữ `'global'` (nếu không, bản nhân bản sẽ biến mất khỏi
+   *   thư viện admin ngay sau khi tạo).
    */
-  async cloneTemplate(templateId: string, authorCounselorId: string | null): Promise<{
+  async cloneTemplate(
+    templateId: string,
+    authorCounselorId: string | null,
+    scope: 'global' | 'personal' = 'personal',
+  ): Promise<{
     curriculum: CurriculumWithSessions;
   }> {
     const rows = await this.db
       .select()
       .top(1)
-      .from(curriculumTemplates)
-      .where(and(eq(curriculumTemplates.id, templateId), isNull(curriculumTemplates.deletedAt)));
+      .from(treatmentCurricula)
+      .where(
+        and(
+          eq(treatmentCurricula.id, templateId),
+          isNull(treatmentCurricula.deletedAt),
+          eq(treatmentCurricula.scope, 'global'),
+          // Chỉ clone được outline lâm sàng — khoá học landing (marketing)
+          // không phải nguồn template cho bác sĩ.
+          eq(treatmentCurricula.isListing, false),
+        ),
+      );
 
     const template = rows[0];
     if (!template) throw AppError.notFound('curriculum template');
 
-    const rawSessions = parseJsonArray<{
-      number?: number;
-      title?: string;
-      durationMin?: number | null;
-      objectives?: string[];
-      agenda?: string[];
-    }>(template.sessions);
+    const sourceSessions = await this.db
+      .select()
+      .from(curriculumSessions)
+      .where(
+        and(
+          eq(curriculumSessions.curriculumId, templateId),
+          isNull(curriculumSessions.deletedAt),
+        ),
+      )
+      .orderBy(asc(curriculumSessions.number));
 
     const id = `cur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const now = new Date().toISOString();
@@ -328,38 +402,40 @@ export class TreatmentService {
     await withTx(async (tx) => {
       await tx.insert(treatmentCurricula).values({
         id,
-        title: template.name,
+        title: template.title,
         shortTitle: template.shortTitle,
-        summary: template.description,
-        targetSpecialty: JSON.stringify(parseJsonArray<string>(template.targetSpecialty)),
+        summary: template.summary,
+        targetSpecialty: template.targetSpecialty,
         minSeverity: template.minSeverity,
         maxSeverity: template.maxSeverity,
-        populationSuitability: JSON.stringify(
-          parseJsonArray<string>(template.populationSuitability),
-        ),
-        sessionCount: template.sessionCount,
+        populationSuitability: template.populationSuitability,
+        sessionCount: sourceSessions.length || template.sessionCount,
         sessionDurationMin: template.sessionDurationMin,
-        format: 'video',
-        techniques: JSON.stringify(parseJsonArray<string>(template.techniques)),
+        format: template.format,
+        techniques: template.techniques,
         source: template.source,
         templateId,
         authorCounselorId,
+        // Bản sao của bác sĩ nằm ở kho riêng; admin nhân bản trong kho chung
+        // thì giữ `scope='global'` (không thì bản clone biến mất khỏi thư viện).
+        scope,
+        isListing: false,
         createdAt: now,
         updatedAt: now,
       });
 
-      if (rawSessions.length > 0) {
+      if (sourceSessions.length > 0) {
         await tx.insert(curriculumSessions).values(
-          rawSessions.map((s, index) => {
+          sourceSessions.map((s, index) => {
             const number = s.number ?? index + 1;
             return {
               id: `cs-${id}-${number}`,
               curriculumId: id,
               number,
-              title: s.title ?? `Buoi ${number}`,
+              title: s.title,
               durationMin: s.durationMin ?? template.sessionDurationMin,
-              objectives: JSON.stringify(s.objectives ?? []),
-              agenda: JSON.stringify(s.agenda ?? []),
+              objectives: s.objectives ?? JSON.stringify([]),
+              agenda: s.agenda ?? JSON.stringify([]),
               createdAt: now,
               updatedAt: now,
             };
@@ -544,6 +620,97 @@ export class TreatmentService {
       .from(enrollments)
       .where(and(eq(enrollments.clientId, clientId), isNull(enrollments.deletedAt)))
       .orderBy(desc(enrollments.createdAt));
+  }
+
+  /**
+   * Tính lại `enrollments.progress` sau khi 1 buổi hẹn hoàn thành.
+   *
+   * Phase E — trước đây `progress` chỉ được set `0` lúc enroll và không bao
+   * giờ cập nhật lại, nên bệnh nhân luôn thấy 0% dù đã học xong nhiều buổi.
+   *
+   * Công thức: `số buổi đã hoàn thành / tổng số buổi của curriculum × 100`.
+   * Buổi đếm từ `therapy_sessions` (`status='completed'`) — cùng nguồn với
+   * lịch thực tế, khác với `handout_submissions` (bài nộp) vốn không phải
+   * mốc "hoàn thành buổi".
+   *
+   * Khi đạt 100% → chuyển `status` sang `'completed'` (`CK_en_status` cho
+   * phép `active` / `completed` / `paused` / `dropped`).
+   *
+   * @returns số % mới, hoặc `null` nếu không có enrollment tương ứng.
+   */
+  async recomputeEnrollmentProgress(params: {
+    clientId: string;
+    curriculumId: string;
+  }): Promise<number | null> {
+    const enrollmentRows = await this.db
+      .select()
+      .top(1)
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.clientId, params.clientId),
+          eq(enrollments.curriculumId, params.curriculumId),
+          isNull(enrollments.deletedAt),
+        ),
+      )
+      .orderBy(desc(enrollments.createdAt));
+
+    const enrollment = enrollmentRows[0];
+    if (!enrollment) return null;
+
+    // Tổng số buổi của curriculum — ưu tiên số session thực tế trong DB.
+    const curriculumRows = await this.db
+      .select()
+      .top(1)
+      .from(treatmentCurricula)
+      .where(
+        and(
+          eq(treatmentCurricula.id, params.curriculumId),
+          isNull(treatmentCurricula.deletedAt),
+        ),
+      );
+    const curriculum = curriculumRows[0];
+    if (!curriculum) return null;
+
+    const sessionRows = await this.db
+      .select({ id: curriculumSessions.id })
+      .from(curriculumSessions)
+      .where(
+        and(
+          eq(curriculumSessions.curriculumId, params.curriculumId),
+          isNull(curriculumSessions.deletedAt),
+        ),
+      );
+    const total = sessionRows.length || curriculum.sessionCount || 1;
+
+    const completedRows = await this.db
+      .select({ id: therapySessions.id })
+      .from(therapySessions)
+      .where(
+        and(
+          eq(therapySessions.clientId, params.clientId),
+          eq(therapySessions.courseId, params.curriculumId),
+          eq(therapySessions.status, 'completed'),
+          isNull(therapySessions.deletedAt),
+        ),
+      );
+    const completed = completedRows.length;
+
+    const progress = enrollmentProgressPercent(total, completed);
+    const now = new Date().toISOString();
+
+    await this.db
+      .update(enrollments)
+      .set({
+        progress,
+        // Đạt 100% → đánh dấu hoàn thành. Ngược lại giữ `active` (trừ khi
+        // bác sĩ đã chủ động `paused` / `dropped` thì không tự đổi).
+        status: enrollmentStatusAfterProgress(enrollment.status, progress),
+        updatedAt: now,
+      })
+      .where(eq(enrollments.id, enrollment.id));
+
+    return progress;
   }
 
   /* ---------------------------------------------------------------- private */

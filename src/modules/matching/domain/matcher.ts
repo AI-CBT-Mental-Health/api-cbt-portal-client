@@ -21,14 +21,19 @@
  * Nguồn: Provider Guide p.11 (populationSuitability, crisisCompetent, maxSeverity).
  */
 
-/** Mức trừ điểm khi bác sĩ không đạt một tiêu chí — thay vì loại bỏ hẳn. */
-export interface Penalties {
+/**
+ * Mức trừ điểm khi bác sĩ không đạt một tiêu chí — thay vì loại bỏ hẳn.
+ *
+ * Dùng `type` (không phải `interface`) để TypeScript cấp implicit index
+ * signature — `Object.values(penalties)` suy ra `number[]` thay vì `any[]`.
+ */
+export type Penalties = {
   specialty: number;
   population: number;
   crisis: number;
   availability: number;
   format: number;
-}
+};
 
 export interface MatchableCounselor {
   id: string;
@@ -192,9 +197,7 @@ export function rankCounselors<T extends MatchableCounselor>(
 
 /** Ngược của `SEVERITY_ORDER`: rank → tên chuẩn, để báo cáo bằng chữ. */
 function severityName(rank: number): string {
-  const entry = (Object.entries(SEVERITY_ORDER) as [string, number][]).find(
-    ([, r]) => r === rank,
-  );
+  const entry = Object.entries<number>(SEVERITY_ORDER).find(([, r]) => r === rank);
   return entry?.[0] ?? 'moderate';
 }
 

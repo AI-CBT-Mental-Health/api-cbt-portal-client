@@ -176,8 +176,10 @@ export function createCounselorsRouter(db: Db): Router {
   /** GET /api/v1/counselors/match/ranked — xep hang theo 7 trong so.
    *
    * Phase 6 (§6.2): loai bo counselor ma client da tung tu choi (status='declined')
-   * de tranh goi y lai nguoi do. Ap dung ngay sau khi rank de khong anh huong
-   * thu tu va `limit` — rank rong, roi moi filter declined.
+   * de tranh goi y lai nguoi do.
+   *
+   * THỨ TỰ: filter `declined` → rank → limit. Lọc trước khi limit để client
+   * luôn nhận được đủ `limit` gợi ý (lọc sau sẽ làm thiếu).
    */
   router.get(
     '/match/ranked',
@@ -257,31 +259,41 @@ export function createCounselorsRouter(db: Db): Router {
           const populations =
             q.populations.length > 0 ? q.populations : suggestPopulations(intakeText, ageGroup);
 
-          const ranked = rankCounselors(counselors, {
-            specialtyNeeded,
-            phq9Score: effectivePhq9,
-            gad7Score: effectiveGad7,
-            crisis: effectiveCrisis,
-            populations,
-            preferredFormat: q.preferredFormat,
-          });
-
           // §6.2 Exclude declined counselors for this client.
           // Query 1 lan cac counselorId ma clientId da decline; loai khoi list.
           // Note: counselor da duoc ASSIGN qua claim/reassign van hien (co the la
           // nguoi tot nhat cho case nay) — chi `declined` bi loai.
+          //
+          // THỨ TỰ QUAN TRỌNG: loại `declined` TRƯỚC khi rank + limit. Nếu
+          // rank/limit trước rồi mới filter thì client có thể nhận về ít hơn
+          // `limit` counselor (vd limit=5, 1 counselor đã decline → còn 4).
           const declinedIds = new Set(await service.listDeclinedCounselorIds(targetClientId));
-          const filtered =
+          const eligibleCounselors =
             declinedIds.size > 0
-              ? ranked.filter((c) => !declinedIds.has(c.id))
-              : ranked;
+              ? counselors.filter((c) => !declinedIds.has(c.id))
+              : counselors;
+
+          const ranked = rankCounselors(
+            eligibleCounselors,
+            {
+              specialtyNeeded,
+              phq9Score: effectivePhq9,
+              gad7Score: effectiveGad7,
+              crisis: effectiveCrisis,
+              populations,
+              preferredFormat: q.preferredFormat,
+            },
+            // Phải truyền `q.limit` — nếu bỏ trống, `rankCounselors` dùng
+            // default 5 và `?limit=` của client bị bỏ qua hoàn toàn.
+            q.limit,
+          );
 
           // `concerns` / `penaltyTotal` là đánh giá nội bộ dành cho supervisor
           // và therapist khi duyệt. Gửi cho client sẽ vô tình ám chỉ bác sĩ
           // "không đủ chuyên môn" — gây lo lắng mà không giúp họ chọn.
           const canSeeConcerns =
             viewerRole === 'supervisor' || viewerRole === 'therapist' || viewerRole === 'admin';
-          const serialized = filtered.map((c) => {
+          const serialized = ranked.map((c) => {
             const { concerns, penaltyTotal, requiresSupervision, breakdown, ...rest } = c;
             return canSeeConcerns
               ? { ...rest, concerns, penaltyTotal, requiresSupervision, breakdown }

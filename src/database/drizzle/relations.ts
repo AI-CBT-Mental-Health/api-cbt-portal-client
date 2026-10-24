@@ -77,9 +77,6 @@ export const relations = defineRelations(schema, (r) => ({
     client: r.one.users({ from: r.connectionRequests.clientId, to: r.users.id }),
     counselor: r.one.users({ from: r.connectionRequests.counselorId, to: r.users.id }),
   },
-  counselorApprovals: {
-    counselor: r.one.users({ from: r.counselorApprovals.counselorId, to: r.users.id }),
-  },
   counselorKeys: {
     counselor: r.one.users({ from: r.counselorKeys.counselorId, to: r.users.id }),
   },
@@ -197,7 +194,6 @@ export const relations = defineRelations(schema, (r) => ({
     clientConnectionRequests: r.many.connectionRequests({ from: r.users.id, to: r.connectionRequests.clientId }),
     clientSuicideRiskAssessments: r.many.suicideRiskAssessments({ from: r.users.id, to: r.suicideRiskAssessments.clientId }),
     clientTherapySessions: r.many.therapySessions({ from: r.users.id, to: r.therapySessions.clientId }),
-    counselorApprovals: r.many.counselorApprovals({ from: r.users.id, to: r.counselorApprovals.counselorId }),
     counselorCaseConceptualizations: r.many.caseConceptualizations({ from: r.users.id, to: r.caseConceptualizations.counselorId }),
     counselorChatThreads: r.many.chatThreads({ from: r.users.id, to: r.chatThreads.counselorId }),
     counselorConnectionRequests: r.many.connectionRequests({ from: r.users.id, to: r.connectionRequests.counselorId }),

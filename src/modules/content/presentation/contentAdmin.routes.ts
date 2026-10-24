@@ -37,7 +37,6 @@ import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService
 import { type Db, withTx } from '../../../database/db.js';
 import {
   articles,
-  courses,
   counselorProfiles,
   crisisResources,
   faq,
@@ -121,7 +120,6 @@ const WRITABLE_TABLES = {
   handouts: handoutDefinitions,
   partners,
   testimonials,
-  courses,
   counselors: counselorProfiles,
   platform_stats: platformStats,
   crisis_resources: crisisResources,
@@ -147,7 +145,6 @@ const JSON_COLUMNS: Record<TableName, readonly string[]> = {
   handouts: ['fields'],
   partners: [],
   testimonials: [],
-  courses: ['outcomes'],
   counselors: ['specialty', 'languages', 'certifications'],
   platform_stats: [],
   crisis_resources: ['languages'],
@@ -324,50 +321,6 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
         rating: z.number().int().min(1).max(5).optional(),
         avatar: z.string().max(500).nullable().optional(),
         imagePublicId: z.string().max(200).nullable().optional(),
-      })
-      .strict(),
-  },
-
-  courses: {
-    key: 'courses',
-    create: z
-      .object({
-        title: z.string().min(1).max(500),
-        subtitle: z.string().max(500).nullable().optional(),
-        image: z.string().max(500).nullable().optional(),
-        imagePublicId: z.string().max(200).nullable().optional(),
-        price: z.number().int().min(0).default(0),
-        priceLabel: z.string().max(100).nullable().optional(),
-        originalPrice: z.string().max(100).nullable().optional(),
-        category: z.string().max(100).nullable().optional(),
-        level: z.string().max(100).nullable().optional(),
-        description: z.string().max(4000).nullable().optional(),
-        outcomes: z.array(z.string()).nullable().optional(),
-        duration: z.string().max(100).nullable().optional(),
-        sessions: z.number().int().nullable().optional(),
-        certificate: z.boolean().default(false),
-        featured: z.boolean().default(false),
-        counselorId: z.string().max(64).nullable().optional(),
-      })
-      .strict(),
-    update: z
-      .object({
-        title: z.string().min(1).max(500).optional(),
-        subtitle: z.string().max(500).nullable().optional(),
-        image: z.string().max(500).nullable().optional(),
-        imagePublicId: z.string().max(200).nullable().optional(),
-        price: z.number().int().min(0).optional(),
-        priceLabel: z.string().max(100).nullable().optional(),
-        originalPrice: z.string().max(100).nullable().optional(),
-        category: z.string().max(100).nullable().optional(),
-        level: z.string().max(100).nullable().optional(),
-        description: z.string().max(4000).nullable().optional(),
-        outcomes: z.array(z.string()).nullable().optional(),
-        duration: z.string().max(100).nullable().optional(),
-        sessions: z.number().int().nullable().optional(),
-        certificate: z.boolean().optional(),
-        featured: z.boolean().optional(),
-        counselorId: z.string().max(64).nullable().optional(),
       })
       .strict(),
   },

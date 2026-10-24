@@ -22,7 +22,6 @@ import {
   resolveUnreadBucket,
   type ChatSenderRole,
   type ChatThreadKind,
-  type UnreadBucket,
 } from './chatSupervision.js';
 
 /** Gioi han do dai body message. ADR-002 §F Q5. */

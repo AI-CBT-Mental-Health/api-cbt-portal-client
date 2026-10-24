@@ -53,7 +53,7 @@ export type RangeCheck = {
 };
 
 /**
- * 30 ràng buộc enum — tập giá trị rời rạc.
+ * 28 ràng buộc enum — tập giá trị rời rạc.
  *
  * Đây là danh mục chuẩn cho entity: mỗi union type khai báo trong
  * `src/database/entities/` phải khớp đúng một dòng ở đây.
@@ -77,12 +77,6 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
     column: 'severity',
     values: ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'],
     nullable: true,
-  },
-  {
-    table: 'counselor_approvals',
-    constraint: 'CK_ca_status',
-    column: 'status',
-    values: ['pending', 'approved', 'rejected'],
   },
   {
     table: 'phq9_assessments',
@@ -266,7 +260,7 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
 ] as const;
 
 /**
- * 15 ràng buộc miền số — biểu thức SQL Server dùng nguyên văn.
+ * 16 ràng buộc miền số — biểu thức SQL Server dùng nguyên văn.
  *
  * Giữ dạng biểu thức (không tách min/max) vì có ràng buộc ghép nhiều cột
  * (`CK_tr_mood`).
@@ -336,6 +330,12 @@ export const RANGE_CHECKS: readonly RangeCheck[] = [
     table: 'enrollments',
     constraint: 'CK_en_progress',
     expression: 'progress >= 0 AND progress <= 100',
+  },
+  {
+    // Giá landing của khoá học (VND) — không được âm.
+    table: 'treatment_curricula',
+    constraint: 'CK_tc_price',
+    expression: 'price >= 0',
   },
   {
     table: 'quizzes',

@@ -135,7 +135,7 @@ export class IntakeService {
         .update(clientIntakes)
         .set({
           phq9Score: score,
-          phq9Severity: phq9SeverityFromScore(score).severity as IntakeSeverity,
+          phq9Severity: phq9SeverityFromScore(score).severity,
           phq9Crisis: crisis,
           gad7Score: input.gad7Score ?? null,
           intakeText: input.intakeText ?? null,
@@ -157,7 +157,7 @@ export class IntakeService {
       id,
       clientId,
       phq9Score: score,
-      phq9Severity: phq9SeverityFromScore(score).severity as IntakeSeverity,
+      phq9Severity: phq9SeverityFromScore(score).severity,
       phq9Crisis: crisis,
       gad7Score: input.gad7Score ?? null,
       intakeText: input.intakeText ?? null,

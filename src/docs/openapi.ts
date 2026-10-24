@@ -367,7 +367,11 @@ export const openApiSpec: OpenApiSpec = {
       get: { tags: ['Content'], summary: 'Danh sach bai viet', responses: { 200: okJson({ type: 'object' }) } },
     },
     '/courses': {
-      get: { tags: ['Content'], summary: 'Khoang giao duc trucuyen', responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Content'],
+        summary: 'Chuong trinh tri lieu tren landing (doc tu treatment_curricula)',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
     '/crisis-resources': {
       get: { tags: ['Content'], summary: 'Duong day khan cap', responses: { 200: okJson({ type: 'object' }) } },
@@ -383,7 +387,6 @@ export const openApiSpec: OpenApiSpec = {
     '/partners': { get: { tags: ['Content'], summary: 'Doi tac', responses: { 200: okJson({ type: 'object' }) } } },
     '/stats': { get: { tags: ['Content'], summary: 'Chi so nen tang', responses: { 200: okJson({ type: 'object' }) } } },
     '/testimonials': { get: { tags: ['Content'], summary: 'Cam nhan benh nhan', responses: { 200: okJson({ type: 'object' }) } } },
-    '/curriculum-templates': { get: { tags: ['Content'], summary: 'Curriculum mau', responses: { 200: okJson({ type: 'object' }) } } },
     '/admins': { get: { tags: ['Content'], summary: 'Danh sach admin', responses: { 200: okJson({ type: 'object' }) } } },
 
     // ─── Counselors ──────────────────────────────────────────────────

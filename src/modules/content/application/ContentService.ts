@@ -44,9 +44,7 @@ import { and, asc, eq, isNull, type SQL } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import {
   articles,
-  courses,
   crisisResources,
-  curriculumTemplates,
   faq,
   handoutDefinitions,
   howItWorks,
@@ -63,6 +61,10 @@ const POSITION_TABLES: ReadonlySet<string> = new Set(['faq', 'how_it_works']);
 /**
  * Allowlist bảng public được phép đọc.
  *
+ * Phase E: bảng `courses` (marketing landing) đã được gộp vào
+ * `treatment_curricula` (`is_listing = 1`), nên không còn entry riêng — landing
+ * đọc qua route riêng `/courses` trong `content.routes.ts`.
+ *
  * Dùng `as const` để giữ literal type từng bảng, nhờ đó `list()` suy ra
  * được kiểu row cụ thể khi caller truyền tên bảng hợp lệ — không cần `any`.
  */
@@ -73,9 +75,7 @@ const CONTENT_TABLES = {
   handouts: handoutDefinitions,
   partners,
   testimonials,
-  courses,
   platform_stats: platformStats,
-  curriculum_templates: curriculumTemplates,
   crisis_resources: crisisResources,
 } as const;
 

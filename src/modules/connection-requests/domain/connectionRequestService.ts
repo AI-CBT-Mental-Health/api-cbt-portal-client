@@ -18,16 +18,27 @@ export const MAX_PENDING_PER_CLIENT = 3;
 
 export type ConnectionStatus =
   | 'pending'
+  | 'approved'
+  | 'awaiting_client'
   | 'accepted'
   | 'declined'
   | 'cancelled'
   | 'terminated';
+
+/** Ai mở yêu cầu kết nối. */
+export type ConnectionOrigin = 'client' | 'supervisor';
 
 export interface ConnectionRequestLike {
   id: string;
   clientId: string;
   counselorId: string;
   status: ConnectionStatus;
+  /** Ai mở yêu cầu — `client` tự chọn, `supervisor` đề xuất bác sĩ khác. */
+  origin?: ConnectionOrigin;
+  /** Giám sát viên đã duyệt (NULL = chưa ai duyệt). */
+  reviewedBy?: string | null;
+  /** Thời điểm duyệt (NULL = chưa ai duyệt). */
+  reviewedAt?: string | null;
 }
 
 export interface CreateRequestInput {
@@ -77,6 +88,110 @@ export function assertCanRespond(
   }
   if (request.status !== 'pending') {
     return `Yeu cau khong o trang thai pending (hien tai: ${request.status})`;
+  }
+  return null;
+}
+
+/**
+ * Phase D — Supervisor duyet yeu cau ket noi.
+ *
+ * ## Vì sao cần rule riêng
+ *
+ * Truoc Phase D, bac si tu `accept` yeu cau cua client — viec gan chuyen vien
+ * bi trao cho bac si, dung khi ai cung lam duoc. Bai toan lam sang vai
+ * giang Vien (counselor) khong co chuyen nghiep lam sang con ro. Bay gio
+ * supervisor la nguoi QUYET DINH bai toan phan cong, dua tren ho so danh gia
+ * (PHQ-9 / GAD-7) va chuyen mon cua bai toan.
+ *
+ * ## Quy tac
+ *
+ * 1. Chi `supervisor` / `admin` duoc duyet.
+ * 2. Chi duoc duyet request dang `pending` — request da qua `approved` /
+ *    `declined` / `awaiting_client` thi khong duyet lai duoc (tranh 2 nguoi
+ *    cung quyet dinh cho 1 yeu cau).
+ * 3. CHI DUOC DUET MOT LAN — `reviewed_at` khac NULL la da duoc review, cho
+ *    du la trang thai `pending` (trung hop supervisor A duyet roi rollback
+ *    thu cong trong DB) thi cung chan.
+ *
+ * @param request - yeu cau can duyet
+ * @param actor - thong tin nguoi thuc hien
+ * @returns `null` neu OK, hoac thong bao loi
+ */
+export function assertCanSupervisorReview(
+  request: ConnectionRequestLike,
+  actor: { id: string; role: 'client' | 'therapist' | 'supervisor' | 'admin' },
+): string | null {
+  if (actor.role !== 'supervisor' && actor.role !== 'admin') {
+    return 'Chi giám sát viên hoặc admin mới duyệt được yêu cầu kết nối';
+  }
+  if (request.status !== 'pending') {
+    return `Yêu cầu không ở trạng thái chờ duyệt (hiện tại: ${request.status})`;
+  }
+  if (request.reviewedAt != null) {
+    return 'Yêu cầu này đã được duyệt trước đó — mỗi yêu cầu chỉ duyệt một lần';
+  }
+  return null;
+}
+
+/**
+ * Phase D — Client xác nhận đề xuất của supervisor.
+ *
+ * Yêu cầu do supervisor đề xuất (`origin='supervisor'`) ở trạng thái
+ * `awaiting_client` chờ client đồng ý. Client KHÔNG được tự duyệt request
+ * `origin='client'` — nếu không, luồng duyệt của supervisor coi như không
+ * tồn tại.
+ */
+export function assertCanClientAcceptSuggestion(
+  request: ConnectionRequestLike,
+  actorId: string,
+): string | null {
+  if (request.clientId !== actorId) {
+    return 'Chỉ người gửi yêu cầu mới xác nhận được đề xuất';
+  }
+  if (request.status !== 'awaiting_client') {
+    return `Yêu cầu không ở trạng thái chờ client xác nhận (hiện tại: ${request.status})`;
+  }
+  if (request.origin !== 'supervisor') {
+    return 'Yêu cầu này không phải đề xuất từ giám sát viên';
+  }
+  return null;
+}
+
+/**
+ * Phase D — Client tu choi de xuat cua supervisor.
+ *
+ * Client khong duoc "tu choi" request cua chinh minh o trang thai
+ * `pending` — do `assertCanCancel` lo. Rieng de xuat supervisor thi client
+ * duoc tu choi va chuyen request sang `cancelled`.
+ */
+export function assertCanClientRejectSuggestion(
+  request: ConnectionRequestLike,
+  actorId: string,
+): string | null {
+  if (request.clientId !== actorId) {
+    return 'Chỉ người gửi yêu cầu mới từ chối được đề xuất';
+  }
+  if (request.status !== 'awaiting_client') {
+    return `Yêu cầu không ở trạng thái chờ client xác nhận (hiện tại: ${request.status})`;
+  }
+  if (request.origin !== 'supervisor') {
+    return 'Yêu cầu này không phải đề xuất từ giám sát viên';
+  }
+  return null;
+}
+
+/**
+ * Phase D — Chan duong cua: bac si KHONG duoc tu nhan client.
+ *
+ * Viec gan bai toan la quyet dinh cua supervisor. Neu bai toan tu `accept`,
+ * kenh duyet bi bo qua hoan toan va `client_profiles.assigned_counselor_id`
+ * bi ghi truc tiep boi bac si — dung thu muc tieu cua Phase D.
+ */
+export function assertCounselorCannotSelfAccept(
+  actorRole: 'client' | 'therapist' | 'supervisor' | 'admin',
+): string | null {
+  if (actorRole === 'therapist') {
+    return 'Bác sĩ không thể tự nhận bệnh nhân. Yêu cầu phải được giám sát viên duyệt trước.';
   }
   return null;
 }

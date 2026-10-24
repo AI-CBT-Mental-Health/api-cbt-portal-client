@@ -5,7 +5,7 @@
  *  - 4 demo accounts: 1 admin, 1 counselor, 2 client
  *  - 10 bảng content marketing (homepage + admin CMS): articles, faq,
  *    how_it_works, handouts, partners, testimonials, platform_stats,
- *    crisis_resources, courses, curriculum_templates
+ *    crisis_resources, treatment_curricula (kho chung + landing)
  *  - KHÔNG seed: counselors, clients, sessions, alerts, exercises,
  *    mood_logs, quiz_assignments, recurring_rules, enrollments, ...
  *  - Tất cả cột image / avatar / logo = null (text-only theo yêu cầu).
@@ -37,15 +37,15 @@ import { env } from '../../config/env.js';
 import { closeDb, getDbSync, type Db } from '../db.js';
 import {
   articles,
-  courses,
   crisisResources,
-  curriculumTemplates,
+  curriculumSessions,
   faq,
   handoutDefinitions,
   howItWorks,
   partners,
   platformStats,
   testimonials,
+  treatmentCurricula,
   users,
 } from '../drizzle/schema.js';
 import { encodeJson } from './json.js';
@@ -104,15 +104,15 @@ const DEMO_ACCOUNTS = [
  */
 const CONTENT_TABLES = [
   articles,
-  courses,
   crisisResources,
-  curriculumTemplates,
+  curriculumSessions,
   faq,
   handoutDefinitions,
   howItWorks,
   partners,
   platformStats,
   testimonials,
+  treatmentCurricula,
 ] as const;
 
 /* ─── main seed function ────────────────────────────────────────────── */
@@ -216,12 +216,15 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   }
   counts.articles = feArticles.length;
 
-  // ─── 4. Courses (homepage Khoa hoc section + /admin/courses-marketing) ──
+  // ─── 4. Courses (homepage Chương trình trị liệu) ─────────────────
+  //
+  // Phase E: bảng `courses` đã gộp vào `treatment_curricula` với
+  // `is_listing = 1` (landing) — admin chỉ quản lý 1 nơi.
   const feCourses = readFe<{ courses: Array<Record<string, unknown> & { id: string }> }>(
     'courses',
   ).courses;
   if (feCourses.length > 0) {
-    await db.insert(courses).values(
+    await db.insert(treatmentCurricula).values(
       feCourses.map((c) => ({
         id: c.id,
         title: toText(c.title),
@@ -233,14 +236,24 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
         originalPrice: toText(c.originalPrice) || null,
         category: toText(c.category) || null,
         level: toText(c.level) || null,
-        description: toText(c.description) || null,
+        summary: toText(c.description) || null,
         // `outcomes` là `simple-json` ở bản TypeORM → cột `ntext`
         outcomes: encodeJson(c.outcomes ?? null),
-        duration: toText(c.duration) || null,
-        sessions: optionalInt(c.sessions) ?? null,
+        durationLabel: toText(c.duration) || null,
+        sessionCount: optionalInt(c.sessions) ?? 1,
         certificate: Boolean(c.certificate),
         featured: Boolean(c.featured),
-        counselorId: null, // chưa gán TVV cụ thể
+        marketingCounselorId: null, // chưa gán TVV cụ thể
+        // Khoá học landing: `scope='global'` + `is_listing=1`.
+        scope: 'global',
+        isListing: true,
+        minSeverity: 'mild',
+        maxSeverity: 'severe',
+        sessionDurationMin: 50,
+        format: 'video',
+        targetSpecialty: encodeJson([]),
+        populationSuitability: encodeJson([]),
+        techniques: encodeJson([]),
         createdAt: now,
         updatedAt: now,
       })),
@@ -429,31 +442,65 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   }
   counts.crisisResources = feHotlines.length;
 
-  // ─── 12. Curriculum templates (thư viện mẫu cho counselor clone) ──
+  // ─── 12. Curriculum templates (kho chung cho bác sĩ clone) ─────────
+  //
+  // Phase E: template không còn ở bảng riêng — là dòng `treatment_curricula`
+  // có `scope='global'` + `is_listing=0`. Sessions nằm ở `curriculum_sessions`.
   const feTemplates = readFe<{
     templates: Array<Record<string, unknown> & { id: string }>;
   }>('curriculum-templates').templates;
   if (feTemplates.length > 0) {
-    await db.insert(curriculumTemplates).values(
-      feTemplates.map((t) => ({
-        id: toText(t.id),
-        name: toText(t.name),
-        shortTitle: toText(t.shortTitle) || null,
-        description: toText(t.description) || null,
-        sessionCount: Number(t.sessionCount ?? 1),
-        sessionDurationMin: Number(t.sessionDurationMin ?? 50),
-        minSeverity: toText(t.minSeverity) || 'mild',
-        maxSeverity: toText(t.maxSeverity) || 'severe',
-        // 4 cột `simple-json` → `ntext`
-        targetSpecialty: encodeJson(t.targetSpecialty ?? null),
-        populationSuitability: encodeJson(t.populationSuitability ?? null),
-        techniques: encodeJson(t.techniques ?? null),
-        source: toText(t.source) || null,
-        sessions: encodeJson(t.sessions ?? null),
-        createdAt: now,
-        updatedAt: now,
-      })),
-    );
+    const templateRows = feTemplates.map((t) => ({
+      id: toText(t.id),
+      title: toText(t.name),
+      shortTitle: toText(t.shortTitle) || null,
+      summary: toText(t.description) || null,
+      sessionCount: Number(t.sessionCount ?? 1),
+      sessionDurationMin: Number(t.sessionDurationMin ?? 50),
+      minSeverity: toText(t.minSeverity) || 'mild',
+      maxSeverity: toText(t.maxSeverity) || 'severe',
+      // 4 cột `simple-json` → `ntext`
+      targetSpecialty: encodeJson(t.targetSpecialty ?? null),
+      populationSuitability: encodeJson(t.populationSuitability ?? null),
+      techniques: encodeJson(t.techniques ?? null),
+      source: toText(t.source) || null,
+      format: 'video',
+      scope: 'global',
+      isListing: false,
+      price: 0,
+      certificate: false,
+      featured: false,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    await db.insert(treatmentCurricula).values(templateRows);
+
+    // Sessions: fixture có `sessions` là JSON array trong 1 field.
+    const sessionRows = feTemplates.flatMap((t) => {
+      const raw = t.sessions;
+      if (!Array.isArray(raw)) return [];
+      const curriculumId = toText(t.id);
+      return raw.map((s, index) => {
+        const session = (s ?? {}) as Record<string, unknown>;
+        const number = Number(session.number ?? index + 1);
+        return {
+          id: `cs-${curriculumId}-${number}`,
+          curriculumId,
+          number,
+          title: toText(session.title) || `Buổi ${number}`,
+          durationMin: optionalInt(session.durationMin) ?? Number(t.sessionDurationMin ?? 50),
+          objectives: encodeJson(session.objectives ?? []),
+          agenda: encodeJson(session.agenda ?? []),
+          createdAt: now,
+          updatedAt: now,
+        };
+      });
+    });
+
+    if (sessionRows.length > 0) {
+      await db.insert(curriculumSessions).values(sessionRows);
+    }
   }
   counts.curriculumTemplates = feTemplates.length;
 

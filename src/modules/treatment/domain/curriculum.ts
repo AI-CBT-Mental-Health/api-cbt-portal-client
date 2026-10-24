@@ -220,6 +220,48 @@ export function calculateCurriculumProgress(
   return Math.min(100, Math.round((completed / total) * 100));
 }
 
+/**
+ * Tinh % tien do cua 1 enrollment tu so buoi da hoan thanh.
+ *
+ * Phase E — `enrollments.progress` truoc day chi duoc set `0` luc enroll va
+ * khong bao gio cap nhat lai, nen benh nhan luon thay 0% du da hoc xong nhieu
+ * buoi. Ham nay la nguon su that cho ca service (ghi DB) va test.
+ *
+ * @param totalSessions - tong so buoi cua curriculum (>= 1).
+ * @param completedSessions - so buoi da hoan thanh.
+ * @returns phan tram (0..100).
+ */
+export function enrollmentProgressPercent(
+  totalSessions: number,
+  completedSessions: number,
+): number {
+  const total = Math.max(1, Math.trunc(totalSessions) || 1);
+  const completed = Math.max(0, Math.trunc(completedSessions) || 0);
+  if (completed >= total) return 100;
+  return Math.round((completed / total) * 100);
+}
+
+/**
+ * Trang thai enrollment sau khi tinh lai tien do.
+ *
+ * Dat 100% -> `completed`. Nguoc lai giu nguyen trang thai hien tai
+ * (`active` / `paused` / `dropped`) — khong tu hoi sinh buoi dang `paused`.
+ */
+export function enrollmentStatusAfterProgress(
+  currentStatus: string,
+  progress: number,
+): 'active' | 'completed' | 'paused' | 'dropped' {
+  if (progress >= 100) return 'completed';
+  if (
+    currentStatus === 'paused' ||
+    currentStatus === 'dropped' ||
+    currentStatus === 'completed'
+  ) {
+    return currentStatus;
+  }
+  return 'active';
+}
+
 export interface SessionCountRecommendation {
   recommended: number;
   min: number;

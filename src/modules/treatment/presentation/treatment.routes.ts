@@ -38,6 +38,14 @@ const listSchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
+  /**
+   * Phase E — lọc theo kho:
+   *  - `global` — kho chung do admin soạn (bác sĩ chỉ xem + sao chép).
+   *  - `personal` — kho riêng của bác sĩ (sửa/xoá được).
+   *
+   * Không truyền → trả tất cả (admin dùng).
+   */
+  scope: z.enum(['global', 'personal']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
@@ -154,6 +162,7 @@ export function createTreatmentRouter(db: Db): Router {
             counselorId: q.counselorId,
             actorId: req.user!.id,
             limit: q.limit,
+            scope: q.scope,
           });
           return { curricula };
         },
@@ -279,6 +288,9 @@ export function createTreatmentRouter(db: Db): Router {
           agenda: s.agenda,
         })),
         authorCounselorId: req.user?.id ?? null,
+        // Phase E — admin soạn kho chung (bác sĩ clone về kho riêng), bác sĩ
+        // tự soạn thì vào kho riêng của họ.
+        scope: req.user?.role === 'admin' ? 'global' : 'personal',
       });
 
       await audit.record({
@@ -306,7 +318,13 @@ export function createTreatmentRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const templateId = req.params.templateId as string;
 
-      const { curriculum } = await service.cloneTemplate(templateId, req.user?.id ?? null);
+      // Phase E — admin nhân bản trong kho chung (`scope='global'`), bác sĩ
+      // clone về kho riêng (`scope='personal'`).
+      const { curriculum } = await service.cloneTemplate(
+        templateId,
+        req.user?.id ?? null,
+        req.user?.role === 'admin' ? 'global' : 'personal',
+      );
 
       await audit.record({
         actorId: req.user?.id ?? null,

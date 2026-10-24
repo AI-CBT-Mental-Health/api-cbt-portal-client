@@ -9,6 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateCurriculumProgress,
+  enrollmentProgressPercent,
+  enrollmentStatusAfterProgress,
   extractSessionObjectives,
   nextSessionAfter,
   populationMatches,
@@ -298,6 +300,63 @@ describe('calculateCurriculumProgress', () => {
     ];
     // 1/8 = 12.5 -> 13
     expect(calculateCurriculumProgress(curriculum, done)).toBe(13);
+  });
+});
+
+describe('enrollmentProgressPercent — Phase E cap nhat enrollments.progress', () => {
+  it('0/8 -> 0%', () => {
+    expect(enrollmentProgressPercent(8, 0)).toBe(0);
+  });
+
+  it('4/8 -> 50%', () => {
+    expect(enrollmentProgressPercent(8, 4)).toBe(50);
+  });
+
+  it('1/8 -> 13% (lam tron)', () => {
+    expect(enrollmentProgressPercent(8, 1)).toBe(13);
+  });
+
+  it('het buoi -> 100%', () => {
+    expect(enrollmentProgressPercent(8, 8)).toBe(100);
+  });
+
+  it('vuot qua tong so buoi -> cat tren 100%', () => {
+    expect(enrollmentProgressPercent(8, 12)).toBe(100);
+  });
+
+  it('tong so buoi = 0 -> khong chia cho 0, tra 100% khi da hoan thanh', () => {
+    expect(enrollmentProgressPercent(0, 0)).toBe(0);
+    expect(enrollmentProgressPercent(0, 1)).toBe(100);
+  });
+
+  it('so buoi am -> chuan hoa ve 0', () => {
+    expect(enrollmentProgressPercent(8, -3)).toBe(0);
+  });
+
+  it('gia tri thuc phan -> bo qua phan thap', () => {
+    expect(enrollmentProgressPercent(8, 4.7)).toBe(50);
+  });
+});
+
+describe('enrollmentStatusAfterProgress', () => {
+  it('dat 100% -> completed', () => {
+    expect(enrollmentStatusAfterProgress('active', 100)).toBe('completed');
+  });
+
+  it('chua du 100% va dang active -> giu active', () => {
+    expect(enrollmentStatusAfterProgress('active', 50)).toBe('active');
+  });
+
+  it('da paused -> giu paused (khong tu hoi sinh)', () => {
+    expect(enrollmentStatusAfterProgress('paused', 50)).toBe('paused');
+  });
+
+  it('da dropped -> giu dropped', () => {
+    expect(enrollmentStatusAfterProgress('dropped', 50)).toBe('dropped');
+  });
+
+  it('da completed thi giu completed', () => {
+    expect(enrollmentStatusAfterProgress('completed', 100)).toBe('completed');
   });
 });
 

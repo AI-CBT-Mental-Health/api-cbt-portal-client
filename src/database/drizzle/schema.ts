@@ -7,16 +7,16 @@
  * Nguồn: `drizzle-kit pull` trên DB `cbt_portal` (schema `dbo`).
  * Regenerate: `npm run db:pull` (xem `drizzle.config.ts`).
  */
-import { users, refreshTokens, adminProfiles, counselorProfiles, supervisorProfiles, clientProfiles, counselorApprovals, counselorKeys, supervisorCounselor, connectionRequests } from './tables/identity.js';
+import { users, refreshTokens, adminProfiles, counselorProfiles, supervisorProfiles, clientProfiles, counselorKeys, supervisorCounselor, connectionRequests } from './tables/identity.js';
 import { phq9Assessments, phq9Responses, gad7Assessments, gad7Responses, suicideRiskAssessments, safetyPlans, clientIntakes } from './tables/assessments.js';
 import { quizzes, quizQuestions, quizAssignments, quizAttempts } from './tables/quizzes.js';
 import { handoutDefinitions, handoutSubmissions } from './tables/handouts.js';
-import { treatmentCurricula, curriculumTemplates, curriculumSessions, enrollments, recurringRules, therapySessions, maintenancePlans } from './tables/treatment.js';
+import { treatmentCurricula, curriculumSessions, enrollments, recurringRules, therapySessions, maintenancePlans } from './tables/treatment.js';
 import { abcRecords, thoughtRecords, problemLists, problemSolvingRecords, moodLogs, behavioralActivations, exposureHierarchies, relaxationPracticeLogs, caseConceptualizations } from './tables/clinical.js';
 import { alerts } from './tables/alerts.js';
 import { exercises } from './tables/exercises.js';
 import { chatThreads, chatMessages, chatSystemEvents } from './tables/chat.js';
-import { articles, faq, howItWorks, homeVideos, partners, testimonials, platformStats, courses } from './tables/content.js';
+import { articles, faq, howItWorks, homeVideos, partners, testimonials, platformStats } from './tables/content.js';
 import { notificationLogs, notificationPreferences } from './tables/notifications.js';
 import { auditLogs, rateLimitSettings, dataRetentionPolicies, deletionRequests, crisisResources } from './tables/operations.js';
 import {
@@ -57,7 +57,6 @@ export const schema = {
   counselorProfiles,
   supervisorProfiles,
   clientProfiles,
-  counselorApprovals,
   counselorKeys,
   supervisorCounselor,
   connectionRequests,
@@ -75,7 +74,6 @@ export const schema = {
   handoutDefinitions,
   handoutSubmissions,
   treatmentCurricula,
-  curriculumTemplates,
   curriculumSessions,
   enrollments,
   recurringRules,
@@ -102,7 +100,6 @@ export const schema = {
   partners,
   testimonials,
   platformStats,
-  courses,
   notificationLogs,
   notificationPreferences,
   auditLogs,

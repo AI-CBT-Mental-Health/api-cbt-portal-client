@@ -8,7 +8,7 @@
  * Regenerate: `npm run db:pull` (xem `drizzle.config.ts`).
  */
 
-import { mssqlTable, nvarchar, datetime2, date, int, ntext, primaryKey, foreignKey, index, check } from 'drizzle-orm/mssql-core';
+import { mssqlTable, nvarchar, datetime2, date, int, ntext, bit, primaryKey, foreignKey, index, check } from 'drizzle-orm/mssql-core';
 import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
@@ -40,6 +40,43 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 	 * `treatment_curricula`.
 	 */
 	scope: nvarchar({ length: 16 }).default("global").notNull(),
+	/**
+	 * `true` — khoá học "landing" (marketing): hiển thị ở tab Chương trình
+	 * trị liệu trên trang chủ, có giá / ảnh bìa / kết quả đạt được.
+	 *
+	 * `false` — khoá học lâm sàng (treatment outline) dùng cho bệnh nhân.
+	 *
+	 * Cột này thay cho bảng `courses` marketing đã bị gộp (Phase E).
+	 */
+	isListing: bit("is_listing").default(false).notNull(),
+	/* ── Cột marketing (gộp từ bảng `courses`, Phase E) ──────────────── */
+
+	/** Phụ đề hiển thị trên thẻ landing. */
+	subtitle: nvarchar({ length: 500 }),
+	/** Ảnh bìa khoá học (URL CDN). */
+	image: nvarchar({ length: 500 }),
+	/** Public ID Cloudinary của ảnh bìa. */
+	imagePublicId: nvarchar("image_public_id", { length: 200 }),
+	/** Giá (VND). 0 = miễn phí. */
+	price: int().default(0).notNull(),
+	/** Nhãn giá hiển thị, vd "1.200.000đ". */
+	priceLabel: nvarchar("price_label", { length: 100 }),
+	/** Giá gạch ngang (giá trước khi giảm). */
+	originalPrice: nvarchar("original_price", { length: 100 }),
+	/** Danh mục hiển thị, vd "Trầm cảm". */
+	category: nvarchar({ length: 100 }),
+	/** Trình độ, vd "Cơ bản". */
+	level: nvarchar({ length: 100 }),
+	/** Nhãn thời lượng hiển thị, vd "8 tuần". */
+	durationLabel: nvarchar("duration_label", { length: 100 }),
+	/** Kết quả đạt được — JSON array string. */
+	outcomes: ntext(),
+	/** Có cấp chứng chỉ hay không. */
+	certificate: bit().default(false).notNull(),
+	/** Khoá học nổi bật trên landing. */
+	featured: bit().default(false).notNull(),
+	/** Bác sĩ phụ trách chương trình landing (không phải tác giả curriculum). */
+	marketingCounselorId: nvarchar("marketing_counselor_id", { length: 64 }),
 }, (table) => [
 	primaryKey({ columns: [table.id], name: "PK_0ba862e6c1be1b82fce48451336"}),
 	foreignKey({
@@ -56,27 +93,7 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 	/** Lọc kho chung / kho riêng — truy vấn nóng của trang quản lý bài giảng. */
 	index("IDX_tc_scope").on(table.scope, table.authorCounselorId),
 	check("CK_tc_scope", sql`([scope]='global' OR [scope]='personal')`),
-]);
-
-export const curriculumTemplates = mssqlTable("curriculum_templates", {
-	id: nvarchar({ length: 64 }).notNull(),
-	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
-	name: nvarchar({ length: 255 }).notNull(),
-	shortTitle: nvarchar("short_title", { length: 255 }),
-	description: nvarchar({ length: 4000 }),
-	sessionCount: int("session_count").default(1).notNull(),
-	sessionDurationMin: int("session_duration_min").default(50).notNull(),
-	minSeverity: nvarchar("min_severity", { length: 32 }).default("mild").notNull(),
-	maxSeverity: nvarchar("max_severity", { length: 32 }).default("severe").notNull(),
-	targetSpecialty: ntext("target_specialty"),
-	populationSuitability: ntext("population_suitability"),
-	techniques: ntext(),
-	source: nvarchar({ length: 500 }),
-	sessions: ntext(),
-}, (table) => [
-	primaryKey({ columns: [table.id], name: "PK_53e308efb928aa0a7768f34c232"}),
+	check("CK_tc_price", sql`([price]>=(0))`),
 ]);
 
 export const curriculumSessions = mssqlTable("curriculum_sessions", {

@@ -311,12 +311,21 @@ export class CounselorsService {
    * Shape trả về **giữ nguyên** như entity cũ: `targetSpecialty`/
    * `populationSuitability`/`techniques` đã parse thành array, `sessions` là
    * mảng object có `objectives`/`agenda` đã parse.
+   *
+   * Phase E — chỉ lấy outline lâm sàng (`is_listing=0`). Khoá học landing
+   * (`is_listing=1`) là chương trình marketing, không phải curriculum để giao
+   * cho bệnh nhân — không được gợi ý trong `recommend-curricula`.
    */
   async listCurriculaWithSessions(): Promise<Record<string, unknown>[]> {
     const curricula = await this.db
       .select()
       .from(treatmentCurricula)
-      .where(isNull(treatmentCurricula.deletedAt));
+      .where(
+        and(
+          isNull(treatmentCurricula.deletedAt),
+          eq(treatmentCurricula.isListing, false),
+        ),
+      );
 
     if (curricula.length === 0) return [];
 

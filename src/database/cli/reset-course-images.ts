@@ -14,7 +14,7 @@ import { logger } from '../../core/logger/logger.js';
 async function main(): Promise<void> {
   const db = getDbSync();
   const result = await db.execute(sql`
-    UPDATE courses
+    UPDATE treatment_curricula
        SET image = NULL,
            image_public_id = NULL
      WHERE image_public_id LIKE 'mind-portal/seed/courses/%'

@@ -19,14 +19,14 @@
  * cột trong DB), nên client không cần sửa adapter.
  */
 import { Router } from 'express';
-import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 
 import { asyncHandler } from '../../../core/http/validate.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
 import { ContentService, type ContentTableName } from '../application/ContentService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { type Db } from '../../../database/db.js';
-import { quizQuestions } from '../../../database/drizzle/schema.js';
+import { quizQuestions, treatmentCurricula } from '../../../database/drizzle/schema.js';
 
 /** Shape of a how-it-works step returned to the client. */
 interface HowItWorksStepDto {
@@ -111,14 +111,56 @@ export function createContentRouter(db: Db): Router {
   );
 
   resource('/articles', 'articles', 'articles');
-  resource('/courses', 'courses', 'courses');
   resource('/crisis-resources', 'crisis_resources', 'hotlines');
   resource('/handouts', 'handouts', 'handouts');
   resource('/faq', 'faq', 'faqs');
   resource('/partners', 'partners', 'partners');
   resource('/stats', 'platform_stats', 'stats');
   // Lưu ý: '/testimonials' đã được khai báo riêng phía trên để mask tên/avatar.
-  resource('/curriculum-templates', 'curriculum_templates', 'templates');
+
+  /**
+   * GET /api/v1/courses — khoá học landing (marketing) cho trang chủ.
+   *
+   * Phase E: bảng `courses` đã bị gộp vào `treatment_curricula` với cột
+   * `is_listing = 1`. Route này đọc trực tiếp bảng đó và trả về **đúng shape
+   * cũ** để FE landing (`useCourses` → `CoursesTabs`) không phải sửa.
+   *
+   * `outcomes` là cột `ntext` JSON → parse thành mảng string.
+   * `sessions` (số buổi) lấy từ `session_count`; `duration` là nhãn hiển thị
+   * (`duration_label`).
+   */
+  router.get(
+    '/courses',
+    asyncHandler(async (_req, res) => {
+      const rows = await db
+        .select()
+        .from(treatmentCurricula)
+        .where(and(isNull(treatmentCurricula.deletedAt), eq(treatmentCurricula.isListing, true)))
+        .orderBy(desc(treatmentCurricula.featured), asc(treatmentCurricula.createdAt));
+
+      const courses = rows.map((c) => ({
+        id: c.id,
+        title: c.title,
+        subtitle: c.subtitle,
+        image: c.image,
+        imagePublicId: c.imagePublicId,
+        price: c.price,
+        priceLabel: c.priceLabel,
+        originalPrice: c.originalPrice,
+        category: c.category,
+        level: c.level,
+        description: c.summary,
+        outcomes: parseJsonArray<string>(c.outcomes),
+        duration: c.durationLabel,
+        sessions: c.sessionCount,
+        certificate: c.certificate,
+        featured: c.featured,
+        counselorId: c.marketingCounselorId,
+      }));
+
+      res.json({ courses });
+    }),
+  );
 
   // Question bank — chỉ đọc. Counselor cần xem câu hỏi trong kho chung +
   // câu cá nhân để dùng khi soạn quiz (BankPicker gọi endpoint này).
@@ -190,5 +232,21 @@ function parseJsonObject(raw: string | null): Record<string, unknown> {
       : {};
   } catch {
     return {};
+  }
+}
+
+/**
+ * `ntext` chứa JSON array → mảng string.
+ *
+ * Nuốt lỗi parse và trả `[]` — khoá học landing thiếu `outcomes` vẫn render
+ * được (mảng rỗng), không làm sập trang chủ.
+ */
+function parseJsonArray<T>(raw: string | null): T[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
   }
 }
