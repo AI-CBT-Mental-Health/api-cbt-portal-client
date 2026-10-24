@@ -48,7 +48,8 @@ export function createClientsRouter(db: Db): Router {
 
   // ─── Phase 5A: Claim + Reassign ────────────────────────────────
   //
-  //  - POST /:id/claim        : therapist tu nhan benh nhan chua co counselor.
+  //  - POST /:id/claim        : supervisor/admin gan counselor cho benh nhan
+  //    chua co counselor (Phase D — bac si KHONG tu claim).
   //  - PATCH /:id/assigned-counselor : supervisor/admin reassign counselor
   //    (set counselorId hoac null de go bo counselor).
   //
@@ -63,16 +64,17 @@ export function createClientsRouter(db: Db): Router {
 
   /**
    * POST /api/v1/clients/:id/claim
-   * Therapist tu gan minh lam counselor cho 1 benh nhan dang unassigned.
+   * Gan counselor cho 1 benh nhan dang unassigned.
    *
-   * Role: therapist (va admin/supervisor cung duoc phep — flexible).
+   * Role: **supervisor / admin** (Phase D — bác sĩ KHÔNG tự claim, việc phân
+   * công là quyết định của giám sát viên).
    * Pre-condition: client_profiles.assigned_counselor_id IS NULL.
    * Audit: action='claim', via='self_assign'.
    */
   router.post(
     '/:id/claim',
     requireAuth,
-    roleGuard('therapist', 'supervisor', 'admin'),
+    roleGuard('supervisor', 'admin'),
     generalLimiter,
     validate({ params: idParamSchema }),
     asyncHandler(async (req, res) => {

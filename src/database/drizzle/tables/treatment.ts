@@ -35,16 +35,16 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 	 * `global` — kho chung do admin soạn, bác sĩ chỉ xem và sao chép.
 	 * `personal` — kho riêng của bác sĩ, sửa/xoá được.
 	 *
-	 * Đây là cách project gộp "template chung" và "khoá học của tôi" vào
+	 * Đây là cách project gộp "template chung" và "chương trình giảng dạy của tôi" vào
 	 * một bảng, thay vì tách `curriculum_templates` (kiểu marketing) khỏi
 	 * `treatment_curricula`.
 	 */
 	scope: nvarchar({ length: 16 }).default("global").notNull(),
 	/**
-	 * `true` — khoá học "landing" (marketing): hiển thị ở tab Chương trình
+	 * `true` — chương trình giảng dạy "landing" (marketing): hiển thị ở tab Chương trình
 	 * trị liệu trên trang chủ, có giá / ảnh bìa / kết quả đạt được.
 	 *
-	 * `false` — khoá học lâm sàng (treatment outline) dùng cho bệnh nhân.
+	 * `false` — chương trình giảng dạy lâm sàng (treatment outline) dùng cho bệnh nhân.
 	 *
 	 * Cột này thay cho bảng `courses` marketing đã bị gộp (Phase E).
 	 */
@@ -53,7 +53,7 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 
 	/** Phụ đề hiển thị trên thẻ landing. */
 	subtitle: nvarchar({ length: 500 }),
-	/** Ảnh bìa khoá học (URL CDN). */
+	/** Ảnh bìa chương trình giảng dạy (URL CDN). */
 	image: nvarchar({ length: 500 }),
 	/** Public ID Cloudinary của ảnh bìa. */
 	imagePublicId: nvarchar("image_public_id", { length: 200 }),
@@ -73,7 +73,7 @@ export const treatmentCurricula = mssqlTable("treatment_curricula", {
 	outcomes: ntext(),
 	/** Có cấp chứng chỉ hay không. */
 	certificate: bit().default(false).notNull(),
-	/** Khoá học nổi bật trên landing. */
+	/** Chương trình giảng dạy nổi bật trên landing. */
 	featured: bit().default(false).notNull(),
 	/** Bác sĩ phụ trách chương trình landing (không phải tác giả curriculum). */
 	marketingCounselorId: nvarchar("marketing_counselor_id", { length: 64 }),

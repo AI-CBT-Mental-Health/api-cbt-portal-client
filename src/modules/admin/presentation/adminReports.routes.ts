@@ -47,11 +47,11 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 
 /** Khoảng PHQ-9 — chuẩn Provider Guide p.59 (PHQ9_BANDS trong config/constants.ts). */
 const PHQ9_BUCKETS = [
-  { key: '0-4', min: 0, max: 4, label: '0–4 (minimal)' },
-  { key: '5-9', min: 5, max: 9, label: '5–9 (mild)' },
-  { key: '10-14', min: 10, max: 14, label: '10–14 (moderate)' },
-  { key: '15-19', min: 15, max: 19, label: '15–19 (mod-severe)' },
-  { key: '20-27', min: 20, max: 27, label: '20–27 (severe)' },
+  { key: '0-4', min: 0, max: 4, label: '0–4 (không đáng kể)' },
+  { key: '5-9', min: 5, max: 9, label: '5–9 (nhẹ)' },
+  { key: '10-14', min: 10, max: 14, label: '10–14 (trung bình)' },
+  { key: '15-19', min: 15, max: 19, label: '15–19 (trung bình nặng)' },
+  { key: '20-27', min: 20, max: 27, label: '20–27 (nặng)' },
 ] as const;
 
 /** Cửa sổ KPI "trong 30 ngày gần nhất" cho supervisor. */

@@ -29,6 +29,28 @@ export const MAX_MESSAGE_BODY_LENGTH = 4000;
 export const MESSAGE_LENGTH_WARN_THRESHOLD = 2000;
 
 /**
+ * MSSQL `NULL` literal — dùng cho cột `varbinary` khi giá trị là NULL.
+ *
+ * ## Vì sao KHÔNG dùng `null`
+ *
+ * Driver `node-mssql` suy luận kiểu param từ **giá trị JS**:
+ * `null` → `NVarChar` (xem `mssql/lib/shared.js` → `getTypeByValue`).
+ *
+ * Khi đó MSSQL từ chối implicit conversion:
+ *
+ * > Implicit conversion from data type nvarchar to varbinary is not allowed.
+ *
+ * → **Mọi tin nhắn plaintext đều không lưu được** (cột `ciphertext`/`nonce`
+ * luôn NULL với bản tin thường).
+ *
+ * `sql`NULL`` render thành **literal** `NULL` trong SQL → không có param →
+ * không có vấn đề implicit conversion. Tương đương `undefined` (Drizzle
+ * sẽ emit `default` → NULL) nhưng **tường minh hơn**: đọc code thấy ngay
+ * ý định "ghi NULL", không phải "quên truyền field".
+ */
+const MSSQL_NULL = sql`NULL`;
+
+/**
  * Vai tro nguoi gui trong thread.
  *
  * Re-export tu `chatSupervision.ts` — nguon suy luat duy nhat, tranh 2 noi
@@ -248,8 +270,11 @@ export class ChatService {
       body: body.slice(0, MAX_MESSAGE_BODY_LENGTH),
       clientMessageId: clientMessageId ?? null,
       readAt: null,
-      ciphertext: null,
-      nonce: null,
+      // `ciphertext`/`nonce` la `varbinary` — phai la NULL literal, KHONG phai
+      // `null` (driver se suy luan NVARCHAR -> MSSQL fail implicit conversion).
+      // Xem `MSSQL_NULL` o tren.
+      ciphertext: MSSQL_NULL,
+      nonce: MSSQL_NULL,
       senderPubkeyId: null,
       createdAt: now,
       updatedAt: now,

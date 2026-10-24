@@ -81,7 +81,7 @@ export class TreatmentService {
    * @param filter.mine - chỉ curriculum do counselor đang đăng nhập soạn.
    * @param filter.counselorId - lọc theo tác giả (ghi đè `mine` nếu có).
    * @param filter.limit - `take` của TypeORM → `.top(limit)`.
-   * @param filter.listing - `true` chỉ lấy khoá học landing (marketing),
+   * @param filter.listing - `true` chỉ lấy chương trình giảng dạy landing (marketing),
    *   `false` (mặc định) chỉ lấy outline lâm sàng.
    */
   async listCurricula(filter: {
@@ -93,7 +93,7 @@ export class TreatmentService {
     /**
      * Lọc theo cờ landing (marketing).
      *
-     * Mặc định `false` — outline lâm sàng. Khoá học landing (`is_listing=1`)
+     * Mặc định `false` — outline lâm sàng. Chương trình giảng dạy landing (`is_listing=1`)
      * sống chung bảng sau Phase E nhưng KHÔNG phải curriculum lâm sàng: bác sĩ
      * không clone/giao chúng cho bệnh nhân, và admin không muốn thấy chúng xen
      * giữa thư viện template. Landing đọc qua endpoint riêng `/courses`.
@@ -104,7 +104,7 @@ export class TreatmentService {
 
     if (filter.scope) conditions.push(eq(treatmentCurricula.scope, filter.scope));
 
-    // Mặc định loại khoá học landing — chỉ endpoint landing yêu cầu `listing`.
+    // Mặc định loại chương trình giảng dạy landing — chỉ endpoint landing yêu cầu `listing`.
     conditions.push(eq(treatmentCurricula.isListing, filter.listing ?? false));
 
     // `mine` và `counselorId` cùng lọc theo `authorCounselorId` — `counselorId`
@@ -376,7 +376,7 @@ export class TreatmentService {
           eq(treatmentCurricula.id, templateId),
           isNull(treatmentCurricula.deletedAt),
           eq(treatmentCurricula.scope, 'global'),
-          // Chỉ clone được outline lâm sàng — khoá học landing (marketing)
+          // Chỉ clone được outline lâm sàng — chương trình giảng dạy landing (marketing)
           // không phải nguồn template cho bác sĩ.
           eq(treatmentCurricula.isListing, false),
         ),

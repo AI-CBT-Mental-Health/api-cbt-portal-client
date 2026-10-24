@@ -373,6 +373,68 @@ export const openApiSpec: OpenApiSpec = {
         responses: { 200: okJson({ type: 'object' }) },
       },
     },
+    // ─── Admin ghi chương trình giảng dạy landing ─────────────────────────────────
+    // Phase E: bảng `courses` marketing đã gộp vào `treatment_curricula`
+    // (`is_listing = 1`). Write path nằm ở router riêng (không dùng allowlist
+    // bảng 1-1 của `contentAdmin.routes.ts`) nhưng giữ **đúng tên field cũ**
+    // → FE không phải sửa.
+    '/content-admin/courses': {
+      post: {
+        tags: ['Content'],
+        summary: 'Tao khoa hoc landing moi',
+        description: [
+          'Ghi vao `treatment_curricula` voi `is_listing = 1`, `scope = global`.',
+          '`scope` va `isListing` do server quyet dinh — gui them se bi 422 (mass-assignment).',
+          'Chi role `admin` / `supervisor` duoc ghi.',
+        ].join('\n'),
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['title'],
+          properties: {
+            title: { type: 'string', maxLength: 500 },
+            subtitle: { type: 'string', nullable: true },
+            description: { type: 'string', nullable: true, description: 'Ghi vao cot `summary`' },
+            image: { type: 'string', nullable: true },
+            imagePublicId: { type: 'string', nullable: true },
+            price: { type: 'integer', minimum: 0, default: 0 },
+            priceLabel: { type: 'string', nullable: true },
+            originalPrice: { type: 'string', nullable: true },
+            category: { type: 'string', nullable: true },
+            level: { type: 'string', nullable: true },
+            duration: { type: 'string', nullable: true, description: 'Ghi vao cot `duration_label`' },
+            sessions: { type: 'integer', nullable: true, description: 'Ghi vao cot `session_count`' },
+            outcomes: { type: 'array', items: { type: 'string' }, nullable: true },
+            certificate: { type: 'boolean', default: false },
+            featured: { type: 'boolean', default: false },
+            counselorId: { type: 'string', nullable: true, description: 'Ghi vao cot `marketing_counselor_id`' },
+          },
+        }),
+        responses: { 201: okJson({ type: 'object' }, 'Da tao'), 401: errorResponse, 403: errorResponse, 422: errorResponse },
+      },
+    },
+    '/content-admin/courses/{id}': {
+      put: {
+        tags: ['Content'],
+        summary: 'Sua khoa hoc landing',
+        description: [
+          'Chi doc duoc row `is_listing = 1`. Curriculum lam sang (`is_listing = 0`) tra 404.',
+          'Field khong gui trong body giu nguyen gia tri cu (partial update).',
+        ].join('\n'),
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: jsonBody({ type: 'object', additionalProperties: true }),
+        responses: { 200: okJson({ type: 'object' }), 401: errorResponse, 403: errorResponse, 404: errorResponse, 422: errorResponse },
+      },
+      delete: {
+        tags: ['Content'],
+        summary: 'Xoa mem khoa hoc landing',
+        description: 'Soft delete — dat `deleted_at`. Khoa da enroll van giu du lieu.',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Da xoa' }, 401: errorResponse, 403: errorResponse, 404: errorResponse },
+      },
+    },
     '/crisis-resources': {
       get: { tags: ['Content'], summary: 'Duong day khan cap', responses: { 200: okJson({ type: 'object' }) } },
     },

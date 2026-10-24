@@ -52,6 +52,11 @@ process.env.CSRF_SECRET =
 process.env.KEY_SERVER_SECRET =
   process.env.KEY_SERVER_SECRET ??
   'test-key-server-secret-0123456789abcdefghijklmnopqrstuvwxy';
+// ALIAS_SECRET: HMAC sinh `clientAlias` 4 ky tu cho chat thread.
+// Secret >= 32 ky tu, phai khac cac secret khac.
+process.env.ALIAS_SECRET =
+  process.env.ALIAS_SECRET ??
+  'test-alias-secret-0123456789abcdefghijklmnopqrstuvwxy';
 // Test chay tren HTTP nen cookie khong `Secure` (browser se bo qua cookie
 // Secure tren http://). `sameSite=lax` cho phep goi cross-port cung site.
 process.env.COOKIE_SECURE = process.env.COOKIE_SECURE ?? 'false';

@@ -1,7 +1,7 @@
 /**
  * @file ChatSystemEventsStore — persist system events xuộng DB thay vì
  * in-memory. Trước Phase 10 fix bug 2, store chỉ trong RAM → counselor
- * reload page hoặc restart BE sẽ mất hết "đã giao khoá học/quiz".
+ * reload page hoặc restart BE sẽ mất hết "đã giao chương trình giảng dạy/quiz".
  *
  * Giờ: bảng `chat_system_events` (Drizzle).
  *  - addSystemEvent: insert row mới

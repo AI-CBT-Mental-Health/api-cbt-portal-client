@@ -332,7 +332,7 @@ export const RANGE_CHECKS: readonly RangeCheck[] = [
     expression: 'progress >= 0 AND progress <= 100',
   },
   {
-    // Giá landing của khoá học (VND) — không được âm.
+    // Giá landing của chương trình giảng dạy (VND) — không được âm.
     table: 'treatment_curricula',
     constraint: 'CK_tc_price',
     expression: 'price >= 0',

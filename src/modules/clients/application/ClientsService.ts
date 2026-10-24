@@ -46,6 +46,10 @@ import {
   type Hotline,
 } from '../../safety-plan/domain/safetyPlan.js';
 import { detectCrisis } from '../../crisis/domain/crisisDetector.js';
+import {
+  assertCounselorCannotClaim,
+  type ClaimActorRole,
+} from '../domain/clientsRules.js';
 
 /**
  * Row `safety_plans` thô — 7 cột `ntext` vẫn là chuỗi JSON thô.
@@ -79,6 +83,13 @@ export class ClientsService {
    *
    * Side-effect (ADR-001 §4.3): set `assigned_counselor_id` + huỷ mọi
    * connection request đang `pending` của bệnh nhân.
+   *
+   * Phase D — chỉ `supervisor` / `admin` được claim:
+   * Việc gán bệnh nhân cho bác sĩ là **quyết định của giám sát viên** (xem
+   * `assertCounselorCannotSelfAccept` trong connectionRequestService). Nếu bác
+   * sĩ tự claim thì kênh duyệt của giám sát bị bỏ qua hoàn toàn và
+   * `assigned_counselor_id` bị ghi thẳng bởi bác sĩ — đúng thứ mục tiêu
+   * Phase D loại bỏ.
    */
   async claim(
     clientId: string,
@@ -104,6 +115,13 @@ export class ClientsService {
         ERROR_CODES.CONFLICT,
         `Benh nhan da co counselor (${profile.assignedCounselorId}). Dung PATCH /assigned-counselor de reassign.`,
       );
+    }
+
+    // Phase D — bác sĩ KHÔNG tự nhận bệnh nhân. Chỉ giám sát viên / admin
+    // mới phân công được — bác sĩ chỉ được duyệt qua kênh của giám sát.
+    const claimErr = assertCounselorCannotClaim(actor.role as ClaimActorRole);
+    if (claimErr) {
+      throw new AppError(ERROR_CODES.FORBIDDEN, claimErr);
     }
 
     // Therapist KHÔNG thể claim chính mình.

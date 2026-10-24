@@ -260,7 +260,7 @@ export function createChatRouter(db: Db): Router {
 
   /**
    * POST /api/v1/chat/threads/:id/system-events
-   * Ghi 1 system event vào thread (vd: "đã giao khoá học X"). Cả counselor
+   * Ghi 1 system event vào thread (vd: "đã giao chương trình giảng dạy X"). Cả counselor
    * & client đều đọc được qua GET cùng path. Phase 10 dùng cho in-app
    * feedback khi counselor giao bài ngay trong session chat.
    */

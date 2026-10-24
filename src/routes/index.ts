@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { createAuthRouter } from '../modules/auth/presentation/auth.routes.js';
 import { createContentRouter } from '../modules/content/presentation/content.routes.js';
 import { createContentAdminRouter } from '../modules/content/presentation/contentAdmin.routes.js';
+import { createCoursesAdminRouter } from '../modules/content/presentation/coursesAdmin.routes.js';
 import { createCounselorsRouter } from '../modules/counselors/presentation/counselors.routes.js';
 import { createIntakeRouter } from '../modules/intake/presentation/intake.routes.js';
 import { createClientsRouter } from '../modules/clients/presentation/clients.routes.js';
@@ -175,6 +176,10 @@ export function createV1Router(db: Db): Router {
   router.use('/home-videos', createHomeVideosPublicRouter(db));
   // Admin: CRUD cùng prefix `/content-admin` với các resource khác.
   router.use('/content-admin/home-videos', createHomeVideosAdminRouter(db));
+  // Admin: CRUD chương trình giảng dạy landing. Chương trình giảng dạy đã gộp vào `treatment_curricula`
+  // (Phase E, `is_listing = 1`) nên write path nằm ở router riêng, không dùng
+  // allowlist bảng 1-1 của `contentAdmin.routes.ts`.
+  router.use('/content-admin/courses', createCoursesAdminRouter(db));
 
   return router;
 }

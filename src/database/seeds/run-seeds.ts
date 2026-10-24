@@ -244,7 +244,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
         certificate: Boolean(c.certificate),
         featured: Boolean(c.featured),
         marketingCounselorId: null, // chưa gán TVV cụ thể
-        // Khoá học landing: `scope='global'` + `is_listing=1`.
+        // Chương trình giảng dạy landing: `scope='global'` + `is_listing=1`.
         scope: 'global',
         isListing: true,
         minSeverity: 'mild',

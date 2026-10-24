@@ -119,7 +119,7 @@ export function createContentRouter(db: Db): Router {
   // Lưu ý: '/testimonials' đã được khai báo riêng phía trên để mask tên/avatar.
 
   /**
-   * GET /api/v1/courses — khoá học landing (marketing) cho trang chủ.
+   * GET /api/v1/courses — chương trình giảng dạy landing (marketing) cho trang chủ.
    *
    * Phase E: bảng `courses` đã bị gộp vào `treatment_curricula` với cột
    * `is_listing = 1`. Route này đọc trực tiếp bảng đó và trả về **đúng shape
@@ -238,7 +238,7 @@ function parseJsonObject(raw: string | null): Record<string, unknown> {
 /**
  * `ntext` chứa JSON array → mảng string.
  *
- * Nuốt lỗi parse và trả `[]` — khoá học landing thiếu `outcomes` vẫn render
+ * Nuốt lỗi parse và trả `[]` — chương trình giảng dạy landing thiếu `outcomes` vẫn render
  * được (mảng rỗng), không làm sập trang chủ.
  */
 function parseJsonArray<T>(raw: string | null): T[] {

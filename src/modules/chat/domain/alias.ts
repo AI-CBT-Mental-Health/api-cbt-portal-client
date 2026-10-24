@@ -11,19 +11,20 @@
  */
 import { createHmac, randomBytes } from 'node:crypto';
 
+import { env } from '../../../config/env.js';
+
 /** Alphabet: base32 khong nham lan (bo 0/O/1/I/L). 31 ky tu. */
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 /**
  * Generate alias 4 ky tu tu seed.
  * Su dung HMAC-SHA256 voi ALIAS_SECRET lam key.
+ *
+ * `ALIAS_SECRET` duoc validate trong `config/env.ts` (fail-fast luc startup),
+ * nen khong can check lai o day.
  */
 export function generateAlias(seed: string): string {
-  const secret = process.env.ALIAS_SECRET;
-  if (!secret) {
-    throw new Error('ALIAS_SECRET env var is not set. Generate a random 32+ byte secret and add it to .env');
-  }
-  const mac = createHmac('sha256', secret).update(seed).digest();
+  const mac = createHmac('sha256', env.ALIAS_SECRET).update(seed).digest();
   // 4 bytes dau -> 4 chars
   return Array.from(mac.slice(0, 4))
     .map((b) => ALPHABET[b % ALPHABET.length])

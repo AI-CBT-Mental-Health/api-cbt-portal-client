@@ -81,6 +81,16 @@ const envSchema = z
      */
     KEY_SERVER_SECRET: z.string().min(32, 'KEY_SERVER_SECRET phải >= 32 ký tự'),
 
+    /**
+     * Secret cho HMAC sinh `clientAlias` (alias 4 ký tự hiển thị cho client
+     * trong chat thread). Sinh deterministic: cùng seed → cùng alias.
+     *
+     * PHẢI >= 32 ký tự. Đổi giá trị này sẽ sinh alias khác cho các thread
+     * mới — alias cũ đã lưu trong DB không bị ảnh hưởng (chỉ dùng để hiển
+     * thị, không phải lookup key).
+     */
+    ALIAS_SECRET: z.string().min(32, 'ALIAS_SECRET phải >= 32 ký tự'),
+
     // ─── Notifications (Phase 9) ──────────────────────────────────────
     /**
      * SMTP cho email channel. Mac dinh Gmail SMTP (smtp.gmail.com:587).
@@ -192,6 +202,15 @@ const envSchema = z
         path: ['KEY_SERVER_SECRET'],
         message:
           'KEY_SERVER_SECRET is still a placeholder; replace it with a real secret value in production',
+      });
+    }
+
+    if (env.ALIAS_SECRET.includes('thay_bang') || env.ALIAS_SECRET.toLowerCase().includes('change')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ALIAS_SECRET'],
+        message:
+          'ALIAS_SECRET is still a placeholder; replace it with a real secret value in production',
       });
     }
 

@@ -312,7 +312,7 @@ export class CounselorsService {
    * `populationSuitability`/`techniques` đã parse thành array, `sessions` là
    * mảng object có `objectives`/`agenda` đã parse.
    *
-   * Phase E — chỉ lấy outline lâm sàng (`is_listing=0`). Khoá học landing
+   * Phase E — chỉ lấy outline lâm sàng (`is_listing=0`). Chương trình giảng dạy landing
    * (`is_listing=1`) là chương trình marketing, không phải curriculum để giao
    * cho bệnh nhân — không được gợi ý trong `recommend-curricula`.
    */
