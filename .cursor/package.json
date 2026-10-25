@@ -1,0 +1,12 @@
+{
+  "name": "ecc-cursor-runtime",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Runtime dependencies cho ECC hooks chạy trong Cursor (adapter.js + scripts/hooks/*.js).",
+  "dependencies": {
+    "@iarna/toml": "2.2.5",
+    "ajv": "8.20.0",
+    "js-yaml": "4.3.2",
+    "sql.js": "1.14.2"
+  }
+}
