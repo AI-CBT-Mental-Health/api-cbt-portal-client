@@ -25,8 +25,9 @@ import { eq, like, or } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb } from '../../src/database/db.js';
+import { decodeCursor } from '../../src/core/http/cursor.js';
 import { alerts } from '../../src/database/drizzle/schema.js';
-import { AlertService } from '../../src/modules/alerts/application/AlertService.js';
+import { AlertService, ALERT_CURSOR_SCOPE } from '../../src/modules/alerts/application/AlertService.js';
 
 describe('Pha 3 — alerts (Drizzle)', () => {
   let dbOk = false;
@@ -150,22 +151,22 @@ describe('Pha 3 — alerts (Drizzle)', () => {
 
       // Lọc status.
       const pending = await service.list({ status: 'pending', limit: 50 });
-      const ids = pending.map((a) => a.id);
+      const ids = pending.items.map((a) => a.id);
       expect(ids).toContain('al-test-pending');
       expect(ids).toContain('al-test-no-client');
       expect(ids).not.toContain('al-test-ack');
 
       // Lọc severity.
       const high = await service.list({ severity: 'high', limit: 50 });
-      expect(high.map((a) => a.id)).toEqual(['al-test-pending']);
+      expect(high.items.map((a) => a.id)).toEqual(['al-test-pending']);
 
       // Lọc clientId.
       const forClient = await service.list({ clientId: CLIENT, limit: 50 });
-      expect(forClient.map((a) => a.id).sort()).toEqual(['al-test-ack', 'al-test-pending']);
+      expect(forClient.items.map((a) => a.id).sort()).toEqual(['al-test-ack', 'al-test-pending']);
 
       // `limit` được áp dụng (MSSQL `.top()`).
       const limited = await service.list({ limit: 1 });
-      expect(limited).toHaveLength(1);
+      expect(limited.items).toHaveLength(1);
 
       // Row đã soft-delete không lọt vào kết quả.
       await db
@@ -173,7 +174,78 @@ describe('Pha 3 — alerts (Drizzle)', () => {
         .set({ deletedAt: new Date().toISOString() })
         .where(eq(alerts.id, 'al-test-pending'));
       const afterDelete = await service.list({ clientId: CLIENT, limit: 50 });
-      expect(afterDelete.map((a) => a.id)).not.toContain('al-test-pending');
+      expect(afterDelete.items.map((a) => a.id)).not.toContain('al-test-pending');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  /**
+   * Cursor pagination — trang kế tiếp phải nối tiếp trang trước, không lặp
+   * và không bỏ sót row (đây là điểm khác biệt so với offset pagination).
+   */
+  it('list: cursor pagination nối tiếp trang, không lặp/bỏ sót row', async () => {
+    if (!dbOk) return;
+    const db = await getDb();
+    await cleanup();
+    try {
+      await seedFixtures();
+      const service = new AlertService(db);
+
+      const page1 = await service.list({ limit: 1 });
+      expect(page1.items).toHaveLength(1);
+      expect(page1.nextCursor).not.toBeNull();
+
+      const page2 = await service.list({
+        limit: 1,
+        cursor: decodeCursor(page1.nextCursor ?? undefined, ALERT_CURSOR_SCOPE),
+      });
+      expect(page2.items).toHaveLength(1);
+
+      // Không lặp row giữa 2 trang.
+      expect(page1.items[0]?.id).not.toBe(page2.items[0]?.id);
+
+      // Trang cuối → nextCursor = null.
+      const last = await service.list({ limit: 50 });
+      expect(last.nextCursor).toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  /**
+   * Bug thật #2 — row khác nhau ở tầng sub-millisecond không được bỏ sót.
+   *
+   * Cột là `datetime2(7)` (100ns) nhưng JS `Date` chỉ giữ milli-giây. Nếu
+   * cursor mang giá trị đã cắt cụt thì row có cùng milli-giây nhưng khác
+   * sub-ms sẽ bị loại khỏi mọi trang sau → mất dữ liệu vĩnh viễn.
+   */
+  it('list: phân biệt được row khác nhau ở tầng sub-millisecond', async () => {
+    if (!dbOk) return;
+    const db = await getDb();
+    await cleanup();
+    try {
+      await seedUser(CLIENT, 'client');
+      await db.execute(
+        `INSERT INTO alerts (id, client_id, severity, type, title, status, created_at, updated_at) VALUES ` +
+          `('al-test-sub-1', '${CLIENT}', 'high', 'crisis', 'Sub 1', 'pending', CAST('2026-03-01 10:00:00.1234567' AS datetime2(7)), GETDATE()), ` +
+          `('al-test-sub-2', '${CLIENT}', 'high', 'crisis', 'Sub 2', 'pending', CAST('2026-03-01 10:00:00.1230000' AS datetime2(7)), GETDATE())`,
+      );
+
+      const service = new AlertService(db);
+
+      // Trang đầu chỉ lấy 1 row → row còn lại phải xuất hiện ở trang 2.
+      const page1 = await service.list({ limit: 1 });
+      expect(page1.items).toHaveLength(1);
+      expect(page1.nextCursor).not.toBeNull();
+
+      const page2 = await service.list({
+        limit: 10,
+        cursor: decodeCursor(page1.nextCursor ?? undefined, ALERT_CURSOR_SCOPE),
+      });
+      const ids = page2.items.map((a) => a.id);
+      expect(ids).toContain('al-test-sub-1');
+      expect(ids).toContain('al-test-sub-2');
     } finally {
       await cleanup();
     }

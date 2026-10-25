@@ -25,6 +25,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
+import { decodeCursor } from '../../../core/http/cursor.js';
+import { ALERT_CURSOR_SCOPE } from '../application/AlertService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
@@ -52,6 +54,13 @@ const listSchema = z.object({
   clientId: z.string().max(64).optional(),
   assignedToId: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  /**
+   * Cursor keyset (base64url) — xem `core/http/cursor.ts`.
+   *
+   * Cursor hỏng → `decodeCursor` trả `null` → coi như lấy trang đầu, không
+   * ném lỗi 400 (người dùng bấm "tải lại" sẽ tự về trang đầu).
+   */
+  cursor: z.string().max(512).optional(),
 });
 
 const triageSchema = z.object({
@@ -83,7 +92,12 @@ export function createAlertsRouter(db: Db): Router {
     }),
   );
 
-  /** GET /api/v1/alerts — danh sách, lọc theo trạng thái/mức độ. */
+  /**
+   * GET /api/v1/alerts — danh sách, lọc theo trạng thái/mức độ.
+   *
+   * Cursor pagination: trả `nextCursor` (null = đã hết). FE dùng
+   * `useInfiniteQuery` để nối trang khi cuộn.
+   */
   router.get(
     '/',
     requireAuth,
@@ -92,15 +106,16 @@ export function createAlertsRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof listSchema> }).validatedQuery;
 
-      const rows = await service.list({
+      const page = await service.list({
         status: q.status,
         severity: q.severity,
         clientId: q.clientId,
         assignedToId: q.assignedToId,
         limit: q.limit,
+        cursor: decodeCursor(q.cursor, ALERT_CURSOR_SCOPE),
       });
 
-      res.json({ alerts: rows });
+      res.json({ alerts: page.items, nextCursor: page.nextCursor });
     }),
   );
 

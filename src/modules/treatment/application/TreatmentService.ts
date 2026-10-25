@@ -61,10 +61,20 @@ export type CurriculumTemplateRow = typeof treatmentCurricula.$inferSelect;
 /** Row `enrollments` đọc từ DB. */
 export type EnrollmentRow = typeof enrollments.$inferSelect;
 
-/** Curriculum kèm sessions — shape trả về cho client. */
+/**
+ * Curriculum kèm sessions — shape trả về cho client.
+ *
+ * Các cột JSON (`targetSpecialty`, `populationSuitability`, `techniques`) được
+ * parse thành **mảng** trước khi trả về — cột trong DB là `ntext` (chuỗi
+ * JSON), nhưng FE gọi `.map()` trực tiếp trên các field này. Trả chuỗi raw
+ * làm FE crash (`c.targetSpecialty?.slice(...).map is not a function`).
+ */
 export interface CurriculumWithSessions extends Record<string, unknown> {
   id: string;
   title: string;
+  targetSpecialty: string[];
+  populationSuitability: string[];
+  techniques: string[];
   sessions: CurriculumSessionRow[];
 }
 
@@ -743,6 +753,11 @@ export class TreatmentService {
    *
    * 2 query thay vì join: driver MSSQL không cho `.top()` sau join, và join 1-N
    * sẽ nhân bản row curriculum.
+   *
+   * Các cột JSON (`targetSpecialty`, `populationSuitability`, `techniques`) được
+   * parse thành mảng **ở đây** — đây là điểm duy nhất mọi curriculum đi qua,
+   * nên mọi endpoint trả về đều có shape nhất quán (FE gọi `.map()` trực tiếp
+   * trên các field này).
    */
   private async attachSessions(rows: CurriculumRow[]): Promise<CurriculumWithSessions[]> {
     if (rows.length === 0) return [];
@@ -761,7 +776,17 @@ export class TreatmentService {
       byCurriculum.set(s.curriculumId, list);
     }
 
-    return rows.map((r) => ({ ...r, sessions: byCurriculum.get(r.id) ?? [] }));
+    return rows.map((r) => ({
+      ...r,
+      targetSpecialty: parseJsonArray<string>(r.targetSpecialty as string | null),
+      populationSuitability: parseJsonArray<string>(r.populationSuitability as string | null),
+      techniques: parseJsonArray<string>(r.techniques as string | null),
+      sessions: (byCurriculum.get(r.id) ?? []).map((s) => ({
+        ...s,
+        objectives: parseJsonArray<string>(s.objectives),
+        agenda: parseJsonArray<string>(s.agenda),
+      })),
+    }));
   }
 
   /** Enrollment của curriculum, kèm tên client. */
@@ -809,15 +834,17 @@ export class TreatmentService {
 /**
  * Row curriculum → shape mà `domain/curriculum.ts` mong đợi.
  *
- * `targetSpecialty`/`populationSuitability` là `ntext` (JSON) nên phải parse.
+ * `targetSpecialty`/`populationSuitability` đã được parse thành mảng ở
+ * `attachSessions` → `parseJsonArray` nhận cả mảng lẫn chuỗi nên gọi lại ở
+ * đây vẫn đúng (idempotent).
  */
 function toShape(c: CurriculumWithSessions): CurriculumShape {
   return {
     id: c.id,
     minSeverity: c.minSeverity as string,
     maxSeverity: c.maxSeverity as string,
-    populationSuitability: parseJsonArray<string>(c.populationSuitability as string | null),
-    targetSpecialty: parseJsonArray<string>(c.targetSpecialty as string | null),
+    populationSuitability: parseJsonArray<string>(c.populationSuitability),
+    targetSpecialty: parseJsonArray<string>(c.targetSpecialty),
     format: c.format as string,
     sessionCount: c.sessionCount as number,
     sessions: ((c.sessions ?? [])).map((s) => ({
@@ -832,10 +859,15 @@ function toShape(c: CurriculumWithSessions): CurriculumShape {
 /**
  * `ntext` chứa JSON array → array.
  *
+ * Chấp nhận cả 2 dạng: chuỗi JSON (raw từ DB) và mảng đã parse (khi đi qua
+ * `attachSessions` đã ép sẵn). Nhờ vậy gọi lần 2 không làm mất dữ liệu.
+ *
  * Nuốt lỗi parse: dữ liệu JSON hỏng không được làm sập endpoint danh sách
  * curriculum — phần còn lại vẫn dùng được.
  */
-export function parseJsonArray<T>(raw: string | null | undefined): T[] {
+export function parseJsonArray<T>(raw: string | T[] | null | undefined): T[] {
+  if (raw == null) return [];
+  if (Array.isArray(raw)) return raw;
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);

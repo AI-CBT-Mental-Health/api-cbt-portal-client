@@ -17,6 +17,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { type Db } from '../../../database/db.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
+import { decodeCursor } from '../../../core/http/cursor.js';
+import { CHAT_CURSOR_SCOPE } from '../domain/chatService.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { ChatService, type ChatMessageRecord, type ChatThreadRecord } from '../domain/chatService.js';
@@ -53,6 +55,17 @@ const messagesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+/**
+ * Query của `GET /chat/threads` — cursor pagination (keyset).
+ *
+ * Cursor hỏng → `decodeCursor` trả `null` → coi như lấy trang đầu, không
+ * ném lỗi 400.
+ */
+const threadsQuery = z.object({
+  cursor: z.string().max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 export function createChatRouter(db: Db): Router {
   const router = Router();
   const chatService = new ChatService(db);
@@ -61,26 +74,31 @@ export function createChatRouter(db: Db): Router {
 
   /**
    * GET /api/v1/chat/threads
-   * List threads cua user hien tai.
+   * List threads cua user hien tai (cursor pagination).
    */
   router.get(
     '/threads',
     requireAuth,
+    validate({ query: threadsQuery }),
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
       const role = req.user!.role as 'client' | 'counselor' | 'supervisor';
+      const q = (req as unknown as { validatedQuery: z.infer<typeof threadsQuery> })
+        .validatedQuery;
 
-      const threads = await chatService.listThreads(userId, role);
-      const totalUnread = threads.reduce(
-        (sum, t) =>
-          sum +
-          (role === 'client' ? t.clientUnreadCount : t.counselorUnreadCount),
-        0,
+      const page = await chatService.listThreads(
+        userId,
+        role,
+        decodeCursor(q.cursor, CHAT_CURSOR_SCOPE),
+        q.limit,
       );
+      // Tong unread phai tinh rieng — khi co cursor, `threads` chi chua 1 trang.
+      const totalUnread = await chatService.countUnread(userId, role);
 
       res.json({
-        threads: threads.map(serializeThread),
+        threads: page.threads.map(serializeThread),
         totalUnread,
+        nextCursor: page.nextCursor,
       });
     }),
   );

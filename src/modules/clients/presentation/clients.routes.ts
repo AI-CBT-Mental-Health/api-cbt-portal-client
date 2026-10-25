@@ -14,6 +14,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
+import { decodeCursor } from '../../../core/http/cursor.js';
+import { CLIENT_CURSOR_SCOPE } from '../application/ClientsService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
 import { AppError } from '../../../core/errors/AppError.js';
@@ -44,6 +46,22 @@ export function createClientsRouter(db: Db): Router {
   const idParamSchema = z.object({ id: z.string().min(1).max(64) });
   const reassignSchema = z.object({
     counselorId: z.string().min(1).max(64).nullable(),
+  });
+
+  /**
+   * Query của `GET /clients` — cursor pagination (keyset) + lọc.
+   *
+   * `limit` bị giới hạn [1, 500] vì service ép `TOP (n)` — `TOP` không
+   * nhận placeholder trong MSSQL nên giá trị phải là số nguyên hợp lệ.
+   * `cursor` hỏng → `decodeCursor` trả `null` → coi như lấy trang đầu,
+   * không ném lỗi 400.
+   */
+  const listQuerySchema = z.object({
+    counselorId: z.string().min(1).max(64).optional(),
+    status: z.string().min(1).max(32).optional(),
+    unassigned: z.enum(['true', 'false']).optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(200),
+    cursor: z.string().max(512).optional(),
   });
 
   // ─── Phase 5A: Claim + Reassign ────────────────────────────────
@@ -518,39 +536,40 @@ export function createClientsRouter(db: Db): Router {
    *
    * Tra kem ten/email that vi `GET /dashboard/therapist` chi tra `anonCode` —
    * giao dien can ten de hien thi, khong duoc tu bia du lieu.
+   *
+   * Cursor pagination: `?cursor=xxx` → trang ke tiep. `nextCursor` = null khi
+   * het du lieu.
    */
   router.get(
     '/',
     requireAuth,
     roleGuard('therapist', 'supervisor', 'admin'),
+    validate({ query: listQuerySchema }),
     asyncHandler(async (req, res) => {
-      const q = req.query as {
-        counselorId?: string;
-        status?: string;
-        unassigned?: string;
-        limit?: string;
-      };
+      const q = (req as unknown as { validatedQuery: z.infer<typeof listQuerySchema> })
+        .validatedQuery;
       const role = req.user!.role;
 
-      const clients = await service.listClients({
+      const page = await service.listClients({
         role,
         actorId: req.user!.id,
         counselorId: q.counselorId,
         status: q.status,
         unassigned: q.unassigned === 'true',
-        limit: Number(q.limit ?? 200) || 200,
+        limit: q.limit,
+        cursor: decodeCursor(q.cursor, CLIENT_CURSOR_SCOPE),
       });
 
       // Therapist chi nen thay ten client da mask + khong co email de lien lac
       // ngoai he thong. Staff (supervisor/admin) van thay full vi can de quan
       // ly. `anonCode` van tra cho ca therapist de ho nhan dien case.
       const isStaff = role === 'admin' || role === 'supervisor';
-      const masked = clients.map((c) =>
+      const masked = page.items.map((c) =>
         isStaff
           ? c
           : { ...c, fullName: maskFullName(c.fullName), email: null },
       );
-      res.json({ clients: masked });
+      res.json({ clients: masked, nextCursor: page.nextCursor });
     }),
   );
 

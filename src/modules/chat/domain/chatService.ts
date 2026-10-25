@@ -9,10 +9,17 @@
  * - archiveThread: soft-archive thread khi counselor muon dong.
  */
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, sql, sum } from 'drizzle-orm';
+import { getTableColumns } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import { chatMessages, chatThreads } from '../../../database/drizzle/schema.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
+import {
+  cursorCondition,
+  datetimeSortKey,
+  encodeCursor,
+  type CursorPayload,
+} from '../../../core/http/cursor.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { generateAlias, aliasSeedFor } from './alias.js';
 import {
@@ -49,6 +56,11 @@ export const MESSAGE_LENGTH_WARN_THRESHOLD = 2000;
  * ý định "ghi NULL", không phải "quên truyền field".
  */
 const MSSQL_NULL = sql`NULL`;
+
+/**
+ * Scope của cursor `GET /chat/threads` — cursor của endpoint khác bị từ chối.
+ */
+export const CHAT_CURSOR_SCOPE = 'chat/threads';
 
 /**
  * Vai tro nguoi gui trong thread.
@@ -445,17 +457,15 @@ export class ChatService {
   }
 
   /**
-   * Lay thread list cua user (phan trang).
+   * Đếm tổng số tin chưa đọc của user (bất kể phân trang).
    *
-   * `role` quyết định phía nhìn:
-   *  - `client` → thread có `client_id = userId` (cả chăm sóc lẫn giám sát).
-   *  - `counselor` → thread có `counselor_id = userId` (chỉ thread chăm sóc).
-   *  - `supervisor` → thread có `supervisor_id = userId` (chỉ thread giám sát).
+   * Tách khỏi `listThreads` vì khi có cursor, `threads` chỉ chứa 1 trang →
+   * tính `totalUnread` từ đó sẽ báo sai (thiếu unread ở các trang sau).
    */
-  async listThreads(
+  async countUnread(
     userId: string,
     role: 'client' | 'counselor' | 'supervisor',
-  ): Promise<ChatThreadRecord[]> {
+  ): Promise<number> {
     const condition =
       role === 'client'
         ? eq(chatThreads.clientId, userId)
@@ -463,14 +473,82 @@ export class ChatService {
           ? eq(chatThreads.supervisorId, userId)
           : eq(chatThreads.counselorId, userId);
 
-    const rows = await this.db
-      .select()
-      .top(50)
-      .from(chatThreads)
-      .where(and(condition, isNull(chatThreads.deletedAt)))
-      .orderBy(desc(chatThreads.lastMessageAt));
+    const unreadColumn =
+      role === 'client' ? chatThreads.clientUnreadCount : chatThreads.counselorUnreadCount;
 
-    return rows.map(mapThread);
+    const rows = await this.db
+      .select({ total: sum(unreadColumn) })
+      .from(chatThreads)
+      .where(and(condition, isNull(chatThreads.deletedAt)));
+
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  /**
+   * Lay thread list cua user (cursor pagination).
+   *
+   * `role` quyết định phía nhìn:
+   *  - `client` → thread có `client_id = userId` (cả chăm sóc lẫn giám sát).
+   *  - `counselor` → thread có `counselor_id = userId` (chỉ thread chăm sóc).
+   *  - `supervisor` → thread có `supervisor_id = userId` (chỉ thread giám sát).
+   *
+   * Sort theo `last_message_at` (DESC) + tie-breaker `id`. Cursor chứa
+   * `{ value: lastMessageAt, id }` — xem `core/http/cursor.ts`.
+   */
+  async listThreads(
+    userId: string,
+    role: 'client' | 'counselor' | 'supervisor',
+    cursor?: CursorPayload | null,
+    limit = 50,
+  ): Promise<{ threads: ChatThreadRecord[]; nextCursor: string | null }> {
+    const condition =
+      role === 'client'
+        ? eq(chatThreads.clientId, userId)
+        : role === 'supervisor'
+          ? eq(chatThreads.supervisorId, userId)
+          : eq(chatThreads.counselorId, userId);
+
+    const conditions = [condition, isNull(chatThreads.deletedAt)];
+
+    const cursorFilter = cursorCondition(
+      chatThreads.lastMessageAt,
+      'desc',
+      chatThreads.id,
+      cursor ?? null,
+    );
+    if (cursorFilter) conditions.push(cursorFilter);
+
+    const take = Math.min(Math.max(Number(limit) || 50, 1), 100);
+
+    const rows = await this.db
+      .select({
+        ...getTableColumns(chatThreads),
+        // Sort key dạng text thô — cursor mang chuỗi này để so sánh
+        // chính xác tới 100ns (xem `core/http/cursor.ts`).
+        sortKey: datetimeSortKey(chatThreads.lastMessageAt),
+      })
+      // `limit + 1` → dòng thừa biết ngay còn trang sau hay không.
+      .top(take + 1)
+      .from(chatThreads)
+      .where(and(...conditions))
+      .orderBy(desc(chatThreads.lastMessageAt), desc(chatThreads.id));
+
+    const hasMore = rows.length > take;
+    const pageRows = hasMore ? rows.slice(0, take) : rows;
+    const threads = pageRows.map(mapThread);
+
+    const last = pageRows[pageRows.length - 1];
+    const nextCursor =
+      hasMore && last
+        ? encodeCursor({
+            value: last.sortKey,
+            id: last.id,
+            kind: 'datetime',
+            scope: CHAT_CURSOR_SCOPE,
+          })
+        : null;
+
+    return { threads, nextCursor };
   }
 
   /**

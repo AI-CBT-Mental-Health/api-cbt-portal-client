@@ -27,10 +27,22 @@
  * `Alert.assignedToId` → cột `assigned_to` (Drizzle: `assignedTo`).
  */
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
+import { getTableColumns } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
+import {
+  cursorCondition,
+  datetimeSortKey,
+  encodeCursor,
+  type CursorPayload,
+} from '../../../core/http/cursor.js';
 import { type Db } from '../../../database/db.js';
 import { alerts, users } from '../../../database/drizzle/schema.js';
+
+/**
+ * Scope của cursor `GET /alerts` — cursor của endpoint khác bị từ chối.
+ */
+export const ALERT_CURSOR_SCOPE = 'alerts';
 
 /** Mức độ — khớp `CK_al_sev`. */
 export type AlertSeverity = 'low' | 'medium' | 'high';
@@ -76,6 +88,15 @@ export interface ListAlertsFilter {
   clientId?: string;
   assignedToId?: string;
   limit: number;
+  /** Cursor đã decode (keyset) — `undefined` = lấy trang đầu. */
+  cursor?: CursorPayload | null;
+}
+
+/** Kết quả list có cursor — route trả `nextCursor` cho FE. */
+export interface CursorPage<T> {
+  items: T[];
+  /** Cursor của trang kế tiếp — `null` = đã tới cuối danh sách. */
+  nextCursor: string | null;
 }
 
 /** Payload triage — `assignedToId`/`resolutionNotes` là optional (patch semantics). */
@@ -93,23 +114,57 @@ export interface AlertStats {
 export class AlertService {
   constructor(private readonly db: Db) {}
 
-  /** Danh sách alert, mới nhất trước. Mọi filter đều tuỳ chọn. */
-  async list(filter: ListAlertsFilter): Promise<AlertRecord[]> {
+  /**
+   * Danh sách alert, mới nhất trước. Mọi filter đều tuỳ chọn.
+   *
+   * Cursor pagination (keyset) — xem `core/http/cursor.ts`. Lấy `limit + 1`
+   * row để biết đã tới cuối danh sách chưa mà không cần query `COUNT(*)`.
+   */
+  async list(filter: ListAlertsFilter): Promise<CursorPage<AlertRecord>> {
     const conditions = [isNull(alerts.deletedAt)];
     if (filter.status) conditions.push(eq(alerts.status, filter.status));
     if (filter.severity) conditions.push(eq(alerts.severity, filter.severity));
     if (filter.clientId) conditions.push(eq(alerts.clientId, filter.clientId));
     if (filter.assignedToId) conditions.push(eq(alerts.assignedTo, filter.assignedToId));
 
+    const cursorFilter = cursorCondition(
+      alerts.createdAt,
+      'desc',
+      alerts.id,
+      filter.cursor ?? null,
+    );
+    if (cursorFilter) conditions.push(cursorFilter);
+
     const rows = await this.db
-      .select()
+      .select({
+        ...getTableColumns(alerts),
+        // Sort key dạng text thô — cursor mang chuỗi này để so sánh
+        // chính xác tới 100ns (xem `core/http/cursor.ts`).
+        sortKey: datetimeSortKey(alerts.createdAt),
+      })
       // MSSQL: `.top()` gọi **trước** `.from()` (xem `ExerciseService.ts`).
-      .top(filter.limit)
+      // `limit + 1` → dòng thừa biết ngay còn trang sau hay không.
+      .top(filter.limit + 1)
       .from(alerts)
       .where(and(...conditions))
-      .orderBy(desc(alerts.createdAt));
+      .orderBy(desc(alerts.createdAt), desc(alerts.id));
 
-    return rows.map(mapRow);
+    const hasMore = rows.length > filter.limit;
+    const pageRows = hasMore ? rows.slice(0, filter.limit) : rows;
+    const items = pageRows.map(mapRow);
+
+    const last = pageRows[pageRows.length - 1];
+    const nextCursor =
+      hasMore && last
+        ? encodeCursor({
+            value: last.sortKey,
+            id: last.id,
+            kind: 'datetime',
+            scope: ALERT_CURSOR_SCOPE,
+          })
+        : null;
+
+    return { items, nextCursor };
   }
 
   /** Chi tiết 1 alert — `null` nếu không có hoặc đã soft-delete. */

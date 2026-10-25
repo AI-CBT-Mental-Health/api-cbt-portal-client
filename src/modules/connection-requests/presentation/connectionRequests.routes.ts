@@ -22,7 +22,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, count, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import { rowsAffected } from '../../../database/drizzle/mssqlResult.js';
 import {
@@ -33,6 +33,12 @@ import {
   users,
 } from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
+import {
+  cursorCondition,
+  datetimeSortKey,
+  decodeCursor,
+  encodeCursor,
+} from '../../../core/http/cursor.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
@@ -99,6 +105,54 @@ const supervisorRejectSchema = z.object({
 
 const idParamSchema = z.object({
   id: z.string().min(1).max(64),
+});
+
+/**
+ * Scope của cursor `GET /connection-requests/inbox` và `/review`.
+ *
+ * Cả 2 endpoint sort theo `created_at` DESC nên dùng chung scope — nhưng
+ * cursor vẫn phải khớp `scope` để không dùng nhầm cursor của endpoint khác.
+ */
+const CONNECTION_REQUEST_CURSOR_SCOPE = 'connection-requests';
+
+/**
+ * Query của `GET /connection-requests/inbox` — cursor pagination (keyset).
+ *
+ * Cursor hỏng → `decodeCursor` trả `null` → coi như lấy trang đầu, không
+ * ném lỗi 400.
+ *
+ * `status` lọc ở server: sau khi phân trang, FE không thể lọc client-side
+ * (một trang 50 yêu cầu có thể không chứa request `pending` nào, dù vẫn còn
+ * hàng chục request pending ở trang sau → tab hiển thị rỗng sai).
+ *
+ * Giá trị `'history'` là nhóm: mọi trạng thái **trừ** `pending` (tab "Lịch
+ * sử" của hộp thư bác sĩ).
+ */
+const listQuery = z.object({
+  status: z
+    .enum([
+      'pending',
+      'history',
+      'approved',
+      'awaiting_client',
+      'accepted',
+      'declined',
+      'cancelled',
+      'terminated',
+    ])
+    .optional(),
+  cursor: z.string().max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+/**
+ * Query của `GET /connection-requests/review` — cursor pagination + lọc
+ * trạng thái. `status='all'` xem cả yêu cầu đã xử lý.
+ */
+const reviewQuery = z.object({
+  status: z.enum(['pending', 'all', 'approved', 'declined', 'awaiting_client', 'accepted', 'cancelled', 'terminated']).default('pending'),
+  cursor: z.string().max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
 // ─── Q1 D+ Race schemas ────────────────────────────────────────────────────────
@@ -340,35 +394,62 @@ export function createConnectionRequestsRouter(db: Db): Router {
   /**
    * GET /api/v1/connection-requests/inbox
    * Counselor: cac yeu cau den cho minh. Supervisor/admin: tat ca.
+   *
+   * Cursor pagination (keyset) — sort `created_at` DESC + tie-breaker `id`.
    */
   router.get(
     '/inbox',
     requireAuth,
     COUNSELOR_UP,
+    validate({ query: listQuery }),
     asyncHandler(async (req, res) => {
       const role = req.user!.role;
+      const q = (req as unknown as { validatedQuery: z.infer<typeof listQuery> })
+        .validatedQuery;
+
       const conditions = [isNull(connectionRequests.deletedAt)];
       if (role === 'therapist') {
         conditions.push(eq(connectionRequests.counselorId, req.user!.id));
       }
+      if (q.status === 'history') {
+        // Tab "Lịch sử" — mọi trạng thái trừ `pending`.
+        conditions.push(sql`${connectionRequests.status} <> 'pending'`);
+      } else if (q.status) {
+        conditions.push(eq(connectionRequests.status, q.status));
+      }
+
+      const cursorFilter = cursorCondition(
+        connectionRequests.createdAt,
+        'desc',
+        connectionRequests.id,
+        decodeCursor(q.cursor, CONNECTION_REQUEST_CURSOR_SCOPE),
+      );
+      if (cursorFilter) conditions.push(cursorFilter);
 
       const rows = await db
         .select({
           request: connectionRequests,
           clientName: users.fullName,
           clientEmail: users.email,
+          // Sort key dạng text thô — cursor mang chuỗi này để so sánh
+          // chính xác tới 100ns (xem `core/http/cursor.ts`).
+          sortKey: datetimeSortKey(connectionRequests.createdAt),
         })
-        .top(200)
+        // `limit + 1` → dong thua biet ngay con trang sau hay khong.
+        .top(q.limit + 1)
         .from(connectionRequests)
         .innerJoin(users, eq(users.id, connectionRequests.clientId))
         .where(and(...conditions))
-        .orderBy(desc(connectionRequests.createdAt));
+        .orderBy(desc(connectionRequests.createdAt), desc(connectionRequests.id));
+
+      const hasMore = rows.length > q.limit;
+      const pageRows = hasMore ? rows.slice(0, q.limit) : rows;
 
       // Therapist chi nen thay ten client da mask; supervisor/admin thay full
       // vi ho can de quan ly/triage.
       const viewerRole = req.user!.role;
       const isStaff = viewerRole === 'admin' || viewerRole === 'supervisor';
-      const items = rows.map((row) => {
+      const items = pageRows.map((row) => {
         const base = {
           id: row.request.id,
           clientId: row.request.clientId,
@@ -396,7 +477,19 @@ export function createConnectionRequestsRouter(db: Db): Router {
           clientEmail: null,
         };
       });
-      res.json({ requests: items });
+
+      const last = pageRows[pageRows.length - 1];
+      const nextCursor =
+        hasMore && last
+          ? encodeCursor({
+              value: last.sortKey,
+              id: last.request.id,
+              kind: 'datetime',
+              scope: CONNECTION_REQUEST_CURSOR_SCOPE,
+            })
+          : null;
+
+      res.json({ requests: items, nextCursor });
     }),
   );
 
@@ -416,27 +509,46 @@ export function createConnectionRequestsRouter(db: Db): Router {
     '/review',
     requireAuth,
     TRIAGE,
+    validate({ query: reviewQuery }),
     asyncHandler(async (req, res) => {
-      const statusFilter = (req.query.status as string | undefined) ?? 'pending';
+      const q = (req as unknown as { validatedQuery: z.infer<typeof reviewQuery> })
+        .validatedQuery;
+      const statusFilter = q.status;
       const conditions = [isNull(connectionRequests.deletedAt)];
       if (statusFilter !== 'all') {
         conditions.push(eq(connectionRequests.status, statusFilter));
       }
+
+      const cursorFilter = cursorCondition(
+        connectionRequests.createdAt,
+        'desc',
+        connectionRequests.id,
+        decodeCursor(q.cursor, CONNECTION_REQUEST_CURSOR_SCOPE),
+      );
+      if (cursorFilter) conditions.push(cursorFilter);
 
       const rows = await db
         .select({
           request: connectionRequests,
           clientName: users.fullName,
           clientEmail: users.email,
+          // Sort key dạng text thô — cursor mang chuỗi này để so sánh
+          // chính xác tới 100ns (xem `core/http/cursor.ts`).
+          sortKey: datetimeSortKey(connectionRequests.createdAt),
         })
-        .top(200)
+        // `limit + 1` → dong thua biet ngay con trang sau hay khong.
+        .top(q.limit + 1)
         .from(connectionRequests)
         .innerJoin(users, eq(users.id, connectionRequests.clientId))
         .where(and(...conditions))
-        .orderBy(desc(connectionRequests.createdAt));
+        .orderBy(desc(connectionRequests.createdAt), desc(connectionRequests.id));
+
+      const hasMore = rows.length > q.limit;
+      const pageRows = hasMore ? rows.slice(0, q.limit) : rows;
 
       // Lay intake cho cac client trong danh sach — 1 query, khong N+1.
-      const clientIds = [...new Set(rows.map((r) => r.request.clientId))];
+      // Chỉ lấy client của `pageRows` (dòng thừa đã cắt khỏi response).
+      const clientIds = [...new Set(pageRows.map((r) => r.request.clientId))];
       const intakeRows =
         clientIds.length > 0
           ? await db
@@ -454,7 +566,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       );
 
       // Counselor name cho context (supervisor duyet ai).
-      const counselorIds = [...new Set(rows.map((r) => r.request.counselorId))];
+      const counselorIds = [...new Set(pageRows.map((r) => r.request.counselorId))];
       const counselorRows =
         counselorIds.length > 0
           ? await db
@@ -466,7 +578,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
         counselorRows.map((c) => [c.id, c.fullName] as const),
       );
 
-      const items = rows.map((row) => {
+      const items = pageRows.map((row) => {
         const intake = intakeByClient.get(row.request.clientId);
         return {
           id: row.request.id,
@@ -501,7 +613,18 @@ export function createConnectionRequestsRouter(db: Db): Router {
         };
       });
 
-      res.json({ requests: items });
+      const last = pageRows[pageRows.length - 1];
+      const nextCursor =
+        hasMore && last
+          ? encodeCursor({
+              value: last.sortKey,
+              id: last.request.id,
+              kind: 'datetime',
+              scope: CONNECTION_REQUEST_CURSOR_SCOPE,
+            })
+          : null;
+
+      res.json({ requests: items, nextCursor });
     }),
   );
 

@@ -25,6 +25,11 @@
 import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
+import {
+  cursorCondition,
+  encodeCursor,
+  type CursorPayload,
+} from '../../../core/http/cursor.js';
 import { logger } from '../../../core/logger/logger.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
@@ -72,6 +77,18 @@ export interface ClientListRow {
   lastSessionAt: string | null;
   assignedCounselorId: string | null;
 }
+
+/** Kết quả list có cursor — route trả `nextCursor` cho FE. */
+export interface CursorPage<T> {
+  items: T[];
+  /** Cursor của trang kế tiếp — `null` = đã tới cuối danh sách. */
+  nextCursor: string | null;
+}
+
+/**
+ * Scope của cursor `GET /clients` — cursor của endpoint khác bị từ chối.
+ */
+export const CLIENT_CURSOR_SCOPE = 'clients';
 
 export class ClientsService {
   constructor(private readonly db: Db) {}
@@ -501,6 +518,11 @@ export class ClientsService {
    *    `TOP (n)`.
    *
    * Kết quả tương đương JOIN INNER: `cp.user_id = u.id` + `u.role='client'`.
+   *
+   * ## Cursor pagination (keyset)
+   *
+   * Sort theo `users.full_name` (ASC) + tie-breaker `users.id`. Vì vậy cursor
+   * chứa `{ value: fullName, id }` — xem `core/http/cursor.ts`.
    */
   async listClients(filter: {
     role: string;
@@ -509,7 +531,8 @@ export class ClientsService {
     status?: string;
     unassigned?: boolean;
     limit: number;
-  }): Promise<ClientListRow[]> {
+    cursor?: CursorPayload | null;
+  }): Promise<CursorPage<ClientListRow>> {
     const conditions = [isNull(clientProfiles.deletedAt)];
 
     // Counselor chỉ thấy bệnh nhân được gán cho mình, hoặc chưa gán ai.
@@ -545,12 +568,26 @@ export class ClientsService {
       .from(clientProfiles)
       .where(and(...conditions));
 
-    if (profileRows.length === 0) return [];
+    if (profileRows.length === 0) return { items: [], nextCursor: null };
 
     const profileByUser = new Map(profileRows.map((p) => [p.userId, p]));
 
     // `top` đã ép về số nguyên trong khoảng [1, 500] ở route.
     const top = Math.min(Math.max(Number(filter.limit) || 200, 1), 500);
+
+    const userConditions = [
+      inArray(users.id, [...profileByUser.keys()]),
+      eq(users.role, 'client'),
+      isNull(users.deletedAt),
+    ];
+
+    const cursorFilter = cursorCondition(
+      users.fullName,
+      'asc',
+      users.id,
+      filter.cursor ?? null,
+    );
+    if (cursorFilter) userConditions.push(cursorFilter);
 
     const userRows = await this.db
       .select({
@@ -558,18 +595,16 @@ export class ClientsService {
         email: users.email,
         fullName: users.fullName,
       })
-      .top(top)
+      // `limit + 1` → dòng thừa biết ngay còn trang sau hay không.
+      .top(top + 1)
       .from(users)
-      .where(
-        and(
-          inArray(users.id, [...profileByUser.keys()]),
-          eq(users.role, 'client'),
-          isNull(users.deletedAt),
-        ),
-      )
-      .orderBy(asc(users.fullName));
+      .where(and(...userConditions))
+      .orderBy(asc(users.fullName), asc(users.id));
 
-    return userRows.map((u) => {
+    const hasMore = userRows.length > top;
+    const pageRows = hasMore ? userRows.slice(0, top) : userRows;
+
+    const items = pageRows.map((u) => {
       const profile = profileByUser.get(u.id);
       return {
         id: u.id,
@@ -584,6 +619,19 @@ export class ClientsService {
         assignedCounselorId: profile?.assignedCounselorId ?? null,
       };
     });
+
+    const last = items[items.length - 1];
+    const nextCursor =
+      hasMore && last
+        ? encodeCursor({
+            value: last.fullName,
+            id: last.id,
+            kind: 'text',
+            scope: CLIENT_CURSOR_SCOPE,
+          })
+        : null;
+
+    return { items, nextCursor };
   }
 
   /* --------------------------------------------------------------- private */
