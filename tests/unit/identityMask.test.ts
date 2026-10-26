@@ -7,6 +7,7 @@ import {
   maskFullName,
   onlyCity,
   canSeeRealIdentity,
+  canSeeFullCounselorProfile,
   shouldMaskCounselor,
   maskCounselorForAudience,
 } from '../../src/core/format/identityMask.js';
@@ -46,9 +47,7 @@ describe('onlyCity', () => {
   });
 
   it('address dài: lấy phần sau dấu phẩy cuối', () => {
-    expect(onlyCity('123 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh')).toBe(
-      'TP. Hồ Chí Minh',
-    );
+    expect(onlyCity('123 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh')).toBe('TP. Hồ Chí Minh');
   });
 
   it('không dấu phẩy: trả nguyên', () => {
@@ -76,22 +75,18 @@ describe('canSeeRealIdentity', () => {
   });
 });
 
-describe('shouldMaskCounselor', () => {
-  it('staff không bị mask', () => {
-    expect(shouldMaskCounselor('admin', 'u-1', 'u-2')).toBe(false);
-    expect(shouldMaskCounselor('supervisor', 'u-1', 'u-2')).toBe(false);
+describe('counselor profile visibility', () => {
+  it('admin, supervisor và therapist đều thấy hồ sơ đầy đủ', () => {
+    for (const role of ['admin', 'supervisor', 'therapist'] as const) {
+      expect(canSeeFullCounselorProfile(role)).toBe(true);
+      expect(shouldMaskCounselor(role)).toBe(false);
+    }
   });
 
-  it('self-bypass: therapist xem chính mình', () => {
-    expect(shouldMaskCounselor('therapist', 'u-1', 'u-1')).toBe(false);
-  });
-
-  it('therapist xem người khác: mask', () => {
-    expect(shouldMaskCounselor('therapist', 'u-1', 'u-2')).toBe(true);
-  });
-
-  it('anonymous: mask', () => {
-    expect(shouldMaskCounselor(null, null, 'u-1')).toBe(true);
+  it('chỉ client bị mask; khách public giữ hồ sơ nhưng không lộ liên hệ', () => {
+    expect(canSeeFullCounselorProfile('client')).toBe(false);
+    expect(shouldMaskCounselor('client')).toBe(true);
+    expect(shouldMaskCounselor(null)).toBe(true);
   });
 });
 
@@ -107,20 +102,14 @@ describe('maskCounselorForAudience', () => {
     title: 'Therapist',
   };
 
-  it('staff thấy raw', () => {
-    expect(maskCounselorForAudience(counselor, 'admin', 'u-1', 'u-2')).toEqual(
-      counselor,
-    );
-  });
-
-  it('therapist self thấy raw (self-bypass)', () => {
-    expect(maskCounselorForAudience(counselor, 'therapist', 'u-2', 'u-2')).toEqual(
-      counselor,
-    );
+  it('admin, supervisor và therapist thấy hồ sơ đầy đủ', () => {
+    for (const role of ['admin', 'supervisor', 'therapist'] as const) {
+      expect(maskCounselorForAudience(counselor, role)).toEqual(counselor);
+    }
   });
 
   it('client thấy masked', () => {
-    const out = maskCounselorForAudience(counselor, 'client', 'u-1', 'u-2');
+    const out = maskCounselorForAudience(counselor, 'client');
     expect(out.fullName).toBe('Phạm H**** S**');
     expect(out.email).toBeNull();
     expect(out.phone).toBeNull();
@@ -129,19 +118,21 @@ describe('maskCounselorForAudience', () => {
     expect(out.location).toBe('TP. HCM');
   });
 
-  it('therapist xem therapist khác: masked', () => {
-    const out = maskCounselorForAudience(counselor, 'therapist', 'u-1', 'u-2');
-    expect(out.fullName).toBe('Phạm H**** S**');
-    expect(out.email).toBeNull();
+  it('therapist xem hồ sơ counselor khác vẫn thấy đầy đủ', () => {
+    expect(maskCounselorForAudience(counselor, 'therapist')).toEqual(counselor);
   });
 
-  it('anonymous: masked', () => {
-    const out = maskCounselorForAudience(counselor, null, null, 'u-2');
-    expect(out.fullName).toBe('Phạm H**** S**');
+  it('anonymous thấy tên/avatar nhưng không thấy liên hệ', () => {
+    const out = maskCounselorForAudience(counselor, null);
+    expect(out.fullName).toBe(counselor.fullName);
+    expect(out.avatar).toBe(counselor.avatar);
+    expect(out.email).toBeNull();
+    expect(out.phone).toBeNull();
+    expect(out.location).toBe('TP. HCM');
   });
 
   it('giữ nguyên các field khác (title, rating, ...)', () => {
-    const out = maskCounselorForAudience(counselor, 'client', 'u-1', 'u-2');
+    const out = maskCounselorForAudience(counselor, 'client');
     expect(out.title).toBe('Therapist');
     expect(out.id).toBe('u-2');
   });

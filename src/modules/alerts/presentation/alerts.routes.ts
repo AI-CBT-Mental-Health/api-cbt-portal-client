@@ -32,6 +32,7 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { AlertService } from '../application/AlertService.js';
+import { ALERT_SCOPES } from '../domain/alertScope.js';
 import { RISK_LEVELS } from '../../../config/constants.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -53,6 +54,11 @@ const listSchema = z.object({
   severity: z.enum(['low', 'medium', 'high']).optional(),
   clientId: z.string().max(64).optional(),
   assignedToId: z.string().max(64).optional(),
+  /**
+   * `clinical` = bỏ các alert chỉ là bản sao thông báo của luồng yêu cầu kết
+   * nối (đã có màn hình riêng). Dùng cho hàng đợi triage của supervisor.
+   */
+  scope: z.enum(ALERT_SCOPES).default('all'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /**
    * Cursor keyset (base64url) — xem `core/http/cursor.ts`.
@@ -61,6 +67,11 @@ const listSchema = z.object({
    * ném lỗi 400 (người dùng bấm "tải lại" sẽ tự về trang đầu).
    */
   cursor: z.string().max(512).optional(),
+});
+
+/** Query của `GET /alerts/stats/triage` — scope phải khớp danh sách đang xem. */
+const statsSchema = z.object({
+  scope: z.enum(ALERT_SCOPES).default('all'),
 });
 
 const triageSchema = z.object({
@@ -81,13 +92,17 @@ export function createAlertsRouter(db: Db): Router {
    * `/:id` chỉ match 1 segment nên `/stats/triage` (2 segment) không đụng —
    * nhưng đặt trước vẫn đúng nguyên tắc "route tĩnh trước route động" và
    * giúp người đọc khỏi phải suy luận.
+   *
+   * `?scope=clinical` → đếm đúng tập alert mà hàng đợi triage hiển thị.
    */
   router.get(
     '/stats/triage',
     requireAuth,
     TRIAGE,
-    asyncHandler(async (_req, res) => {
-      const stats = await service.stats();
+    validate({ query: statsSchema }),
+    asyncHandler(async (req, res) => {
+      const q = (req as unknown as { validatedQuery: z.infer<typeof statsSchema> }).validatedQuery;
+      const stats = await service.stats(q.scope);
       res.json({ ...stats, riskLevels: RISK_LEVELS });
     }),
   );
@@ -97,6 +112,9 @@ export function createAlertsRouter(db: Db): Router {
    *
    * Cursor pagination: trả `nextCursor` (null = đã hết). FE dùng
    * `useInfiniteQuery` để nối trang khi cuộn.
+   *
+   * `?scope=clinical` → chỉ cảnh báo an toàn, bỏ các bản sao thông báo của
+   * luồng yêu cầu kết nối (xem `domain/alertScope.ts`).
    */
   router.get(
     '/',
@@ -111,6 +129,7 @@ export function createAlertsRouter(db: Db): Router {
         severity: q.severity,
         clientId: q.clientId,
         assignedToId: q.assignedToId,
+        scope: q.scope,
         limit: q.limit,
         cursor: decodeCursor(q.cursor, ALERT_CURSOR_SCOPE),
       });

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
-import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+import { optionalAuth, requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import type { Role } from '../../../config/constants.js';
 import {
@@ -12,18 +12,10 @@ import {
 } from '../../matching/domain/matcher.js';
 import { recommendCurricula, type Curriculum } from '../../treatment/domain/curriculum.js';
 import { maskCounselorForAudience } from '../../../core/format/identityMask.js';
-import {
-  cachedRead,
-  cacheSet,
-  cacheInvalidate,
-  queryHash,
-} from '../../../core/cache/index.js';
+import { cachedRead, cacheSet, cacheInvalidate, queryHash } from '../../../core/cache/index.js';
 import { type Db } from '../../../database/db.js';
 import { IntakeService } from '../../intake/application/IntakeService.js';
-import {
-  CounselorsService,
-  type CounselorView,
-} from '../application/CounselorsService.js';
+import { CounselorsService, type CounselorView } from '../application/CounselorsService.js';
 
 const matchQuerySchema = z.object({
   /** Supervisor chỉ định client cần xem hội thoại. Client gửi lên bị bỏ qua. */
@@ -106,7 +98,6 @@ const updateProfileSchema = z
 function toPublicCounselor(
   p: CounselorView,
   viewerRole: Role | null = null,
-  viewerId: string | null = null,
 ): Record<string, unknown> {
   const raw = {
     id: p.id,
@@ -125,7 +116,7 @@ function toPublicCounselor(
     bio: p.bio,
     approach: p.approach,
     languages: p.languages,
-  certifications: p.certifications,
+    certifications: p.certifications,
     nextAvailable: p.nextAvailableAt,
     education: p.education,
     populationSuitability: p.populationSuitability,
@@ -135,10 +126,10 @@ function toPublicCounselor(
     sessionFormats: p.sessionFormats,
     location: p.location,
     responseTime: p.responseTime,
-  courseCount: p.courseCount,
+    courseCount: p.courseCount,
   };
   // `p.userId` luon co (khoa chinh entity), nen khong can null-check o day.
-  return maskCounselorForAudience(raw, viewerRole, viewerId, p.userId);
+  return maskCounselorForAudience(raw, viewerRole);
 }
 
 export function createCounselorsRouter(db: Db): Router {
@@ -150,21 +141,20 @@ export function createCounselorsRouter(db: Db): Router {
   /** GET /api/v1/counselors — danh sach public. */
   router.get(
     '/',
+    optionalAuth,
     asyncHandler(async (req, res) => {
       const viewerRole = req.user?.role ?? null;
-      const viewerId = req.user?.id ?? null;
-      // Cache key gom role + id vi response duoc mask theo viewer.
+      // Cache key gom role vi response counselor duoc mask theo audience.
+      // Mỗi role nhận cùng profile data, không phụ thuộc user id.
       // Anonymous: key 'public'. Client: key 'client:<id>'. Staff: key 'staff:<id>'.
-      const viewerBucket = viewerId
-        ? `${viewerRole ?? 'user'}:${viewerId}`
-        : 'public';
+      const viewerBucket = viewerRole ?? 'public';
       const cacheKey = `counselors:list:${queryHash({ v: viewerBucket })}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
           const counselors = await service.listProfiles();
           return {
-            counselors: counselors.map((c) => toPublicCounselor(c, viewerRole, viewerId)),
+            counselors: counselors.map((c) => toPublicCounselor(c, viewerRole)),
           };
         },
         600, // 10 phut
@@ -193,13 +183,12 @@ export function createCounselorsRouter(db: Db): Router {
       const viewerId = req.user!.id ?? null;
       // Client xem hội thoại của chính mình; supervisor xem hội thoại client
       // khác để duyệt (qua `?clientId=`). Client gửi `clientId` bị bỏ qua.
-      const targetClientId =
-        viewerRole === 'client' || !q.clientId ? viewerId : q.clientId;
+      const targetClientId = viewerRole === 'client' || !q.clientId ? viewerId : q.clientId;
 
       // Cache key gom query + clientId vi declined filter phu thuoc user.
       // TTL thap (2m) vi ranking phu thuoc PHQ-9 (thay doi theo thoi gian)
       // va connection_request status co the cap nhap sau khi cache hit.
-      const cacheKey = `counselors:match:${targetClientId}:${queryHash(q)}`;
+      const cacheKey = `counselors:match:${viewerRole}:${targetClientId}:${queryHash(q)}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
@@ -216,7 +205,7 @@ export function createCounselorsRouter(db: Db): Router {
           const counselors: MatchableCounselor[] = profiles.map(
             (p) =>
               ({
-                ...toPublicCounselor(p, viewerRole, viewerId),
+                ...toPublicCounselor(p, viewerRole),
                 specialty: p.specialty ?? [],
                 populationSuitability: p.populationSuitability ?? [],
                 crisisCompetent: p.crisisCompetent,
@@ -269,9 +258,7 @@ export function createCounselorsRouter(db: Db): Router {
           // `limit` counselor (vd limit=5, 1 counselor đã decline → còn 4).
           const declinedIds = new Set(await service.listDeclinedCounselorIds(targetClientId));
           const eligibleCounselors =
-            declinedIds.size > 0
-              ? counselors.filter((c) => !declinedIds.has(c.id))
-              : counselors;
+            declinedIds.size > 0 ? counselors.filter((c) => !declinedIds.has(c.id)) : counselors;
 
           const ranked = rankCounselors(
             eligibleCounselors,
@@ -357,19 +344,19 @@ export function createCounselorsRouter(db: Db): Router {
   /** GET /api/v1/counselors/:id */
   router.get(
     '/:id',
+    optionalAuth,
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
       const viewerRole = req.user?.role ?? null;
-      const viewerId = req.user?.id ?? null;
-      // Cache key gom id + viewer vi response duoc mask theo viewer.
-      const viewerBucket = viewerId ?? 'public';
+      // Cache tách theo audience để không dùng nhầm response masked giữa role.
+      const viewerBucket = viewerRole ?? 'public';
       const cacheKey = `counselor:${id}:${queryHash({ v: viewerBucket })}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
           const counselor = await service.findByUserOrProfileId(id);
           if (!counselor) throw AppError.notFound('counselor');
-          return toPublicCounselor(counselor, viewerRole, viewerId);
+          return toPublicCounselor(counselor, viewerRole);
         },
         300, // 5 phut
       );
@@ -429,14 +416,13 @@ export function createCounselorsRouter(db: Db): Router {
       // Warm cache cho detail cua counselor vua sua (viewer = chinh no,
       // nen tra raw). Tranh GET detail lan sau phai miss.
       if (updated) {
-        const fresh = toPublicCounselor(updated, user.role, user.id);
+        const fresh = toPublicCounselor(updated, user.role);
         // Warm key gom viewer bucket (chinh user dang sua).
-        const warmKey = `counselor:${userId}:${queryHash({ v: `${user.role}:${user.id}` })}`;
+        const warmKey = `counselor:${userId}:${queryHash({ v: user.role })}`;
         await cacheSet(warmKey, fresh, 300);
       }
-      // Response tu dong duoc mask theo viewer; neu therapist tu sua ho so
-      // minh (viewerId === targetId) helper tra raw nen form khong bi mat data.
-      res.json({ counselor: toPublicCounselor(updated!, user.role, user.id) });
+      // Response counselor được phân quyền theo role của người sửa.
+      res.json({ counselor: toPublicCounselor(updated!, user.role) });
     }),
   );
 

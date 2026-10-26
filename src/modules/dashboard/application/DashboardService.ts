@@ -54,13 +54,7 @@ import {
 import { SEVERITY_LABEL_VI, type Severity } from '../../../config/constants.js';
 
 /** 5 mức độ chuẩn — thứ tự cố định để FE không phải sắp xếp. */
-const SEVERITY_KEYS = [
-  'minimal',
-  'mild',
-  'moderate',
-  'moderately-severe',
-  'severe',
-] as const;
+const SEVERITY_KEYS = ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'] as const;
 
 export type SeverityKey = (typeof SEVERITY_KEYS)[number];
 
@@ -92,8 +86,7 @@ export interface CounselorSummary {
   title: string | null;
   fullName: string | null;
   specialty: string | null;
-  // Counselor chỉ liên hệ được với client qua chat nội bộ ⇒ không lộ
-  // avatar/email/phone/responseTime/location.
+  // Dashboard client không phải endpoint xem hồ sơ counselor đầy đủ.
   avatar: null;
   email: null;
   phone: null;
@@ -317,11 +310,7 @@ export class DashboardService {
         this.countBy(alerts, and(eq(alerts.status, 'pending'), isNull(alerts.deletedAt))),
         this.countBy(
           alerts,
-          and(
-            eq(alerts.status, 'pending'),
-            eq(alerts.severity, 'high'),
-            isNull(alerts.deletedAt),
-          ),
+          and(eq(alerts.status, 'pending'), eq(alerts.severity, 'high'), isNull(alerts.deletedAt)),
         ),
         this.listAllProfiles(),
       ]);
@@ -448,10 +437,7 @@ export class DashboardService {
   }
 
   private async listAllProfiles(): Promise<ProfileRecord[]> {
-    return this.db
-      .select()
-      .from(clientProfiles)
-      .where(isNull(clientProfiles.deletedAt));
+    return this.db.select().from(clientProfiles).where(isNull(clientProfiles.deletedAt));
   }
 
   /** Client được giao, sort `updatedAt` **mới nhất trước**. */
@@ -466,7 +452,8 @@ export class DashboardService {
   }
 
   private async listPhq(clientId: string, direction: 'asc' | 'desc'): Promise<PhqRecord[]> {
-    const order = direction === 'asc' ? asc(phq9Assessments.assessedAt) : desc(phq9Assessments.assessedAt);
+    const order =
+      direction === 'asc' ? asc(phq9Assessments.assessedAt) : desc(phq9Assessments.assessedAt);
     return this.db
       .select()
       .from(phq9Assessments)
@@ -475,7 +462,8 @@ export class DashboardService {
   }
 
   private async listGad(clientId: string, direction: 'asc' | 'desc'): Promise<Gad7Record[]> {
-    const order = direction === 'asc' ? asc(gad7Assessments.assessedAt) : desc(gad7Assessments.assessedAt);
+    const order =
+      direction === 'asc' ? asc(gad7Assessments.assessedAt) : desc(gad7Assessments.assessedAt);
     return this.db
       .select()
       .from(gad7Assessments)
@@ -490,7 +478,11 @@ export class DashboardService {
       .top(1)
       .from(safetyPlans)
       .where(
-        and(eq(safetyPlans.clientId, clientId), eq(safetyPlans.isActive, true), isNull(safetyPlans.deletedAt)),
+        and(
+          eq(safetyPlans.clientId, clientId),
+          eq(safetyPlans.isActive, true),
+          isNull(safetyPlans.deletedAt),
+        ),
       );
     return rows[0] ?? null;
   }
@@ -501,7 +493,10 @@ export class DashboardService {
     if (range.from) conditions.push(gte(therapySessions.scheduledAt, range.from));
     if (range.to) conditions.push(lte(therapySessions.scheduledAt, range.to));
 
-    const rows = await this.db.select().from(therapySessions).where(and(...conditions));
+    const rows = await this.db
+      .select()
+      .from(therapySessions)
+      .where(and(...conditions));
     return rows.map(mapSession);
   }
 
@@ -525,11 +520,11 @@ export class DashboardService {
   }
 
   /**
-   * Counselor rút gọn cho client xem.
+   * Counselor rút gọn cho dashboard client.
    *
    * `innerJoin(users)` để lấy `fullName` — route cũ dùng
-   * `relations: { user: true }`. Tên được **mask** trước khi trả: client chỉ
-   * cần biết "thạc sĩ Nguyễn V…" chứ không cần họ tên đầy đủ.
+   * `relations: { user: true }`. Dashboard chỉ cần tên đã mask và chuyên môn;
+   * xem hồ sơ đầy đủ đi qua `/counselors/:id` theo role.
    */
   private async getCounselorSummary(userId: string): Promise<CounselorSummary | null> {
     const rows = await this.db
@@ -624,7 +619,9 @@ function mapTherapistClient(row: typeof clientProfiles.$inferSelect): TherapistC
     anonCode: row.anonCode,
     severity: row.severity,
     // Severity lạ (ghi tay trong DB) thì trả nguyên, không crash.
-    severityLabel: row.severity ? (SEVERITY_LABEL_VI[row.severity as Severity] ?? row.severity) : null,
+    severityLabel: row.severity
+      ? (SEVERITY_LABEL_VI[row.severity as Severity] ?? row.severity)
+      : null,
     phq9Score: row.phq9Score,
     totalSessions: row.totalSessions,
     lastSessionAt: row.lastSessionAt,

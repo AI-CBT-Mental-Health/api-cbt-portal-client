@@ -131,9 +131,36 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
 
     // 3 lần đo PHQ-9: 20 → 15 → 10 (điểm giảm = cải thiện).
     await db.insert(phq9Assessments).values([
-      { id: 'phq-test-1', clientId: CLIENT_A, score: 20, severity: 'severe', crisis: false, assessedAt: '2026-01-01T09:00:00.000Z', createdAt: now, updatedAt: now },
-      { id: 'phq-test-2', clientId: CLIENT_A, score: 15, severity: 'moderately-severe', crisis: false, assessedAt: '2026-02-01T09:00:00.000Z', createdAt: now, updatedAt: now },
-      { id: 'phq-test-3', clientId: CLIENT_A, score: 10, severity: 'moderate', crisis: false, assessedAt: '2026-03-01T09:00:00.000Z', createdAt: now, updatedAt: now },
+      {
+        id: 'phq-test-1',
+        clientId: CLIENT_A,
+        score: 20,
+        severity: 'severe',
+        crisis: false,
+        assessedAt: '2026-01-01T09:00:00.000Z',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'phq-test-2',
+        clientId: CLIENT_A,
+        score: 15,
+        severity: 'moderately-severe',
+        crisis: false,
+        assessedAt: '2026-02-01T09:00:00.000Z',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'phq-test-3',
+        clientId: CLIENT_A,
+        score: 10,
+        severity: 'moderate',
+        crisis: false,
+        assessedAt: '2026-03-01T09:00:00.000Z',
+        createdAt: now,
+        updatedAt: now,
+      },
     ]);
 
     await db.insert(gad7Assessments).values({
@@ -147,14 +174,52 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
     });
 
     await db.insert(moodLogs).values([
-      { id: 'ml-test-1', clientId: CLIENT_A, loggedOn: '2026-03-01', mood: 5, createdAt: now, updatedAt: now },
-      { id: 'ml-test-2', clientId: CLIENT_A, loggedOn: '2026-03-02', mood: 6, createdAt: now, updatedAt: now },
+      {
+        id: 'ml-test-1',
+        clientId: CLIENT_A,
+        loggedOn: '2026-03-01',
+        mood: 5,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'ml-test-2',
+        clientId: CLIENT_A,
+        loggedOn: '2026-03-02',
+        mood: 6,
+        createdAt: now,
+        updatedAt: now,
+      },
     ]);
 
     await db.insert(alerts).values([
-      { id: 'al-test-pending', clientId: CLIENT_A, severity: 'high', title: 'Alert chờ', status: 'pending', createdAt: now, updatedAt: now },
-      { id: 'al-test-resolved', clientId: CLIENT_A, severity: 'low', title: 'Alert xong', status: 'resolved', createdAt: now, updatedAt: now },
-      { id: 'al-test-pending-b', clientId: CLIENT_B, severity: 'high', title: 'Alert chờ B', status: 'pending', createdAt: now, updatedAt: now },
+      {
+        id: 'al-test-pending',
+        clientId: CLIENT_A,
+        severity: 'high',
+        title: 'Alert chờ',
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'al-test-resolved',
+        clientId: CLIENT_A,
+        severity: 'low',
+        title: 'Alert xong',
+        status: 'resolved',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'al-test-pending-b',
+        clientId: CLIENT_B,
+        severity: 'high',
+        title: 'Alert chờ B',
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      },
     ]);
 
     // Ghi chú: `scheduledAt` khai báo `mode: 'string'` — Drizzle **không** tự
@@ -163,9 +228,36 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
     // (`2099-12-03T09:00:00.000Z`) — MSSQL đọc chuỗi đó ra **2099-12-03 09:00
     // UTC**, lệch 7 giờ so với giá trị `Z` muốn có trong `mode:'string'`.
     await db.insert(therapySessions).values([
-      { id: 'ses-test-1', clientId: CLIENT_A, counselorId: COUNSELOR, scheduledAt: '2099-12-01T09:00:00.000Z', durationMin: 50, status: 'scheduled', createdAt: now, updatedAt: now },
-      { id: 'ses-test-2', clientId: CLIENT_A, counselorId: COUNSELOR, scheduledAt: '2099-12-02T09:00:00.000Z', durationMin: 50, status: 'completed', createdAt: now, updatedAt: now },
-      { id: 'ses-test-3', clientId: CLIENT_A, counselorId: COUNSELOR, scheduledAt: '2099-12-03T09:00:00.000Z', durationMin: 50, status: 'completed', createdAt: now, updatedAt: now },
+      {
+        id: 'ses-test-1',
+        clientId: CLIENT_A,
+        counselorId: COUNSELOR,
+        scheduledAt: '2099-12-01T09:00:00.000Z',
+        durationMin: 50,
+        status: 'scheduled',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'ses-test-2',
+        clientId: CLIENT_A,
+        counselorId: COUNSELOR,
+        scheduledAt: '2099-12-02T09:00:00.000Z',
+        durationMin: 50,
+        status: 'completed',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'ses-test-3',
+        clientId: CLIENT_A,
+        counselorId: COUNSELOR,
+        scheduledAt: '2099-12-03T09:00:00.000Z',
+        durationMin: 50,
+        status: 'completed',
+        createdAt: now,
+        updatedAt: now,
+      },
     ]);
 
     await db.insert(safetyPlans).values({
@@ -231,7 +323,9 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
     });
 
     it('chỉ 1 lần đo → change = 0, improved = null (không phải false)', () => {
-      const trend = buildPhqTrend([{ score: 12, assessedAt: '2026-01-01T00:00:00.000Z', severity: 'moderate' }]);
+      const trend = buildPhqTrend([
+        { score: 12, assessedAt: '2026-01-01T00:00:00.000Z', severity: 'moderate' },
+      ]);
       expect(trend.latest).toBe(12);
       expect(trend.latestSeverity).toBe('moderate');
       expect(trend.changeFromFirst).toBe(0);

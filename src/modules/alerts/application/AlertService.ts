@@ -26,7 +26,7 @@
  * ## Cột DB ≠ tên field entity
  * `Alert.assignedToId` → cột `assigned_to` (Drizzle: `assignedTo`).
  */
-import { and, count, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, notInArray } from 'drizzle-orm';
 import { getTableColumns } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
@@ -38,6 +38,7 @@ import {
 } from '../../../core/http/cursor.js';
 import { type Db } from '../../../database/db.js';
 import { alerts, users } from '../../../database/drizzle/schema.js';
+import { type AlertScope, excludedAlertTypes } from '../domain/alertScope.js';
 
 /**
  * Scope của cursor `GET /alerts` — cursor của endpoint khác bị từ chối.
@@ -87,6 +88,12 @@ export interface ListAlertsFilter {
   severity?: AlertSeverity;
   clientId?: string;
   assignedToId?: string;
+  /**
+   * `clinical` = chỉ cảnh báo an toàn, bỏ các bản sao thông báo của luồng yêu
+   * cầu kết nối (xem `ALERT_SCOPES`). Mặc định `all` — giữ hành vi cũ cho
+   * màn hình admin cần nhìn toàn bộ.
+   */
+  scope?: AlertScope;
   limit: number;
   /** Cursor đã decode (keyset) — `undefined` = lấy trang đầu. */
   cursor?: CursorPayload | null;
@@ -126,6 +133,7 @@ export class AlertService {
     if (filter.severity) conditions.push(eq(alerts.severity, filter.severity));
     if (filter.clientId) conditions.push(eq(alerts.clientId, filter.clientId));
     if (filter.assignedToId) conditions.push(eq(alerts.assignedTo, filter.assignedToId));
+    conditions.push(...scopeConditions(filter.scope));
 
     const cursorFilter = cursorCondition(
       alerts.createdAt,
@@ -262,18 +270,22 @@ export class AlertService {
    * Dùng `count(*)` + `groupBy()` thay cho `createQueryBuilder().getRawMany()`.
    * Lưu ý MSSQL: `count()` của Drizzle trả **number** ngay (driver tự parse),
    * còn raw SQL của TypeORM trả string → đã ép `Number()` ở đây cho chắc.
+   *
+   * `scope` phải khớp scope của danh sách đang hiển thị. Nếu số đếm tính trên
+   * tập rộng hơn danh sách, tab ghi "3 chờ xử lý" nhưng mở ra chỉ có 1 dòng.
    */
-  async stats(): Promise<AlertStats> {
+  async stats(scope: AlertScope = 'all'): Promise<AlertStats> {
+    const scopeFilter = scopeConditions(scope);
     const [byStatusRows, bySeverityRows] = await Promise.all([
       this.db
         .select({ status: alerts.status, total: count() })
         .from(alerts)
-        .where(isNull(alerts.deletedAt))
+        .where(and(isNull(alerts.deletedAt), ...scopeFilter))
         .groupBy(alerts.status),
       this.db
         .select({ severity: alerts.severity, total: count() })
         .from(alerts)
-        .where(isNull(alerts.deletedAt))
+        .where(and(isNull(alerts.deletedAt), ...scopeFilter))
         .groupBy(alerts.severity),
     ]);
 
@@ -292,6 +304,17 @@ export class AlertService {
       .where(and(eq(users.id, id), isNull(users.deletedAt)));
     return rows.length > 0;
   }
+}
+
+/**
+ * Điều kiện loại trừ theo scope — rỗng khi `all` để không đổi hành vi cũ.
+ *
+ * `notInArray` với mảng rỗng sinh SQL sai, nên phải short-circuit trước khi
+ * gọi (xem `excludedAlertTypes` trả `[]` cho `all`).
+ */
+function scopeConditions(scope: AlertScope = 'all') {
+  const excluded = excludedAlertTypes(scope);
+  return excluded.length > 0 ? [notInArray(alerts.type, [...excluded])] : [];
 }
 
 /** Row thô Drizzle → shape hợp đồng API (đổi tên `assignedTo` → `assignedToId`). */

@@ -1,15 +1,17 @@
 /**
  * Helper mask danh tính tham vấn viên và client cho response trả về client.
  *
- * Quy tắc: client ↔ therapist chỉ liên lạc qua chat nội bộ, nên mọi field cho
- * phép liên lạc NGOÀI hệ thống phải ẩn với non-staff (admin/supervisor mới
- * thấy đầy đủ). Therapist xem CHÍNH MÌNH thì vẫn thấy full để sửa hồ sơ.
+ * ## Chính sách hiển thị hồ sơ tham vấn viên
  *
- * - `email`/`phone` → `null`
- * - `avatar` → `null` (chống reverse image search)
- * - `responseTime` → `null` (tránh lộ múi giờ/lịch trình)
- * - `location` → chỉ giữ thành phố cuối cùng ("Quận 1, TP.HCM" → "TP.HCM")
- * - `fullName` → mask kiểu "Phạm Hoàng Sơn" → "Phạm H**** S**"
+ * | Người xem | Họ tên | Email/Phone | Avatar | Vị trí | Ghi chú |
+ * | --- | --- | --- | --- | --- | --- |
+ * | admin / supervisor / therapist | đầy đủ | đầy đủ | đầy đủ | đầy đủ | nội bộ cần dữ liệu thật để vận hành |
+ * | client | mask | `null` | `null` | chỉ thành phố | client ↔ therapist chỉ liên lạc qua chat nội bộ |
+ * | anonymous (khách) | đầy đủ | `null` | đầy đủ | chỉ thành phố | trang marketing công khai, không lộ liên hệ |
+ *
+ * Trước đây chỉ admin/supervisor thấy full nên chính therapist xem hồ sơ của
+ * mình (hoặc đồng nghiệp) cũng bị mask — form sửa hồ sơ mất email. Nay
+ * **chỉ client** bị giới hạn thông tin.
  *
  * Lưu ý: đây là mask ở layer dữ liệu/API. Nếu người dùng biết `publicId`
  * Cloudinary thì vẫn truy cập asset qua CDN được (chặn tận asset cần signed URL,
@@ -45,27 +47,42 @@ export function onlyCity(location: string | null | undefined): string | null {
   const trimmed = location.trim();
   if (!trimmed) return null;
   if (!trimmed.includes(',')) return trimmed;
-  const parts = trimmed.split(',').map((s) => s.trim()).filter(Boolean);
+  const parts = trimmed
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   return parts[parts.length - 1] ?? null;
 }
 
-/** Staff (admin/supervisor) là nhóm duy nhất thấy full identity. */
+/**
+ * Admin/supervisor là nhóm duy nhất thấy **danh tính thật của client**.
+ *
+ * Therapist vẫn thấy client qua `anonCode` + tên đã mask (bảo vệ ẩn danh
+ * người bệnh), nên không được tính vào đây.
+ */
 export function canSeeRealIdentity(role: Role | null | undefined): boolean {
   return role === 'admin' || role === 'supervisor';
 }
 
 /**
- * Quyết định có nên mask counselor này không. Trả `false` nếu viewer là staff
- * hoặc chính counselor đang xem hồ sơ của mình.
+ * Nhóm thấy **đầy đủ hồ sơ tham vấn viên** (họ tên, email, điện thoại, avatar,
+ * địa chỉ, thời gian phản hồi).
+ *
+ * Chỉ client (và khách chưa đăng nhập) bị giới hạn.
  */
-export function shouldMaskCounselor(
-  viewerRole: Role | null | undefined,
-  viewerId: string | null | undefined,
-  targetUserId: string,
-): boolean {
-  if (canSeeRealIdentity(viewerRole)) return false;
-  if (viewerId && viewerId === targetUserId) return false;
-  return true;
+export function canSeeFullCounselorProfile(role: Role | null | undefined): boolean {
+  return role === 'admin' || role === 'supervisor' || role === 'therapist';
+}
+
+/**
+ * Có phải mask hồ sơ tham vấn viên cho người xem này không.
+ *
+ * Client luôn bị mask; therapist (kể cả xem đồng nghiệp), admin, supervisor
+ * thấy đầy đủ; khách chưa đăng nhập bị ẩn thông tin liên hệ.
+ */
+export function shouldMaskCounselor(viewerRole: Role | null | undefined): boolean {
+  if (viewerRole === 'client') return true;
+  return !viewerRole;
 }
 
 /**
@@ -74,25 +91,35 @@ export function shouldMaskCounselor(
  * @param counselor - shape từ `toPublicCounselor` (fullName, avatar, email,
  *   phone, responseTime, location, ...).
  * @param viewerRole - role của người gọi API, hoặc null nếu anonymous.
- * @param viewerId - id người gọi API, hoặc null nếu anonymous.
- * @param targetUserId - id user của counselor đang bị xem (để check self).
  */
 export function maskCounselorForAudience<T extends Record<string, unknown>>(
   counselor: T,
   viewerRole: Role | null | undefined,
-  viewerId: string | null | undefined,
-  targetUserId: string,
 ): T {
-  if (!shouldMaskCounselor(viewerRole, viewerId, targetUserId)) return counselor;
-  return {
+  if (!shouldMaskCounselor(viewerRole)) return counselor;
+
+  const hiddenContact = {
     ...counselor,
-    fullName: maskFullName(counselor.fullName as string | null | undefined),
-    avatar: null,
     email: null,
     phone: null,
-    responseTime: null,
+    // Địa chỉ đầy đủ là dữ liệu nhạy cảm — chỉ giữ thành phố.
     location: onlyCity(counselor.location as string | null | undefined),
   };
+
+  // Client: ẩn thêm họ tên + avatar + thời gian phản hồi (chống reverse image
+  // search và suy ra múi giờ/lịch làm việc).
+  if (viewerRole === 'client') {
+    return {
+      ...hiddenContact,
+      fullName: maskFullName(counselor.fullName as string | null | undefined),
+      avatar: null,
+      responseTime: null,
+    };
+  }
+
+  // Anonymous (trang marketing công khai): giữ họ tên/avatar để hồ sơ hiển thị
+  // đúng, chỉ ẩn thông tin liên hệ.
+  return hiddenContact;
 }
 
 /**
