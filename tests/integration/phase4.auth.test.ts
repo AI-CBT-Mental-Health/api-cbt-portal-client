@@ -17,7 +17,12 @@ import { eq, like } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb } from '../../src/database/db.js';
-import { refreshTokens, users } from '../../src/database/drizzle/schema.js';
+import {
+  clientProfiles,
+  counselorProfiles,
+  refreshTokens,
+  users,
+} from '../../src/database/drizzle/schema.js';
 import { AuthService } from '../../src/modules/auth/application/AuthService.js';
 import { hashPassword } from '../../src/modules/auth/application/password.js';
 
@@ -41,12 +46,11 @@ describe('Pha 4 — auth (Drizzle)', () => {
 
   async function cleanup() {
     const db = await getDb();
-    const rows = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, EMAIL));
+    const rows = await db.select({ id: users.id }).from(users).where(eq(users.email, EMAIL));
     for (const r of rows) {
       await db.delete(refreshTokens).where(eq(refreshTokens.userId, r.id));
+      await db.delete(clientProfiles).where(eq(clientProfiles.userId, r.id));
+      await db.delete(counselorProfiles).where(eq(counselorProfiles.userId, r.id));
     }
     await db.delete(users).where(eq(users.email, EMAIL));
     await db.delete(users).where(like(users.id, 'u-auth-test-%'));
@@ -96,6 +100,16 @@ describe('Pha 4 — auth (Drizzle)', () => {
       expect(dbRows).toHaveLength(1);
       expect(dbRows[0]!.failedLoginAttempts).toBe(0);
 
+      const profiles = await db
+        .select()
+        .from(clientProfiles)
+        .where(eq(clientProfiles.userId, dbRows[0]!.id));
+      expect(profiles).toHaveLength(1);
+      expect(profiles[0]!.age).toBeNull();
+      expect(profiles[0]!.gender).toBeNull();
+      expect(profiles[0]!.occupation).toBeNull();
+      expect(profiles[0]!.anonCode).toMatch(/^c-/);
+
       const tokens = await db
         .select()
         .from(refreshTokens)
@@ -109,6 +123,37 @@ describe('Pha 4 — auth (Drizzle)', () => {
     }
   });
 
+  it('register therapist: tạo hồ sơ mặc định chưa công khai', async () => {
+    if (!dbOk) return;
+    const db = await getDb();
+    await cleanup();
+    try {
+      const service = new AuthService(db);
+      const result = await service.register(
+        {
+          email: EMAIL,
+          password: PASSWORD,
+          fullName: 'Therapist Auth',
+          role: 'therapist',
+        },
+        {},
+      );
+
+      const profiles = await db
+        .select()
+        .from(counselorProfiles)
+        .where(eq(counselorProfiles.userId, result.user.id));
+      expect(profiles).toHaveLength(1);
+      expect(profiles[0]!.specialty).toBe('[]');
+      expect(profiles[0]!.certifications).toBe('[]');
+      expect(profiles[0]!.education).toBe('[]');
+      expect(profiles[0]!.pricePerSession).toBe(0);
+      expect(profiles[0]!.bio).toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('register: email trùng → 409', async () => {
     if (!dbOk) return;
     const db = await getDb();
@@ -117,10 +162,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
       await seedUser('u-auth-test-dup');
       const service = new AuthService(db);
       await expect(
-        service.register(
-          { email: EMAIL, password: PASSWORD, fullName: 'x', role: 'client' },
-          {},
-        ),
+        service.register({ email: EMAIL, password: PASSWORD, fullName: 'x', role: 'client' }, {}),
       ).rejects.toMatchObject({ status: 409 });
     } finally {
       await cleanup();

@@ -49,6 +49,7 @@ import {
   users,
 } from '../drizzle/schema.js';
 import { encodeJson } from './json.js';
+import { seedCounselors } from './seed-counselors.js';
 
 /* ─── Helpers ───────────────────────────────────────────────────────── */
 
@@ -89,10 +90,15 @@ function optionalInt(value: unknown): number | undefined {
  * Tất cả dùng chung `SEED_DEMO_PASSWORD` (mặc định `123456`).
  */
 const DEMO_ACCOUNTS = [
-  { id: 'demo-admin',     email: 'demo.admin@cbt.vn',     fullName: 'Admin Demo',     role: 'admin' },
-  { id: 'demo-counselor', email: 'demo.counselor@cbt.vn', fullName: 'Counselor Demo', role: 'therapist' },
-  { id: 'demo-client-1',  email: 'demo.client1@cbt.vn',   fullName: 'Client Demo 1',  role: 'client' },
-  { id: 'demo-client-2',  email: 'demo.client2@cbt.vn',   fullName: 'Client Demo 2',  role: 'client' },
+  { id: 'demo-admin', email: 'demo.admin@cbt.vn', fullName: 'Admin Demo', role: 'admin' },
+  {
+    id: 'demo-counselor',
+    email: 'demo.counselor@cbt.vn',
+    fullName: 'Counselor Demo',
+    role: 'therapist',
+  },
+  { id: 'demo-client-1', email: 'demo.client1@cbt.vn', fullName: 'Client Demo 1', role: 'client' },
+  { id: 'demo-client-2', email: 'demo.client2@cbt.vn', fullName: 'Client Demo 2', role: 'client' },
 ] as const;
 
 /**
@@ -164,6 +170,10 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   }
   counts.demoAccounts = DEMO_ACCOUNTS.length;
 
+  // Counselor profiles are required by matching and the public directory.
+  const counselorSeed = await seedCounselors(db);
+  counts.counselorProfiles = counselorSeed.createdProfiles;
+
   // ─── 2. Xoá content tables (không touch user/profile) ────────────
   // Ép session dùng QUOTED_IDENTIFIER ON (xem comment trong db-clear.ts).
   await db.execute(sql`SET QUOTED_IDENTIFIER ON`);
@@ -179,10 +189,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   for (const fqn of tableNames) {
     await db.execute(sql.raw(`ALTER TABLE ${fqn} WITH CHECK CHECK CONSTRAINT ALL`));
   }
-  logger.info(
-    { tables: tableNames.length },
-    'Content tables cleared (users + profiles untouched)',
-  );
+  logger.info({ tables: tableNames.length }, 'Content tables cleared (users + profiles untouched)');
 
   // ─── 3. Articles (homepage article section + /admin/articles) ─────
   const feArticles = readFe<{ articles: Array<Record<string, unknown> & { id: string }> }>(
@@ -334,12 +341,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
       }
     >;
   }>('partners').partners;
-  const ALLOWED_TYPES = new Set([
-    'government',
-    'international',
-    'academic',
-    'association',
-  ]);
+  const ALLOWED_TYPES = new Set(['government', 'international', 'academic', 'association']);
   if (fePartners.length > 0) {
     await db.insert(partners).values(
       fePartners.map((p) => {
@@ -362,10 +364,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
           logo: null,
           imagePublicId: null,
           url: website,
-          type:
-            typeof p.type === 'string' && ALLOWED_TYPES.has(p.type)
-              ? p.type
-              : 'association',
+          type: typeof p.type === 'string' && ALLOWED_TYPES.has(p.type) ? p.type : 'association',
           createdAt: now,
           updatedAt: now,
         };
@@ -398,9 +397,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   counts.testimonials = feTestimonials.length;
 
   // ─── 10. Platform stats (homepage stat strip + /admin/stats) ─────
-  const feStats = readFe<{ stats: Array<Record<string, unknown> & { id: string }> }>(
-    'stats',
-  ).stats;
+  const feStats = readFe<{ stats: Array<Record<string, unknown> & { id: string }> }>('stats').stats;
   if (feStats.length > 0) {
     await db.insert(platformStats).values(
       feStats.map((s) => ({
@@ -510,26 +507,16 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   for (const [key, value] of Object.entries(counts)) {
     console.log(`  ${key.padEnd(22)} ${value}`);
   }
-  console.log(
-    `\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`,
-  );
+  console.log(`\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`);
   for (const account of DEMO_ACCOUNTS) {
     console.log(`    ${account.role.padEnd(11)} ${account.email}`);
   }
   console.log(`\n  Image/avatar/logo: all NULL (text-only seed)`);
-  console.log(
-    `  Users + profiles + audit_logs: PRESERVED (content tables cleared only)\n`,
-  );
+  console.log(`  Users + profiles + audit_logs: PRESERVED (content tables cleared only)\n`);
 }
 
 /** 6 giá trị mà `CK_cr_type` cho phép. */
-const CRISIS_TYPES = new Set([
-  'crisis',
-  'emergency',
-  'psychological',
-  'facility',
-  'text',
-]);
+const CRISIS_TYPES = new Set(['crisis', 'emergency', 'psychological', 'facility', 'text']);
 
 function normalizeCrisisType(value: unknown): string {
   return typeof value === 'string' && CRISIS_TYPES.has(value) ? value : 'crisis';
@@ -537,8 +524,7 @@ function normalizeCrisisType(value: unknown): string {
 
 /* ─── Auto-invoke khi chạn trực tiếp `npm run seed` ────────────────── */
 
-const isDirectRun =
-  import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}`;
+const isDirectRun = import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}`;
 if (isDirectRun) {
   runSeeds()
     .then(() => {

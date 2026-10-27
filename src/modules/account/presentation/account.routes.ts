@@ -15,6 +15,9 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
 import { type Db } from '../../../database/db.js';
 import { DeletionService } from '../domain/deletionService.js';
+import { and, eq, isNull } from 'drizzle-orm';
+import { clientProfiles, users } from '../../../database/drizzle/schema.js';
+import { generalLimiter } from '../../../core/http/rateLimit.js';
 
 const requestSchema = z.object({
   reason: z.string().max(1000).optional(),
@@ -24,9 +27,124 @@ const confirmSchema = z.object({
   confirmToken: z.string().min(64).max(128),
 });
 
+const profilePatchSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(255).optional(),
+    phone: z.string().trim().max(20).nullable().optional(),
+    age: z.number().int().min(1).max(120).nullable().optional(),
+    gender: z.string().trim().max(20).nullable().optional(),
+    occupation: z.string().trim().max(255).nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0);
+
 export function createAccountRouter(db: Db): Router {
   const router = Router();
   const service = new DeletionService(db);
+
+  router.get(
+    '/profile',
+    requireAuth,
+    generalLimiter,
+    asyncHandler(async (req, res) => {
+      const userRows = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          fullName: users.fullName,
+          phone: users.phone,
+          role: users.role,
+        })
+        .top(1)
+        .from(users)
+        .where(and(eq(users.id, req.user!.id), isNull(users.deletedAt)));
+      const user = userRows[0];
+      if (!user) return res.status(404).json({ error: 'user_not_found' });
+
+      let clientProfile = null;
+      if (user.role === 'client') {
+        const rows = await db
+          .select({
+            age: clientProfiles.age,
+            gender: clientProfiles.gender,
+            occupation: clientProfiles.occupation,
+          })
+          .top(1)
+          .from(clientProfiles)
+          .where(and(eq(clientProfiles.userId, user.id), isNull(clientProfiles.deletedAt)));
+        clientProfile = rows[0] ?? null;
+      }
+      res.json({ profile: { ...user, ...(clientProfile ?? {}) } });
+    }),
+  );
+
+  router.patch(
+    '/profile',
+    requireAuth,
+    generalLimiter,
+    validate({ body: profilePatchSchema }),
+    asyncHandler(async (req, res) => {
+      const patch = req.body as z.infer<typeof profilePatchSchema>;
+      const userId = req.user!.id;
+      const userPatch = Object.fromEntries(
+        Object.entries({ fullName: patch.fullName, phone: patch.phone }).filter(
+          ([, value]) => value !== undefined,
+        ),
+      );
+      if (Object.keys(userPatch).length > 0) {
+        await db
+          .update(users)
+          .set({ ...userPatch, updatedAt: new Date().toISOString() })
+          .where(and(eq(users.id, userId), isNull(users.deletedAt)));
+      }
+      const clientPatch = Object.fromEntries(
+        Object.entries({
+          age: patch.age,
+          gender: patch.gender,
+          occupation: patch.occupation,
+        }).filter(([, value]) => value !== undefined),
+      );
+      if (Object.keys(clientPatch).length > 0 && req.user!.role === 'client') {
+        const rows = await db
+          .select({ id: clientProfiles.id })
+          .top(1)
+          .from(clientProfiles)
+          .where(and(eq(clientProfiles.userId, userId), isNull(clientProfiles.deletedAt)));
+        if (rows[0]) {
+          await db
+            .update(clientProfiles)
+            .set({ ...clientPatch, updatedAt: new Date().toISOString() })
+            .where(eq(clientProfiles.id, rows[0].id));
+        }
+      }
+      const userRows = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          fullName: users.fullName,
+          phone: users.phone,
+          role: users.role,
+        })
+        .top(1)
+        .from(users)
+        .where(and(eq(users.id, userId), isNull(users.deletedAt)));
+      const user = userRows[0];
+      let clientProfile = null;
+      if (user?.role === 'client') {
+        const rows = await db
+          .select({
+            age: clientProfiles.age,
+            gender: clientProfiles.gender,
+            occupation: clientProfiles.occupation,
+          })
+          .top(1)
+          .from(clientProfiles)
+          .where(and(eq(clientProfiles.userId, userId), isNull(clientProfiles.deletedAt)));
+        clientProfile = rows[0] ?? null;
+      }
+      res.json({ profile: { ...user, ...(clientProfile ?? {}) } });
+    }),
+  );
 
   // POST /request-deletion
   router.post(

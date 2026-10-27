@@ -36,7 +36,12 @@ import { comparePassword, hashPassword } from './password.js';
 import type { RegisterInput } from '../presentation/schemas.js';
 import type { Role } from '../../../config/constants.js';
 import { type Db } from '../../../database/db.js';
-import { refreshTokens, users } from '../../../database/drizzle/schema.js';
+import {
+  clientProfiles,
+  counselorProfiles,
+  refreshTokens,
+  users,
+} from '../../../database/drizzle/schema.js';
 
 export interface AuthUserResponse {
   id: string;
@@ -78,22 +83,67 @@ export class AuthService {
     const now = new Date().toISOString();
     const id = `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    await this.db.insert(users).values({
-      id,
-      email,
-      fullName: input.fullName,
-      phone: input.phone ?? null,
-      avatar: null,
-      imagePublicId: null,
-      role: input.role as Role,
-      status: 'active',
-      passwordHash: await hashPassword(input.password),
-      failedLoginAttempts: 0,
-      lockedUntil: null,
-      lastLoginAt: null,
-      joinedAt: now,
-      createdAt: now,
-      updatedAt: now,
+    await this.db.transaction(async (tx) => {
+      await tx.insert(users).values({
+        id,
+        email,
+        fullName: input.fullName,
+        phone: input.phone ?? null,
+        avatar: null,
+        imagePublicId: null,
+        role: input.role as Role,
+        status: 'active',
+        passwordHash: await hashPassword(input.password),
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        lastLoginAt: null,
+        joinedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      if (input.role === 'client') {
+        await tx.insert(clientProfiles).values({
+          id: `clp-${id}`,
+          userId: id,
+          age: input.age ?? null,
+          gender: input.gender ?? null,
+          occupation: input.occupation ?? null,
+          status: 'active',
+          totalSessions: 0,
+          anonCode: `c-${Math.random().toString(36).slice(2, 10)}`,
+          assignedCounselorId: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      } else if (input.role === 'therapist') {
+        await tx.insert(counselorProfiles).values({
+          id: `cp-${id}`,
+          userId: id,
+          title: null,
+          specialty: JSON.stringify([]),
+          rating: 0,
+          totalSessions: 0,
+          pricePerSession: 0,
+          experienceYears: 0,
+          bio: null,
+          approach: null,
+          languages: JSON.stringify([]),
+          certifications: JSON.stringify([]),
+          nextAvailableAt: null,
+          education: JSON.stringify([]),
+          populationSuitability: JSON.stringify([]),
+          crisisCompetent: false,
+          maxSeverity: null,
+          treatmentModalities: JSON.stringify([]),
+          sessionFormats: JSON.stringify([]),
+          location: null,
+          responseTime: null,
+          courseCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
     });
 
     const saved = await this.findUserById(id);

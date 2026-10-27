@@ -15,7 +15,7 @@
  * ## Vì sao `GET /` dùng raw SQL thay vì query builder
  *
  * Bản TypeORM dùng raw SQL có chủ đích: `getRawAndEntities` của driver MSSQL
- * 
+ *
  * tự chèn `SELECT DISTINCT`, khiến MSSQL từ chối `ORDER BY` theo cột chưa
  * nằm trong select list. Ta giữ **nguyên** câu SQL và thứ tự tham số.
  *
@@ -25,11 +25,7 @@
 import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
-import {
-  cursorCondition,
-  encodeCursor,
-  type CursorPayload,
-} from '../../../core/http/cursor.js';
+import { cursorCondition, encodeCursor, type CursorPayload } from '../../../core/http/cursor.js';
 import { logger } from '../../../core/logger/logger.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
@@ -51,10 +47,7 @@ import {
   type Hotline,
 } from '../../safety-plan/domain/safetyPlan.js';
 import { detectCrisis } from '../../crisis/domain/crisisDetector.js';
-import {
-  assertCounselorCannotClaim,
-  type ClaimActorRole,
-} from '../domain/clientsRules.js';
+import { assertCounselorCannotClaim, type ClaimActorRole } from '../domain/clientsRules.js';
 
 /**
  * Row `safety_plans` thô — 7 cột `ntext` vẫn là chuỗi JSON thô.
@@ -313,10 +306,7 @@ export class ClientsService {
     });
 
     if (result.crisis) {
-      logger.warn(
-        { clientId: params.clientId, assessmentId },
-        'PHQ-9 Q9 crisis flag',
-      );
+      logger.warn({ clientId: params.clientId, assessmentId }, 'PHQ-9 Q9 crisis flag');
     }
 
     return { assessmentId, result };
@@ -428,12 +418,7 @@ export class ClientsService {
       await tx
         .update(safetyPlans)
         .set({ isActive: false, updatedAt: now })
-        .where(
-          and(
-            eq(safetyPlans.clientId, params.clientId),
-            eq(safetyPlans.isActive, true),
-          ),
-        );
+        .where(and(eq(safetyPlans.clientId, params.clientId), eq(safetyPlans.isActive, true)));
 
       await tx.insert(safetyPlans).values({
         id,
@@ -457,11 +442,7 @@ export class ClientsService {
       });
     });
 
-    const rows = await this.db
-      .select()
-      .top(1)
-      .from(safetyPlans)
-      .where(eq(safetyPlans.id, id));
+    const rows = await this.db.select().top(1).from(safetyPlans).where(eq(safetyPlans.id, id));
 
     return { plan: rows[0] ?? null, validation, completionPercent: completion };
   }
@@ -499,8 +480,7 @@ export class ClientsService {
    * Danh sách bệnh nhân.
    *
    * Chỉ nhân viên y tế được xem — client không có quyền xem danh sách người
-   * khác. Therapist mặc định chỉ thấy bệnh nhân được gán cho mình, hoặc chưa
-   * gán ai. Supervisor/admin xem toàn bộ.
+   * khác. Therapist chỉ thấy bệnh nhân đã được phân công cho mình. Supervisor/admin xem toàn bộ.
    *
    * ## Vì sao 2 query thay vì 1 query có JOIN
    *
@@ -581,12 +561,7 @@ export class ClientsService {
       isNull(users.deletedAt),
     ];
 
-    const cursorFilter = cursorCondition(
-      users.fullName,
-      'asc',
-      users.id,
-      filter.cursor ?? null,
-    );
+    const cursorFilter = cursorCondition(users.fullName, 'asc', users.id, filter.cursor ?? null);
     if (cursorFilter) userConditions.push(cursorFilter);
 
     const userRows = await this.db
@@ -657,9 +632,7 @@ export class ClientsService {
   }
 
   /** Connection request đang `pending` của bệnh nhân. */
-  private async listPendingRequests(
-    clientId: string,
-  ): Promise<Array<{ id: string }>> {
+  private async listPendingRequests(clientId: string): Promise<Array<{ id: string }>> {
     return this.db
       .select({ id: connectionRequests.id })
       .from(connectionRequests)

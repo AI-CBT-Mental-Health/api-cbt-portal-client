@@ -51,8 +51,9 @@ const updateProfileSchema = z
     // Hai truong nay nam tren `users` chu khong phai `counselor_profiles`, nhung
     // FE sua ho so trong 1 form duy nhat nen schema gom chung va route tach
     // ra ghi 2 bang trong 1 transaction.
-    fullName: z.string().min(1).max(255).optional(),
+    fullName: z.string().min(2).max(255).optional(),
     email: z.string().email().max(255).optional(),
+    phone: z.string().max(20).nullable().optional(),
     title: z.string().min(1).max(120).optional(),
     bio: z.string().max(4000).optional(),
     approach: z.string().max(4000).optional(),
@@ -387,13 +388,15 @@ export function createCounselorsRouter(db: Db): Router {
       // Schema `.strict()` da loai truong la thay va con duoc gui, nen body
       // con la chinh la tap truong hop le. `req.body` khai bao la `any` trong
       // Express 5 nen phai ep qua kieu da validate, khong lan `any` vao DB.
-      const { fullName, email, ...profilePatch } = req.body as z.infer<typeof updateProfileSchema>;
+      const { fullName, email, phone, ...profilePatch } = req.body as z.infer<
+        typeof updateProfileSchema
+      >;
 
-      // `fullName`/`email` nam tren bang `users`, khong phai `counselor_profiles`.
-      // Ke chung vo schema `.strict()` o tren de FE chi can mot endpoint.
+      // User identity and counselor details are saved through one endpoint.
       const userPatch: Record<string, unknown> = {};
       if (fullName !== undefined) userPatch.fullName = fullName;
       if (email !== undefined) userPatch.email = email;
+      if (phone !== undefined) userPatch.phone = phone;
 
       const { profileId, userId } = await service.updateProfile({
         targetUserId: targetId,

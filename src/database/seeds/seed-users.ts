@@ -1,7 +1,8 @@
 /**
  * Seed users only — tạo / cập nhật 4 tài khoản demo (client, therapist,
  * supervisor, admin) để đăng nhập thủ công mà không cần nạp toàn bộ
- * counselors / clients / sessions / content như `run-seeds.ts`.
+ * counselors / clients / sessions / content như `run-seeds.ts`; tài khoản therapist
+ * demo vẫn được tạo counselor profile tối thiểu để trang hồ sơ hoạt động.
  *
  * Mục đích sử dụng:
  *  - Smoke test luồng đăng nhập sau khi reset DB (chạy migration, rồi
@@ -15,11 +16,11 @@
  */
 import 'dotenv/config';
 import { hash } from 'bcryptjs';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { logger } from '../../core/logger/logger.js';
 import { env } from '../../config/env.js';
 import { closeDb, getDbSync, type Db } from '../db.js';
-import { users } from '../drizzle/schema.js';
+import { counselorProfiles, users } from '../drizzle/schema.js';
 import type { Role } from '../../config/constants.js';
 
 interface DemoAccount {
@@ -91,6 +92,38 @@ export async function seedUsers(
     );
   }
 
+  const [demoTherapistProfile] = await db
+    .select({ id: counselorProfiles.id })
+    .from(counselorProfiles)
+    .where(eq(counselorProfiles.userId, 'demo-therapist'));
+
+  if (!demoTherapistProfile) {
+    await db.insert(counselorProfiles).values({
+      id: 'demo-therapist-profile',
+      userId: 'demo-therapist',
+      title: 'Chuyên gia CBT',
+      specialty: JSON.stringify(['CBT']),
+      rating: 0,
+      totalSessions: 0,
+      pricePerSession: 500000,
+      experienceYears: 0,
+      bio: 'Tham vấn viên demo.',
+      approach: 'Liệu pháp nhận thức hành vi (CBT).',
+      languages: JSON.stringify(['Tiếng Việt']),
+      certifications: JSON.stringify([]),
+      education: JSON.stringify([]),
+      populationSuitability: JSON.stringify([]),
+      crisisCompetent: false,
+      treatmentModalities: JSON.stringify(['CBT']),
+      sessionFormats: JSON.stringify(['Trực tuyến']),
+      location: 'Trực tuyến',
+      responseTime: 'Trong 24 giờ',
+      courseCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
   return { created: missing.length, existing };
 }
 
@@ -102,9 +135,7 @@ if (process.argv[1] && process.argv[1].endsWith('seed-users.ts')) {
     console.log('\n=== SEED USERS RESULT ===');
     console.log(`  created: ${result.created}`);
     console.log(`  existing: ${result.existing}`);
-    console.log(
-      `\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`,
-    );
+    console.log(`\n  4 demo accounts (password: <REDACTED — see .env SEED_DEMO_PASSWORD>):`);
     for (const account of DEMO_ACCOUNTS) {
       console.log(`    ${account.role.padEnd(11)} ${account.email}`);
     }
