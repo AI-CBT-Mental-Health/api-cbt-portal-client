@@ -7,7 +7,7 @@
  *   - KPIs (supervisor, Phase 7): totalSessions30d, avgSessionDurationMin,
  *     homeworkCompletionPct, phq9ImprovementPct.
  *   - growth6m: số user mới theo tháng (6 tháng gần nhất) — admin.
-    *   - weeklySessions: số phiên theo ngày trong tuần T2-CN — supervisor.
+ *   - weeklySessions: số phiên theo ngày trong tuần T2-CN — supervisor.
  *   - phq9Distribution: phân bố điểm PHQ-9 theo 5 band chuẩn Provider Guide.
  *   - curriculumCompletion: tỉ lệ hoàn thành + avgImprovement theo curriculum.
  *
@@ -63,7 +63,7 @@ const WEEKDAY_ORDER: ReadonlyArray<{ day: string; label: string; weekday: number
   { day: 'T3', label: 'T3', weekday: 2 },
   { day: 'T4', label: 'T4', weekday: 3 },
   { day: 'T5', label: 'T5', weekday: 4 },
-     { day: 'T6', label: 'T6', weekday: 5 },
+  { day: 'T6', label: 'T6', weekday: 5 },
   { day: 'T7', label: 'T7', weekday: 6 },
   { day: 'CN', label: 'CN', weekday: 7 },
 ];
@@ -221,9 +221,7 @@ export function createAdminReportsRouter(db: Db): Router {
         db
           .select({ n: count() })
           .from(users)
-          .where(
-            and(isNull(users.deletedAt), gte(users.createdAt, sixMonthsAgo.toISOString())),
-          ),
+          .where(and(isNull(users.deletedAt), gte(users.createdAt, sixMonthsAgo.toISOString()))),
 
         // 2b. Growth: user tạo trong 6 tháng liền trước đó.
         db
@@ -359,8 +357,7 @@ export function createAdminReportsRouter(db: Db): Router {
           totalAbs += first - last;
           countedAbs += 1;
         }
-        phq9ImprovementAvg =
-          countedAbs > 0 ? Math.round((totalAbs / countedAbs) * 10) / 10 : 0;
+        phq9ImprovementAvg = countedAbs > 0 ? Math.round((totalAbs / countedAbs) * 10) / 10 : 0;
       }
 
       // ── 5: growth6m (đệm đủ 6 tháng) ────────────────────────────────────
@@ -371,7 +368,20 @@ export function createAdminReportsRouter(db: Db): Router {
         monthValueMap.set(key, Number(row.value));
       }
 
-      const MONTH_LABELS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12'];
+      const MONTH_LABELS = [
+        'T1',
+        'T2',
+        'T3',
+        'T4',
+        'T5',
+        'T6',
+        'T7',
+        'T8',
+        'T9',
+        'T10',
+        'T11',
+        'T12',
+      ];
       const growth6m: Array<{ month: string; value: number }> = [];
       for (let i = 5; i >= 0; i--) {
         const d = new Date(now);
@@ -393,10 +403,7 @@ export function createAdminReportsRouter(db: Db): Router {
           const s = Number(row.score);
           return Number.isFinite(s) && s >= bucket.min && s <= bucket.max;
         }).length;
-        const percent =
-          totalAssessments === 0
-            ? 0
-            : Math.round((cnt / totalAssessments) * 100);
+        const percent = totalAssessments === 0 ? 0 : Math.round((cnt / totalAssessments) * 100);
         return { bucket: bucket.label, count: cnt, percent };
       });
 
@@ -421,7 +428,7 @@ export function createAdminReportsRouter(db: Db): Router {
       const curriculumCompletion = rawRows<CurriculumRow>(curriculumRows).map((row) => {
         const enrolled = Number(row.enrolled);
         const completed = Number(row.completed ?? 0);
-        const rate = enrolled === 0 ? 0 : Math.round((completed / enrolled) * 100);
+        const rate = enrolled > 0 ? Math.round((completed / enrolled) * 100) : 0;
         return {
           curriculumId: row.curriculum_id,
           curriculumName: row.curriculum_name,
@@ -443,13 +450,12 @@ export function createAdminReportsRouter(db: Db): Router {
         weekdayValueMap.set(mondayFirstWd, Number(row.value));
       }
 
-      const weeklySessions: Array<{ day: string; label: string; value: number }> = WEEKDAY_ORDER.map(
-        (w) => ({
+      const weeklySessions: Array<{ day: string; label: string; value: number }> =
+        WEEKDAY_ORDER.map((w) => ({
           day: w.day,
           label: w.label,
           value: weekdayValueMap.get(w.weekday) ?? 0,
-        }),
-      );
+        }));
 
       // ── 9: totalSessions30d + avgSessionDurationMin ──────────────────────
       const sessionAggRow = rawRows<SessionAggRow>(sessionAgg)[0];

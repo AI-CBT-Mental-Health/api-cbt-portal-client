@@ -21,11 +21,18 @@ import { decodeCursor } from '../../../core/http/cursor.js';
 import { CHAT_CURSOR_SCOPE } from '../domain/chatService.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-import { ChatService, type ChatMessageRecord, type ChatThreadRecord } from '../domain/chatService.js';
-import { addSystemEvent, getSystemEvents, type ChatSystemEventRecord } from '../domain/systemEventsStore.js';
+import {
+  ChatService,
+  type ChatMessageRecord,
+  type ChatThreadRecord,
+} from '../domain/chatService.js';
+import {
+  addSystemEvent,
+  getSystemEvents,
+  type ChatSystemEventRecord,
+} from '../domain/systemEventsStore.js';
 import { IntakeService } from '../../intake/application/IntakeService.js';
 import { resolveSupervisorForClient } from '../application/supervisorResolver.js';
-
 const CLIENT_ONLY = roleGuard('client');
 const THREAD_MEMBER = roleGuard('client', 'therapist', 'supervisor', 'admin');
 
@@ -40,14 +47,11 @@ const createThreadSchema = z.object({
 /**
  * Body của `POST /threads/supervision`.
  *
- * Client KHÔNG gửi `supervisorId` — server tự chọn giám sát viên phụ trách.
- * Nếu client tự chọn được supervisor thì mất hết ý nghĩa của bước duyệt.
+ * Client không chọn supervisor; nhân viên chỉ truyền clientId để mở thread
+ * trong phạm vi client được phân công.
  */
 const createSupervisionThreadSchema = z.object({
-  /** Tuỳ chọn — chỉ supervisor/admin dùng để mở thread cho client cụ thể. */
   clientId: z.string().min(1).max(64).optional(),
-  /** Tuỳ chọn — supervisor mở thread với client mà mình đang duyệt. */
-  supervisorId: z.string().min(1).max(64).optional(),
 });
 
 const messagesQuery = z.object({
@@ -83,8 +87,7 @@ export function createChatRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
       const role = req.user!.role as 'client' | 'counselor' | 'supervisor';
-      const q = (req as unknown as { validatedQuery: z.infer<typeof threadsQuery> })
-        .validatedQuery;
+      const q = (req as unknown as { validatedQuery: z.infer<typeof threadsQuery> }).validatedQuery;
 
       const page = await chatService.listThreads(
         userId,
@@ -195,21 +198,21 @@ export function createChatRouter(db: Db): Router {
         }
         supervisorId = resolved;
       } else {
-        // Supervisor/admin: mở thread với client cụ thể.
+        // Supervisor mở thread với client mình đang phụ trách hoặc đang duyệt.
         clientId = body.clientId ?? '';
-        supervisorId = body.supervisorId ?? actor.id;
+        supervisorId = actor.id;
         if (!clientId) {
-          throw new AppError(
-            ERROR_CODES.VALIDATION_ERROR,
-            'Thiếu clientId để mở thread giám sát',
-          );
+          throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Thiếu clientId để mở thread giám sát');
+        }
+        const assignedSupervisorId = await resolveSupervisorForClient(db, clientId, {
+          allowFallback: false,
+        });
+        if (actor.role !== 'admin' && assignedSupervisorId !== actor.id) {
+          throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không phụ trách bệnh nhân này');
         }
       }
 
-      const thread = await chatService.getOrCreateSupervisionThread(
-        clientId,
-        supervisorId,
-      );
+      const thread = await chatService.getOrCreateSupervisionThread(clientId, supervisorId);
       res.status(201).json({ thread: serializeThread(thread) });
     }),
   );

@@ -40,6 +40,7 @@ import {
 export async function resolveSupervisorForClient(
   db: Db,
   clientId: string,
+  { allowFallback = true }: { allowFallback?: boolean } = {},
 ): Promise<string | null> {
   // ── Bước 1: supervisor của bác sĩ client đang xin kết nối ──────────────
   const pendingRows = await db
@@ -72,18 +73,14 @@ export async function resolveSupervisorForClient(
     if (sup) return sup;
   }
 
+  if (!allowFallback) return null;
+
   // ── Bước 3: bất kỳ supervisor đang hoạt động ───────────────────────────
   const anyRows = await db
     .select({ id: users.id })
     .top(1)
     .from(users)
-    .where(
-      and(
-        eq(users.role, 'supervisor'),
-        eq(users.status, 'active'),
-        isNull(users.deletedAt),
-      ),
-    );
+    .where(and(eq(users.role, 'supervisor'), eq(users.status, 'active'), isNull(users.deletedAt)));
 
   return anyRows[0]?.id ?? null;
 }
