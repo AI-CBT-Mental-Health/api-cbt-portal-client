@@ -22,7 +22,7 @@
  * `TOP (${top})` không nhận placeholder trong MSSQL — `top` đã ép về số
  * nguyên trong khoảng [1, 500] nên nối trực tiếp không phải SQL injection.
  */
-import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { cursorCondition, encodeCursor, type CursorPayload } from '../../../core/http/cursor.js';
@@ -480,7 +480,8 @@ export class ClientsService {
    * Danh sách bệnh nhân.
    *
    * Chỉ nhân viên y tế được xem — client không có quyền xem danh sách người
-   * khác. Therapist chỉ thấy bệnh nhân đã được phân công cho mình. Supervisor/admin xem toàn bộ.
+   * khác. Therapist chỉ thấy bệnh nhân đã được giám sát viên phân công cho
+   * mình (không thấy bệnh nhân chưa gán). Supervisor/admin xem toàn bộ.
    *
    * ## Vì sao 2 query thay vì 1 query có JOIN
    *
@@ -515,14 +516,11 @@ export class ClientsService {
   }): Promise<CursorPage<ClientListRow>> {
     const conditions = [isNull(clientProfiles.deletedAt)];
 
-    // Counselor chỉ thấy bệnh nhân được gán cho mình, hoặc chưa gán ai.
+    // Counselor CHỈ thấy bệnh nhân đã được giám sát viên gán cho mình. Bệnh
+    // nhân chưa gán (đang chờ duyệt) không được lộ cho bất kỳ therapist nào —
+    // việc phân công là quyết định của giám sát viên.
     if (filter.role === 'therapist') {
-      conditions.push(
-        or(
-          eq(clientProfiles.assignedCounselorId, filter.actorId),
-          isNull(clientProfiles.assignedCounselorId),
-        )!,
-      );
+      conditions.push(eq(clientProfiles.assignedCounselorId, filter.actorId));
     }
     if (filter.unassigned) {
       conditions.push(isNull(clientProfiles.assignedCounselorId));

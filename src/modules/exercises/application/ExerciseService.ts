@@ -30,7 +30,12 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
-import { curriculumSessions, exercises, users } from '../../../database/drizzle/schema.js';
+import {
+  clientProfiles,
+  curriculumSessions,
+  exercises,
+  users,
+} from '../../../database/drizzle/schema.js';
 
 /** Trạng thái vòng đời bài tập — khớp `CK_ex_status` ở DB. */
 export type ExerciseStatus = 'assigned' | 'in_progress' | 'submitted' | 'graded';
@@ -56,6 +61,8 @@ export interface ExerciseRecord {
   gradedById: string | null;
   /** Số buổi trong curriculum — để FE hiện "Buổi X" mà không tự resolve. */
   sessionNumber: number | null;
+  /** Họ tên thật của bệnh nhân (route chịu trách nhiệm mask theo role). */
+  clientName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -73,7 +80,13 @@ export interface CreateExerciseInput {
 /** Bộ lọc list — mọi field tuỳ chọn. */
 export interface ListExercisesFilter {
   clientId?: string;
-  status?: ExerciseStatus;
+  status?: ExerciseStatus | ExerciseStatus[];
+  /**
+   * Chỉ lấy bài của bệnh nhân đang được gán cho counselor này
+   * (`client_profiles.assigned_counselor_id`). Dùng cho role `therapist` để
+   * không thấy bài của bệnh nhân chưa được giám sát viên duyệt.
+   */
+  counselorScopeId?: string;
   limit: number;
 }
 
@@ -93,7 +106,19 @@ export class ExerciseService {
       isNull(exercises.deletedAt),
     ];
     if (filter.clientId) conditions.push(eq(exercises.clientId, filter.clientId));
-    if (filter.status) conditions.push(eq(exercises.status, filter.status));
+    if (filter.status) {
+      conditions.push(
+        Array.isArray(filter.status)
+          ? inArray(exercises.status, filter.status)
+          : eq(exercises.status, filter.status),
+      );
+    }
+    if (filter.counselorScopeId) {
+      const scopedIds = await this.listAssignedClientIds(filter.counselorScopeId);
+      // `inArray` rỗng sinh SQL sai → không có bệnh nhân nào thì không có bài nào.
+      if (scopedIds.length === 0) return [];
+      conditions.push(inArray(exercises.clientId, scopedIds));
+    }
 
     const rows = await this.db
       .select()
@@ -201,10 +226,7 @@ export class ExerciseService {
    * Không kiểm tra ownership theo `clientId` — bài thuộc bệnh nhân nào thì
    * người chăm sóc vẫn được nộp hộ. Vẫn phải chặn bài đã bị xoá.
    */
-  async submitAsStaff(
-    id: string,
-    answer: Record<string, unknown>,
-  ): Promise<ExerciseRecord> {
+  async submitAsStaff(id: string, answer: Record<string, unknown>): Promise<ExerciseRecord> {
     const existing = await this.getById(id);
     if (!existing) throw AppError.notFound('exercise');
     return this.markSubmitted(id, answer);
@@ -268,6 +290,17 @@ export class ExerciseService {
     return record;
   }
 
+  /** Id các bệnh nhân đang được gán cho counselor (hồ sơ chưa xoá). */
+  private async listAssignedClientIds(counselorId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ userId: clientProfiles.userId })
+      .from(clientProfiles)
+      .where(
+        and(eq(clientProfiles.assignedCounselorId, counselorId), isNull(clientProfiles.deletedAt)),
+      );
+    return rows.map((r) => r.userId);
+  }
+
   /** `users.id` có tồn tại không — tránh lỗi FK 500 khi clientId sai. */
   private async userExists(id: string): Promise<boolean> {
     const rows = await this.db
@@ -289,7 +322,9 @@ export class ExerciseService {
     const sessionIds = Array.from(
       new Set(
         rows
-          .map((r) => (typeof r.sessionId === 'string' && r.sessionId.length > 0 ? r.sessionId : null))
+          .map((r) =>
+            typeof r.sessionId === 'string' && r.sessionId.length > 0 ? r.sessionId : null,
+          )
           .filter((v): v is string => v !== null),
       ),
     );
@@ -311,6 +346,15 @@ export class ExerciseService {
       for (const s of sessionRows) numberBySessionId.set(s.id, s.number);
     }
 
+    // Tên bệnh nhân: 1 query cho cả lô (tránh N+1) để màn chấm bài hiện tên thật.
+    const clientIds = Array.from(new Set(rows.map((r) => r.clientId)));
+    const nameByClientId = new Map<string, string>();
+    const userRows = await this.db
+      .select({ id: users.id, fullName: users.fullName })
+      .from(users)
+      .where(inArray(users.id, clientIds));
+    for (const u of userRows) nameByClientId.set(u.id, u.fullName);
+
     return rows.map((row) => ({
       id: row.id,
       clientId: row.clientId,
@@ -329,6 +373,7 @@ export class ExerciseService {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       sessionNumber: row.sessionId ? (numberBySessionId.get(row.sessionId) ?? null) : null,
+      clientName: nameByClientId.get(row.clientId) ?? null,
     }));
   }
 }

@@ -368,6 +368,7 @@ export function createCounselorsRouter(db: Db): Router {
   /** PATCH /api/v1/counselors/:id — counselor sua chinh ho, hoac admin/supervisor. */
   router.patch(
     '/:id',
+    requireAuth,
     roleGuard('therapist', 'admin', 'supervisor'),
     validate({ body: updateProfileSchema }),
     asyncHandler(async (req, res) => {

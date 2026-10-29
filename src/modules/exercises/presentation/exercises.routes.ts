@@ -25,6 +25,7 @@ import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
+import { maskFullName } from '../../../core/format/identityMask.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { type Db } from '../../../database/db.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
@@ -33,9 +34,22 @@ import { ExerciseService } from '../application/ExerciseService.js';
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
+const statusEnum = z.enum(['assigned', 'in_progress', 'submitted', 'graded']);
+
 const listSchema = z.object({
   clientId: z.string().max(64).optional(),
-  status: z.enum(['assigned', 'in_progress', 'submitted', 'graded']).optional(),
+  // Một hoặc nhiều status, phân tách bằng dấu phẩy: `?status=submitted,graded`.
+  status: z
+    .string()
+    .max(100)
+    .transform((v) =>
+      v
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(statusEnum).min(1).max(4))
+    .optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
@@ -73,15 +87,25 @@ export function createExercisesRouter(db: Db): Router {
       // Client KHÔNG được xem bài của người khác — ép `clientId` = chính mình
       // và **bỏ qua** `q.clientId` từ query string (nếu không thì client có thể
       // tự chỉ định id người khác và đọc được dữ liệu).
-      const clientId = req.user!.role === 'client' ? req.user!.id : q.clientId;
+      const role = req.user!.role;
+      const clientId = role === 'client' ? req.user!.id : q.clientId;
 
+      // Therapist chỉ thấy bài của bệnh nhân đã được giám sát viên gán cho mình
+      // (bệnh nhân chưa duyệt không được lộ). Supervisor/admin xem toàn bộ.
       const rows = await service.list({
         clientId,
         status: q.status,
+        counselorScopeId: role === 'therapist' ? req.user!.id : undefined,
         limit: q.limit,
       });
 
-      res.json({ exercises: rows });
+      // Cùng chính sách với `GET /clients`: therapist chỉ thấy tên đã mask.
+      const items =
+        role === 'therapist'
+          ? rows.map((r) => ({ ...r, clientName: maskFullName(r.clientName) }))
+          : rows;
+
+      res.json({ exercises: items });
     }),
   );
 
@@ -130,9 +154,10 @@ export function createExercisesRouter(db: Db): Router {
 
       // Counselor cũng nộp được (quyền cũ cho phép `ALL_ROLES`): khi đó không
       // ép `clientId` để tránh chặn nhầm — ownership thuộc về client của bài.
-      const exercise = req.user!.role === 'client'
-        ? await service.submit(id, req.user!.id, body.answer)
-        : await service.submitAsStaff(id, body.answer);
+      const exercise =
+        req.user!.role === 'client'
+          ? await service.submit(id, req.user!.id, body.answer)
+          : await service.submitAsStaff(id, body.answer);
 
       res.json(exercise);
     }),
