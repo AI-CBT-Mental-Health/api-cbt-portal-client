@@ -296,9 +296,6 @@ export class RetentionArchiver {
           [archiveConnectionRequests.respondedAt, connectionRequests.respondedAt],
           [archiveConnectionRequests.declineReason, connectionRequests.declineReason],
           [archiveConnectionRequests.sessionId, connectionRequests.sessionId],
-          [archiveConnectionRequests.raceGroupId, connectionRequests.raceGroupId],
-          [archiveConnectionRequests.raceExpiresAt, connectionRequests.raceExpiresAt],
-          [archiveConnectionRequests.racePosition, connectionRequests.racePosition],
         ],
       }),
     );
@@ -515,11 +512,7 @@ async function archiveRows(tx: Db, opts: ArchiveRowOptions): Promise<number> {
  * `SELECT count(*)` — driver mssql trả `count(*)` kiểu `int` sau khi Drizzle
  * map, nhưng ép `Number()` để không phụ thuộc codec (raw SQL trả string).
  */
-async function countDueRows(
-  tx: Db,
-  table: AnyMsSqlTable,
-  where: SQL,
-): Promise<number> {
+async function countDueRows(tx: Db, table: AnyMsSqlTable, where: SQL): Promise<number> {
   const rows = await tx.select({ n: count() }).from(table).where(where);
   return Number(rows[0]?.n ?? 0);
 }

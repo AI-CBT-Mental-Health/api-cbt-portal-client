@@ -1,7 +1,7 @@
 /**
  * @file retentionCron — Daily job chạy retention policy.
  *
- * Pattern giống raceTimeoutCron / reminderCron: setInterval-based (không cần
+ * Pattern giống reminderCron: setInterval-based (không cần
  * node-cron vì code base hiện tại không dùng). Interval 1h, mỗi lần tick kiểm
  * tra giờ hiện tại có trong [02:00, 03:00] không, nếu có → chạy applyPolicy cho
  * mỗi rule.

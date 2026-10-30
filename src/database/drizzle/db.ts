@@ -89,9 +89,7 @@ function buildConnectionString(): string {
   const required = ['DB_HOST', 'DB_USER', 'DB_NAME'] as const;
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length > 0) {
-    throw new Error(
-      `[drizzle] Missing environment variables: ${missing.join(', ')}`,
-    );
+    throw new Error(`[drizzle] Missing environment variables: ${missing.join(', ')}`);
   }
   const user = encodeURIComponent(process.env.DB_USER!);
   const password = encodeURIComponent(process.env.DB_PASSWORD ?? '');
@@ -156,16 +154,12 @@ export function getDbSync(): Db {
  * Tên theo chuẩn SQL Server (không phải tên viết tắt của Postgres).
  */
 export type IsolationLevel =
-  | 'read uncommitted'
-  | 'read committed'
-  | 'repeatable read'
-  | 'serializable'
-  | 'snapshot';
+  'read uncommitted' | 'read committed' | 'repeatable read' | 'serializable' | 'snapshot';
 
 /**
  * Transaction wrapper — trả về kết quả của callback.
  *
- * Mặc định `read committed` (giống TypeORM). `raceTimeoutCron` và các
+ * Mặc định `read committed` (giống TypeORM). Các cron job và các
  * luồng cần chống race sẽ truyền `'serializable'`.
  */
 export async function withTx<T>(
@@ -215,9 +209,7 @@ export async function pingDb(timeoutMs = 5_000): Promise<boolean> {
     const db = await getDb();
     await Promise.race([
       db.execute(sql`SELECT 1 AS ok`),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('timeout')), timeoutMs),
-      ),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), timeoutMs)),
     ]);
     return true;
   } catch (err) {

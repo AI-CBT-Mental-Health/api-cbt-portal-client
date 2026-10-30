@@ -55,7 +55,10 @@ const WRAPPER = (title: string, body: string): string => `
 
 // ─── Per-event templates ──────────────────────────────────────────────────
 
-const TEMPLATES: Record<NotificationEvent, { subject: string; body: (ctx: NotificationContext) => string }> = {
+const TEMPLATES: Record<
+  NotificationEvent,
+  { subject: string; body: (ctx: NotificationContext) => string }
+> = {
   connection_request_new: {
     subject: 'Yeu cau ket noi moi tu {{actorName}}',
     body: (ctx) =>
@@ -90,30 +93,6 @@ const TEMPLATES: Record<NotificationEvent, { subject: string; body: (ctx: Notifi
         {{reason}}
         <p>Ban co the chon tham van vien khac trong danh sach xep hang.</p>
         ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem tham van vien khac') : ''}`,
-      ),
-  },
-
-  race_lost: {
-    subject: 'Yeu cau cua ban da duoc counselor khac nhan',
-    body: (ctx) =>
-      WRAPPER(
-        'Cuoc dua da co nguoi thang',
-        `<p>Xin chao <strong>{{counselorName}}</strong>,</p>
-        <p>Co 1 counselor khac da nhan nhanh hon yeu cau cua <strong>{{clientName}}</strong>. Cam on ban da phan hoi kip thoi.</p>
-        <p>Ban se nhan them yeu cau moi neu con client chua duoc gan.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Ve dashboard') : ''}`,
-      ),
-  },
-
-  race_timeout_escalate: {
-    subject: '[Can xu ly] Race timeout - {{clientName}} chua duoc gan',
-    body: (ctx) =>
-      WRAPPER(
-        'Race qua thoi gian',
-        `<p>Xin chao <strong>{{supervisorName}}</strong>,</p>
-        <p>Yeu cau cua <strong>{{clientName}}</strong> da het 2h ma khong counselor nao accept.</p>
-        <p>Vui long review va assign counselor, hoac cancel 3 request.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xu ly ngay') : ''}`,
       ),
   },
 
@@ -207,7 +186,10 @@ const TEMPLATES: Record<NotificationEvent, { subject: string; body: (ctx: Notifi
 };
 
 /** Tra ve { subject, html } cho 1 event + context. */
-export function renderEmail(event: NotificationEvent, ctx: NotificationContext): { subject: string; html: string } {
+export function renderEmail(
+  event: NotificationEvent,
+  ctx: NotificationContext,
+): { subject: string; html: string } {
   const tpl = TEMPLATES[event];
   return {
     subject: render(tpl.subject, ctx),

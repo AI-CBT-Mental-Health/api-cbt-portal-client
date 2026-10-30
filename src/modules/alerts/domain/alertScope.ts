@@ -28,8 +28,6 @@
  * - `connection_approved` / `connection_accepted` — yêu cầu được duyệt/nhận.
  * - `connection_suggested` / `connection_declined` — kết quả client nhận được.
  *
- * KHÔNG gồm `race_*`: `race_timeout_escalate` là việc supervisor phải xử lý
- * thật (race hết hạn, cần assign thủ công) nên phải nằm trong hàng đợi.
  */
 export const CONNECTION_ALERT_TYPES = [
   'connection_request',

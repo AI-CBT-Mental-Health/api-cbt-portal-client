@@ -28,8 +28,6 @@ describe('alertScope', () => {
   });
 
   it('KHÔNG che các loại cần supervisor xử lý thật', () => {
-    // `race_timeout_escalate` = race hết hạn, phải assign thủ công.
-    expect(isConnectionAlertType('race_timeout_escalate')).toBe(false);
     // Alert lâm sàng từ crisis detector / TVV tạo tay.
     expect(isConnectionAlertType('crisis')).toBe(false);
     expect(isConnectionAlertType('chat_risk')).toBe(false);

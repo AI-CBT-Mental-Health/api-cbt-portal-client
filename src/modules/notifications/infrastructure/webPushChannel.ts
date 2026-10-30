@@ -23,7 +23,10 @@ export function initWebPushChannel(): void {
 
   // Skip neu VAPID chua duoc config (placeholder) — cho phep dev start BE
   // ma khong can generate keys that. Production fail-fast qua env validation.
-  if (env.VAPID_PUBLIC_KEY.includes('placeholder') || env.VAPID_PRIVATE_KEY.includes('placeholder')) {
+  if (
+    env.VAPID_PUBLIC_KEY.includes('placeholder') ||
+    env.VAPID_PRIVATE_KEY.includes('placeholder')
+  ) {
     logger.warn('VAPID keys are not configured (placeholder); web-push channel skipped');
     return;
   }
@@ -115,8 +118,6 @@ function getPushTitle(event: NotificationEvent): string {
     connection_request_new: 'Yeu cau ket noi moi',
     connection_accepted: 'Chap nhan ket noi',
     connection_declined: 'Yeu cau chua duoc chap nhan',
-    race_lost: 'Race lost',
-    race_timeout_escalate: 'Race timeout',
     session_proposed: 'De xuat lich buoi hop',
     session_confirmed: 'Buoi hop da xac nhan',
     session_reminder_1h: 'Buoi hop trong 1 gio',
@@ -138,10 +139,6 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
       return `${safe('counselorName')} da chap nhan ket noi.`;
     case 'connection_declined':
       return `Yeu cau den ${safe('counselorName')} chua duoc chap nhan.`;
-    case 'race_lost':
-      return `1 counselor khac da nhan nhanh hon yeu cau tu ${safe('clientName')}.`;
-    case 'race_timeout_escalate':
-      return `Race cua ${safe('clientName')} qua 2h, can supervisor xu ly.`;
     case 'session_proposed':
       return `Buoi hop de xuat luc ${safe('proposedAt')}.`;
     case 'session_confirmed':

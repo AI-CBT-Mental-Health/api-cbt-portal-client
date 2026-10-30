@@ -115,9 +115,6 @@ export const archiveConnectionRequests = archiveSchema.table(
     respondedAt: datetime2('responded_at', { mode: 'string', precision: 7 }),
     declineReason: nvarchar('decline_reason', { length: 500 }),
     sessionId: nvarchar('session_id', { length: 64 }),
-    raceGroupId: nvarchar('race_group_id', { length: 64 }),
-    raceExpiresAt: datetime2('race_expires_at', { mode: 'string', precision: 7 }),
-    racePosition: int('race_position'),
   },
   (table) => [
     primaryKey({

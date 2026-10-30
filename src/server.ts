@@ -18,28 +18,25 @@ import { logger } from './core/logger/logger.js';
 import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
 import { createChatSocket } from './modules/chat/infrastructure/chatSocket.js';
-import { startRaceTimeoutCron, stopRaceTimeoutCron } from './modules/connection-requests/application/raceTimeoutCron.js';
 // `createNotificationsRouter` chi import o app.ts (mount vao v1 router);
 // server.ts khong can dung truc tiep. Comment de tranh unused-var warning.
 import { bindInAppChannel } from './modules/notifications/infrastructure/inAppChannel.js';
 import { initEmailChannel } from './modules/notifications/infrastructure/emailChannel.js';
 import { initWebPushChannel } from './modules/notifications/infrastructure/webPushChannel.js';
 import { waitUntilRedisConnected } from './core/cache/index.js';
-import { startReminderCron, stopReminderCron } from './modules/notifications/application/reminderCron.js';
-import { startRetentionCron, stopRetentionCron } from './modules/retention/application/retentionCron.js';
+import {
+  startReminderCron,
+  stopReminderCron,
+} from './modules/notifications/application/reminderCron.js';
+import {
+  startRetentionCron,
+  stopRetentionCron,
+} from './modules/retention/application/retentionCron.js';
 import { startDeletionCron, stopDeletionCron } from './modules/account/application/deletionCron.js';
 import { closeRedis, startPeriodicLog, stopPeriodicLog } from './core/cache/index.js';
-import {
-  refreshRateLimitConfig,
-  setRateLimitState,
-} from './core/http/rateLimitConfig.js';
-import {
-  setDefaultDb,
-} from './core/http/rateLimitConfigDbLoader.js';
-import {
-  RATE_LIMIT_KEYS,
-  type RateLimitKey,
-} from './database/rateLimitKeys.js';
+import { refreshRateLimitConfig, setRateLimitState } from './core/http/rateLimitConfig.js';
+import { setDefaultDb } from './core/http/rateLimitConfigDbLoader.js';
+import { RATE_LIMIT_KEYS, type RateLimitKey } from './database/rateLimitKeys.js';
 import { rateLimitSettings } from './database/drizzle/schema.js';
 import { AuditService } from './modules/audit/application/AuditService.js';
 import { getRedis } from './core/cache/redisClient.js';
@@ -47,7 +44,12 @@ import { getRedis } from './core/cache/redisClient.js';
 async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
   logger.info(
-    { env: env.NODE_ENV, port: env.PORT, prefix: env.API_PREFIX, db: `${env.DB_HOST}/${env.DB_NAME}` },
+    {
+      env: env.NODE_ENV,
+      port: env.PORT,
+      prefix: env.API_PREFIX,
+      db: `${env.DB_HOST}/${env.DB_NAME}`,
+    },
     'Starting MIND API',
   );
 
@@ -135,9 +137,6 @@ async function bootstrap(): Promise<void> {
   }
   logger.info('Notification channels started (in-app + email + web-push if configured)');
 
-  // ─── Race timeout cron ──────────────────────────────────────────────────────
-  startRaceTimeoutCron(getDbSync());
-
   // ─── Reminder cron (Phase 9) ──────────────────────────────────────────────
   startReminderCron(getDbSync());
 
@@ -157,7 +156,6 @@ async function bootstrap(): Promise<void> {
     stopDeletionCron();
     stopRetentionCron();
     stopReminderCron();
-    stopRaceTimeoutCron();
     stopPeriodicLog();
     clearInterval(rlRefreshTimer);
     clearInterval(rlExpireTimer);

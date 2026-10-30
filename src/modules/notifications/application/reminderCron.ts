@@ -1,7 +1,7 @@
 /**
  * @file reminderCron — Gui reminder cho upcoming sessions.
  *
- * Pattern: tu raceTimeoutCron (setInterval-based, 5 phut/lan).
+ * Pattern: setInterval-based, 5 phut/lan.
  *
  * Phase 9.1 (ADR-002 §3.6):
  * - 1h reminder: scheduledAt trong [now+55m, now+65m] -> session_reminder_1h.
@@ -16,11 +16,7 @@
 import { and, count, eq, gte, isNotNull, isNull, lt } from 'drizzle-orm';
 import { logger } from '../../../core/logger/logger.js';
 import { type Db } from '../../../database/db.js';
-import {
-  notificationLogs,
-  therapySessions,
-  users,
-} from '../../../database/drizzle/schema.js';
+import { notificationLogs, therapySessions, users } from '../../../database/drizzle/schema.js';
 import { NotificationService } from '../domain/notificationService.js';
 
 const CRON_INTERVAL_MS = 5 * 60 * 1000;
@@ -41,11 +37,7 @@ interface UpcomingSession {
  * Lay cac session sap dien ra trong khoang [from, to].
  * Bo qua row co scheduledAt null (tranh test data seed loi).
  */
-async function findSessionsInWindow(
-  db: Db,
-  from: Date,
-  to: Date,
-): Promise<UpcomingSession[]> {
+async function findSessionsInWindow(db: Db, from: Date, to: Date): Promise<UpcomingSession[]> {
   const rows = await db
     .select({
       id: therapySessions.id,
@@ -180,9 +172,12 @@ async function tick(db: Db): Promise<void> {
   const proposedSessions = await findProposedSessions(db, proposedBefore);
 
   let totalSent = 0;
-  for (const s of oneHourSessions) totalSent += await dispatchReminder(db, service, s, 'session_reminder_1h');
-  for (const s of fifteenSessions) totalSent += await dispatchReminder(db, service, s, 'session_reminder_15m');
-  for (const s of proposedSessions) totalSent += await dispatchReminder(db, service, s, 'session_proposed');
+  for (const s of oneHourSessions)
+    totalSent += await dispatchReminder(db, service, s, 'session_reminder_1h');
+  for (const s of fifteenSessions)
+    totalSent += await dispatchReminder(db, service, s, 'session_reminder_15m');
+  for (const s of proposedSessions)
+    totalSent += await dispatchReminder(db, service, s, 'session_proposed');
 
   if (totalSent > 0) {
     logger.info(
@@ -196,7 +191,11 @@ async function tick(db: Db): Promise<void> {
     );
   } else {
     logger.debug(
-      { oneHour: oneHourSessions.length, fifteen: fifteenSessions.length, proposed: proposedSessions.length },
+      {
+        oneHour: oneHourSessions.length,
+        fifteen: fifteenSessions.length,
+        proposed: proposedSessions.length,
+      },
       'Reminder cron: nothing to dispatch',
     );
   }
@@ -208,7 +207,10 @@ export function startReminderCron(db: Db): void {
     return;
   }
 
-  setTimeout(() => void tick(db).catch((err) => logger.error({ err }, 'Reminder cron tick error')), 15_000);
+  setTimeout(
+    () => void tick(db).catch((err) => logger.error({ err }, 'Reminder cron tick error')),
+    15_000,
+  );
   intervalHandle = setInterval(
     () => void tick(db).catch((err) => logger.error({ err }, 'Reminder cron tick error')),
     CRON_INTERVAL_MS,

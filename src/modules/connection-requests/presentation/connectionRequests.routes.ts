@@ -58,8 +58,10 @@ import {
   type ConnectionStatus,
 } from '../domain/connectionRequestService.js';
 import { pickAndCreateProposedSession } from '../application/slotPicker.js';
-import { runSchedulingOrchestrator, OrchestratorTimeoutError } from '../application/toolOrchestrator.js';
-import { RaceService } from '../application/raceService.js';
+import {
+  runSchedulingOrchestrator,
+  OrchestratorTimeoutError,
+} from '../application/toolOrchestrator.js';
 import { logger } from '../../../core/logger/logger.js';
 import { ChatService } from '../../chat/domain/chatService.js';
 import { cacheInvalidate } from '../../../core/cache/index.js';
@@ -150,29 +152,26 @@ const listQuery = z.object({
  * trạng thái. `status='all'` xem cả yêu cầu đã xử lý.
  */
 const reviewQuery = z.object({
-  status: z.enum(['pending', 'all', 'approved', 'declined', 'awaiting_client', 'accepted', 'cancelled', 'terminated']).default('pending'),
+  status: z
+    .enum([
+      'pending',
+      'all',
+      'approved',
+      'declined',
+      'awaiting_client',
+      'accepted',
+      'cancelled',
+      'terminated',
+    ])
+    .default('pending'),
   cursor: z.string().max(512).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-});
-
-// ─── Q1 D+ Race schemas ────────────────────────────────────────────────────────
-const createRaceSchema = z.object({
-  top3CounselorIds: z.array(z.string().min(1).max(64)).length(3, 'Can dung 3 counselors'),
-  message: z.string().max(1000).nullable().optional(),
-  proposedAt: z.coerce.date().nullable().optional(),
-});
-
-const supervisorOverrideSchema = z.object({
-  action: z.enum(['assign', 'cancel']),
-  newCounselorId: z.string().min(1).max(64).optional(),
 });
 
 export function createConnectionRequestsRouter(db: Db): Router {
   const router = Router();
   const chatService = new ChatService(db);
   const audit = new AuditService(db);
-  const raceService = new RaceService(db);
-
   /** Tìm 1 connection request theo id. */
   const findRequest = async (id: string) => {
     const rows = await db
@@ -221,10 +220,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
     } catch (err) {
       // Cache lỗi không được làm hỏng luồng nghiệp vụ — TTL 5 phút tự chữa
       // lành nếu invalidate fail.
-      logger.warn(
-        { err: (err as Error).message, clientId },
-        'invalidateMatchCache failed',
-      );
+      logger.warn({ err: (err as Error).message, clientId }, 'invalidateMatchCache failed');
     }
   };
 
@@ -305,9 +301,6 @@ export function createConnectionRequestsRouter(db: Db): Router {
         respondedAt: null,
         declineReason: null,
         sessionId: null,
-        raceGroupId: null,
-        raceExpiresAt: null,
-        racePosition: null,
         createdAt: now,
         updatedAt: now,
       });
@@ -360,10 +353,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
         .from(connectionRequests)
         .innerJoin(users, eq(users.id, connectionRequests.counselorId))
         .where(
-          and(
-            eq(connectionRequests.clientId, req.user!.id),
-            isNull(connectionRequests.deletedAt),
-          ),
+          and(eq(connectionRequests.clientId, req.user!.id), isNull(connectionRequests.deletedAt)),
         )
         .orderBy(desc(connectionRequests.createdAt));
 
@@ -404,8 +394,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
     validate({ query: listQuery }),
     asyncHandler(async (req, res) => {
       const role = req.user!.role;
-      const q = (req as unknown as { validatedQuery: z.infer<typeof listQuery> })
-        .validatedQuery;
+      const q = (req as unknown as { validatedQuery: z.infer<typeof listQuery> }).validatedQuery;
 
       const conditions = [isNull(connectionRequests.deletedAt)];
       if (role === 'therapist') {
@@ -511,8 +500,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
     TRIAGE,
     validate({ query: reviewQuery }),
     asyncHandler(async (req, res) => {
-      const q = (req as unknown as { validatedQuery: z.infer<typeof reviewQuery> })
-        .validatedQuery;
+      const q = (req as unknown as { validatedQuery: z.infer<typeof reviewQuery> }).validatedQuery;
       const statusFilter = q.status;
       const conditions = [isNull(connectionRequests.deletedAt)];
       if (statusFilter !== 'all') {
@@ -555,15 +543,10 @@ export function createConnectionRequestsRouter(db: Db): Router {
               .select()
               .from(clientIntakes)
               .where(
-                and(
-                  inArray(clientIntakes.clientId, clientIds),
-                  isNull(clientIntakes.deletedAt),
-                ),
+                and(inArray(clientIntakes.clientId, clientIds), isNull(clientIntakes.deletedAt)),
               )
           : [];
-      const intakeByClient = new Map(
-        intakeRows.map((i) => [i.clientId, i] as const),
-      );
+      const intakeByClient = new Map(intakeRows.map((i) => [i.clientId, i] as const));
 
       // Counselor name cho context (supervisor duyet ai).
       const counselorIds = [...new Set(pageRows.map((r) => r.request.counselorId))];
@@ -574,9 +557,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
               .from(users)
               .where(inArray(users.id, counselorIds))
           : [];
-      const counselorById = new Map(
-        counselorRows.map((c) => [c.id, c.fullName] as const),
-      );
+      const counselorById = new Map(counselorRows.map((c) => [c.id, c.fullName] as const));
 
       const items = pageRows.map((row) => {
         const intake = intakeByClient.get(row.request.clientId);
@@ -863,9 +844,6 @@ export function createConnectionRequestsRouter(db: Db): Router {
           respondedAt: null,
           declineReason: null,
           sessionId: null,
-          raceGroupId: null,
-          raceExpiresAt: null,
-          racePosition: null,
           origin: 'supervisor',
           reviewedBy: actor.id,
           reviewedAt: nowIso,
@@ -873,7 +851,11 @@ export function createConnectionRequestsRouter(db: Db): Router {
           createdAt: nowIso,
           updatedAt: nowIso,
         });
-        suggestion = { id: suggestionId, counselorId: suggestedCounselorId, status: 'awaiting_client' };
+        suggestion = {
+          id: suggestionId,
+          counselorId: suggestedCounselorId,
+          status: 'awaiting_client',
+        };
 
         // Audit cho request de xuat.
         await audit.record({
@@ -1160,38 +1142,6 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const request = await findRequest(id);
       if (!request) throw AppError.notFound('yeu cau ket noi');
 
-      // Q1 D+ race: neu request thuoc race group, dung RaceService de
-      // winner accept + 2 losers cancel atomic.
-      if (request.raceGroupId) {
-        const { winner, losers } = await raceService.acceptRaceWinner({
-          requestId: id,
-          counselorId: actorId,
-        });
-
-        // Phase 7.2: tao chat thread ngay khi race winner accept (chat unlock).
-        let raceChatThread: Awaited<ReturnType<ChatService['getOrCreateThread']>> | null = null;
-        try {
-          raceChatThread = await chatService.getOrCreateThread(winner.clientId, winner.counselorId);
-        } catch (err) {
-          logger.warn({ err, clientId: winner.clientId, counselorId: winner.counselorId }, 'Race accept: getOrCreateThread failed');
-        }
-
-        // Tra response cho FE (Phase 5B LLM scheduling se chen sau)
-        return res.json({
-          request: {
-            id: winner.id,
-            status: winner.status,
-            respondedAt: winner.respondedAt,
-            sessionId: winner.sessionId,
-          },
-          race: {
-            raceGroupId: request.raceGroupId,
-            losers: losers.map((l) => ({ id: l.id, counselorId: l.counselorId })),
-          },
-          chatThreadId: raceChatThread?.id ?? null,
-        });
-      }
-
       const err = assertCanRespond(request, actorId, 'accept');
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
 
@@ -1218,7 +1168,10 @@ export function createConnectionRequestsRouter(db: Db): Router {
       } catch (err) {
         // Non-fatal: thread creation failure khong block accept flow.
         // Log va tiep tuc.
-        logger.warn({ err, clientId: request.clientId, counselorId: request.counselorId }, 'Accept: getOrCreateThread failed');
+        logger.warn(
+          { err, clientId: request.clientId, counselorId: request.counselorId },
+          'Accept: getOrCreateThread failed',
+        );
       }
 
       // 3. Lay danh sach peer pending CUNG CLIENT truoc khi cancel, de audit
@@ -1279,10 +1232,9 @@ export function createConnectionRequestsRouter(db: Db): Router {
         severity: 'low',
         type: 'connection_accepted',
         title: `${counselorName} đã chấp nhận yêu cầu kết nối`,
-        description:
-          request.message
-            ? `Tin nhắn của bạn: "${request.message}". Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.`
-            : 'Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.',
+        description: request.message
+          ? `Tin nhắn của bạn: "${request.message}". Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.`
+          : 'Bạn có thể chat ngay với tham vấn viên — không cần đợi lịch hẹn.',
         triggeredAt: nowIso,
         status: 'pending',
         assignedTo: request.clientId,
@@ -1345,7 +1297,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
                 Math.abs(
                   new Date(scheduled.session.startsAt).getTime() -
                     new Date(request.proposedAt).getTime(),
-                ) < 60 * 60_000,
+                ) <
+                  60 * 60_000,
             };
             // Alert cho counselor xác nhận slot.
             await db.insert(alerts).values({
@@ -1357,7 +1310,9 @@ export function createConnectionRequestsRouter(db: Db): Router {
               title: 'AI đã đề xuất lịch hẹn — vui lòng xác nhận',
               description: `Buoi hen lan dau da duoc tao (status=proposed) luc ${new Date(
                 scheduled.session.startsAt,
-              ).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.${scheduled.rationale ? `\nLy do: ${scheduled.rationale}` : ''}`,
+              ).toLocaleString('vi-VN', {
+                timeZone: 'Asia/Ho_Chi_Minh',
+              })}. Vui long xac nhan hoac dieu chinh truoc khi gui client.${scheduled.rationale ? `\nLy do: ${scheduled.rationale}` : ''}`,
               triggeredAt: nowIso,
               status: 'pending',
               assignedTo: request.counselorId,
@@ -1689,107 +1644,6 @@ export function createConnectionRequestsRouter(db: Db): Router {
   // GET khac.
   router.use('/', generalLimiter);
 
-  // ─── Q1 D+ Race Group Endpoints ──────────────────────────────────────────────
-
-  /**
-   * POST /api/v1/connection-requests/race
-   * Client tao race group: 3 requests toi top-3 counselors.
-   * Body: { top3CounselorIds: string[3], message?, proposedAt? }
-   */
-  router.post(
-    '/race',
-    requireAuth,
-    CLIENT_ONLY,
-    validate({ body: createRaceSchema }),
-    asyncHandler(async (req, res) => {
-      const clientId = req.user!.id;
-      const body = req.body as z.infer<typeof createRaceSchema>;
-
-      const result = await raceService.createRace({
-        clientId,
-        top3CounselorIds: body.top3CounselorIds,
-        message: body.message ?? null,
-        proposedAt: body.proposedAt ?? null,
-      });
-
-      res.status(201).json({
-        raceGroupId: result.raceGroupId,
-        expiresAt: result.expiresAt,
-        requests: result.requests.map((r) => ({
-          id: r.id,
-          counselorId: r.counselorId,
-          racePosition: r.racePosition,
-          status: r.status,
-        })),
-      });
-    }),
-  );
-
-  /**
-   * GET /api/v1/connection-requests/race/:raceGroupId
-   * Xem race state (status, expiresAt, 3 requests).
-   */
-  router.get(
-    '/race/:raceGroupId',
-    requireAuth,
-    asyncHandler(async (req, res) => {
-      const { raceGroupId } = req.params as { raceGroupId: string };
-      const race = await raceService.getRace(raceGroupId);
-      if (!race) {
-        throw new AppError(ERROR_CODES.NOT_FOUND, 'Race không tồn tại');
-      }
-
-      // Auth: chi member xem (client cua race, hoac counselor trong race, hoac supervisor)
-      const userId = req.user!.id;
-      const userRole = req.user!.role;
-      const isClient = race.clientId === userId;
-      const isCounselorInRace = race.requests.some((r) => r.counselorId === userId);
-      const isSupervisor = userRole === 'supervisor' || userRole === 'admin';
-      if (!isClient && !isCounselorInRace && !isSupervisor) {
-        throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không liên quan tới race này');
-      }
-
-      res.json({
-        raceGroupId: race.raceGroupId,
-        clientId: race.clientId,
-        expiresAt: race.expiresAt,
-        requests: race.requests.map((r) => ({
-          id: r.id,
-          counselorId: r.counselorId,
-          racePosition: r.racePosition,
-          status: r.status,
-          respondedAt: r.respondedAt,
-        })),
-      });
-    }),
-  );
-
-  /**
-   * POST /api/v1/connection-requests/race/:raceGroupId/supervisor-override
-   * Supervisor xử lý race timeout: assign counselor khác hoặc cancel.
-   * Body: { action: 'assign' | 'cancel', newCounselorId? }
-   */
-  router.post(
-    '/race/:raceGroupId/supervisor-override',
-    requireAuth,
-    TRIAGE,
-    validate({ body: supervisorOverrideSchema }),
-    asyncHandler(async (req, res) => {
-      const supervisorId = req.user!.id;
-      const { raceGroupId } = req.params as { raceGroupId: string };
-      const body = req.body as z.infer<typeof supervisorOverrideSchema>;
-
-      const result = await raceService.supervisorOverride({
-        raceGroupId,
-        supervisorId,
-        action: body.action,
-        newCounselorId: body.newCounselorId,
-      });
-
-      res.json(result);
-    }),
-  );
-
   return router;
 }
 
@@ -1925,10 +1779,7 @@ export async function scheduleWithLlm(
     };
   } catch (e2) {
     const heuristicError = e2 instanceof Error ? e2.message : String(e2);
-    logger.error(
-      { err: heuristicError, llmError },
-      'Both LLM and heuristic scheduling failed',
-    );
+    logger.error({ err: heuristicError, llmError }, 'Both LLM and heuristic scheduling failed');
     return {
       via: 'none',
       session: null,

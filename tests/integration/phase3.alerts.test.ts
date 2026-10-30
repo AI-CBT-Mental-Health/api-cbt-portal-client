@@ -480,13 +480,13 @@ describe('Pha 3 — alerts (Drizzle)', () => {
       // ẩn cả bảng.
       expect(clinical.items.map((a) => a.id)).toContain('al-test-pending');
 
-      // Alert cần supervisor xử lý thật (race hết hạn) KHÔNG bị ẩn.
+      // Alert lâm sàng thật (ai_proposed_session) KHÔNG bị ẩn.
       await db.insert(alerts).values({
         id: 'al-test-race',
         clientId: CLIENT,
         severity: 'high',
-        type: 'race_timeout_escalate',
-        title: 'Race timeout',
+        type: 'ai_proposed_session',
+        title: 'AI proposed session',
         status: 'pending',
         createdAt: now,
         updatedAt: now,

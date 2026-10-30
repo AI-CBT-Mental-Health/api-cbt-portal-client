@@ -542,12 +542,11 @@ Hoặc nếu script này được wrap thành npm script trong tương lai → s
 
 ## Cron jobs & background
 
-`src/server.ts` khởi động 4 cron in-process lúc boot (tắt tự động khi
+`src/server.ts` khởi động 3 cron in-process lúc boot (tắt tự động khi
 nhận `SIGTERM` / `SIGINT`):
 
 | Cron | Module | Mục đích |
 | --- | --- | --- |
-| `raceTimeoutCron` | `connection-requests/application` | Tự động huỷ race request quá hạn |
 | `reminderCron` | `notifications/application` | Đẩy reminder cho session sắp tới (in-app + email + web-push) |
 | `retentionCron` | `retention/application` | Archive dữ liệu cũ (Phase 10) |
 | `deletionCron` | `account/application` | Xoá account đã đánh dấu xoá sau grace period (Phase 10) |
