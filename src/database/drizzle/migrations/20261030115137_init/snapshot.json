@@ -1,7 +1,7 @@
 {
   "version": "2",
   "dialect": "mssql",
-  "id": "88537376-77f7-4d1d-9a26-8d7b54657357",
+  "id": "07a42975-c155-4665-be30-41752b2cdd85",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -23,11 +23,6 @@
     {
       "schema": "dbo",
       "name": "connection_requests",
-      "entityType": "tables"
-    },
-    {
-      "schema": "dbo",
-      "name": "counselor_approvals",
       "entityType": "tables"
     },
     {
@@ -132,11 +127,6 @@
     },
     {
       "schema": "dbo",
-      "name": "curriculum_templates",
-      "entityType": "tables"
-    },
-    {
-      "schema": "dbo",
       "name": "enrollments",
       "entityType": "tables"
     },
@@ -233,11 +223,6 @@
     {
       "schema": "dbo",
       "name": "articles",
-      "entityType": "tables"
-    },
-    {
-      "schema": "dbo",
-      "name": "courses",
       "entityType": "tables"
     },
     {
@@ -708,36 +693,6 @@
     {
       "schema": "dbo",
       "table": "connection_requests",
-      "name": "race_group_id",
-      "type": "nvarchar(64)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "connection_requests",
-      "name": "race_expires_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "connection_requests",
-      "name": "race_position",
-      "type": "int",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "connection_requests",
       "name": "origin",
       "type": "nvarchar(16)",
       "notNull": true,
@@ -769,96 +724,6 @@
       "schema": "dbo",
       "table": "connection_requests",
       "name": "review_note",
-      "type": "nvarchar(1000)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "id",
-      "type": "nvarchar(64)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "created_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "updated_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "deleted_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "counselor_id",
-      "type": "nvarchar(64)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "status",
-      "type": "nvarchar(32)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "reviewed_by",
-      "type": "nvarchar(64)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "reviewed_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "reason",
       "type": "nvarchar(1000)",
       "notNull": false,
       "generated": null,
@@ -3277,166 +3142,6 @@
     },
     {
       "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "id",
-      "type": "nvarchar(64)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "created_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "updated_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "deleted_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "name",
-      "type": "nvarchar(255)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "short_title",
-      "type": "nvarchar(255)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "description",
-      "type": "nvarchar(4000)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "session_count",
-      "type": "int",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "session_duration_min",
-      "type": "int",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "min_severity",
-      "type": "nvarchar(32)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "max_severity",
-      "type": "nvarchar(32)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "target_specialty",
-      "type": "ntext",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "population_suitability",
-      "type": "ntext",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "techniques",
-      "type": "ntext",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "source",
-      "type": "nvarchar(500)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "sessions",
-      "type": "ntext",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
       "table": "enrollments",
       "name": "id",
       "type": "nvarchar(64)",
@@ -4121,6 +3826,146 @@
       "name": "scope",
       "type": "nvarchar(16)",
       "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "is_listing",
+      "type": "bit",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "subtitle",
+      "type": "nvarchar(500)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "image",
+      "type": "nvarchar(500)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "image_public_id",
+      "type": "nvarchar(200)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "price",
+      "type": "int",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "price_label",
+      "type": "nvarchar(100)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "original_price",
+      "type": "nvarchar(100)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "category",
+      "type": "nvarchar(100)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "level",
+      "type": "nvarchar(100)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "duration_label",
+      "type": "nvarchar(100)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "outcomes",
+      "type": "ntext",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "certificate",
+      "type": "bit",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "featured",
+      "type": "bit",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "marketing_counselor_id",
+      "type": "nvarchar(64)",
+      "notNull": false,
       "generated": null,
       "identity": null,
       "entityType": "columns"
@@ -6177,206 +6022,6 @@
     },
     {
       "schema": "dbo",
-      "table": "courses",
-      "name": "id",
-      "type": "nvarchar(64)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "created_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "updated_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "deleted_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "title",
-      "type": "nvarchar(500)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "subtitle",
-      "type": "nvarchar(500)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "image",
-      "type": "nvarchar(500)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "image_public_id",
-      "type": "nvarchar(200)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "price",
-      "type": "int",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "price_label",
-      "type": "nvarchar(100)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "original_price",
-      "type": "nvarchar(100)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "category",
-      "type": "nvarchar(100)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "level",
-      "type": "nvarchar(100)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "description",
-      "type": "nvarchar(4000)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "outcomes",
-      "type": "ntext",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "duration",
-      "type": "nvarchar(100)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "sessions",
-      "type": "int",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "certificate",
-      "type": "bit",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "featured",
-      "type": "bit",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "counselor_id",
-      "type": "nvarchar(64)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
       "table": "faq",
       "name": "id",
       "type": "nvarchar(64)",
@@ -8317,36 +7962,6 @@
     },
     {
       "schema": "archive",
-      "table": "connection_requests",
-      "name": "race_group_id",
-      "type": "nvarchar(64)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "archive",
-      "table": "connection_requests",
-      "name": "race_expires_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "archive",
-      "table": "connection_requests",
-      "name": "race_position",
-      "type": "int",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "archive",
       "table": "notification_logs",
       "name": "original_id",
       "type": "nvarchar(64)",
@@ -8737,16 +8352,6 @@
     },
     {
       "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "PK_ff90d9906117cfe30139fe4d892",
-      "nameExplicit": true,
-      "columns": [
-        "id"
-      ],
-      "entityType": "pks"
-    },
-    {
-      "schema": "dbo",
       "table": "counselor_keys",
       "name": "PK_0ada16de31881513a54094c18c4",
       "nameExplicit": true,
@@ -8947,16 +8552,6 @@
     },
     {
       "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "PK_53e308efb928aa0a7768f34c232",
-      "nameExplicit": true,
-      "columns": [
-        "id"
-      ],
-      "entityType": "pks"
-    },
-    {
-      "schema": "dbo",
       "table": "enrollments",
       "name": "PK_7c0f752f9fb68bf6ed7367ab00f",
       "nameExplicit": true,
@@ -9149,16 +8744,6 @@
       "schema": "dbo",
       "table": "articles",
       "name": "PK_0a6e2c450d83e0b6052c2793334",
-      "nameExplicit": true,
-      "columns": [
-        "id"
-      ],
-      "entityType": "pks"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "PK_3f70a487cc718ad8eda4e6d58c9",
       "nameExplicit": true,
       "columns": [
         "id"
@@ -9474,23 +9059,6 @@
       "name": "FK_cr_reviewed_by",
       "columns": [
         "reviewed_by"
-      ],
-      "nameExplicit": true,
-      "schemaTo": "dbo",
-      "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "NO ACTION",
-      "entityType": "fks"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "FK_4ae245d74a17d0cba7813505819",
-      "columns": [
-        "counselor_id"
       ],
       "nameExplicit": true,
       "schemaTo": "dbo",
@@ -10339,20 +9907,6 @@
           "value": "client_id",
           "isExpression": false
         },
-        {
-          "value": "status",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "entityType": "indexes"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "IDX_85ec890d3899ba391d1f916433",
-      "columns": [
         {
           "value": "status",
           "isExpression": false
@@ -11675,13 +11229,6 @@
     },
     {
       "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "CK_ca_status",
-      "value": "([status]='rejected' OR [status]='approved' OR [status]='pending')",
-      "entityType": "checks"
-    },
-    {
-      "schema": "dbo",
       "table": "users",
       "name": "CK_users_role",
       "value": "([role]='admin' OR [role]='supervisor' OR [role]='therapist' OR [role]='client')",
@@ -11839,6 +11386,13 @@
       "table": "treatment_curricula",
       "name": "CK_tc_scope",
       "value": "([scope]='global' OR [scope]='personal')",
+      "entityType": "checks"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "CK_tc_price",
+      "value": "([price]>=(0))",
       "entityType": "checks"
     },
     {
@@ -12048,33 +11602,6 @@
       "column": "origin",
       "nameExplicit": false,
       "default": "('client')",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "counselor_approvals_created_at_default",
-      "column": "created_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "counselor_approvals_updated_at_default",
-      "column": "updated_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_approvals",
-      "name": "counselor_approvals_status_default",
-      "column": "status",
-      "nameExplicit": false,
-      "default": "('pending')",
       "entityType": "defaults"
     },
     {
@@ -12682,60 +12209,6 @@
     },
     {
       "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "curriculum_templates_created_at_default",
-      "column": "created_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "curriculum_templates_updated_at_default",
-      "column": "updated_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "curriculum_templates_session_count_default",
-      "column": "session_count",
-      "nameExplicit": false,
-      "default": "((1))",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "curriculum_templates_session_duration_min_default",
-      "column": "session_duration_min",
-      "nameExplicit": false,
-      "default": "((50))",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "curriculum_templates_min_severity_default",
-      "column": "min_severity",
-      "nameExplicit": false,
-      "default": "('mild')",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "curriculum_templates",
-      "name": "curriculum_templates_max_severity_default",
-      "column": "max_severity",
-      "nameExplicit": false,
-      "default": "('severe')",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
       "table": "enrollments",
       "name": "enrollments_created_at_default",
       "column": "created_at",
@@ -12948,6 +12421,42 @@
       "column": "scope",
       "nameExplicit": false,
       "default": "('global')",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "treatment_curricula_is_listing_default",
+      "column": "is_listing",
+      "nameExplicit": false,
+      "default": "((0))",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "treatment_curricula_price_default",
+      "column": "price",
+      "nameExplicit": false,
+      "default": "((0))",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "treatment_curricula_certificate_default",
+      "column": "certificate",
+      "nameExplicit": false,
+      "default": "((0))",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "treatment_curricula",
+      "name": "treatment_curricula_featured_default",
+      "column": "featured",
+      "nameExplicit": false,
+      "default": "((0))",
       "entityType": "defaults"
     },
     {
@@ -13425,51 +12934,6 @@
       "column": "published",
       "nameExplicit": false,
       "default": "((1))",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "courses_created_at_default",
-      "column": "created_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "courses_updated_at_default",
-      "column": "updated_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "courses_price_default",
-      "column": "price",
-      "nameExplicit": false,
-      "default": "((0))",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "courses_certificate_default",
-      "column": "certificate",
-      "nameExplicit": false,
-      "default": "((0))",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "courses",
-      "name": "courses_featured_default",
-      "column": "featured",
-      "nameExplicit": false,
-      "default": "((0))",
       "entityType": "defaults"
     },
     {

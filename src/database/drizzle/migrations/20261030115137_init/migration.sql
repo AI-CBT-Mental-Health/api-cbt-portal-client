@@ -49,9 +49,6 @@ CREATE TABLE [connection_requests] (
 	[responded_at] datetime2(7),
 	[decline_reason] nvarchar(500),
 	[session_id] nvarchar(64),
-	[race_group_id] nvarchar(64),
-	[race_expires_at] datetime2(7),
-	[race_position] int,
 	[origin] nvarchar(16) NOT NULL CONSTRAINT [connection_requests_origin_default] DEFAULT ('client'),
 	[reviewed_by] nvarchar(64),
 	[reviewed_at] datetime2(7),
@@ -59,20 +56,6 @@ CREATE TABLE [connection_requests] (
 	CONSTRAINT [PK_a10611f5c871549e66b94f9f252] PRIMARY KEY([id]),
 	CONSTRAINT [CK_cr_status] CHECK (([status]='pending' OR [status]='approved' OR [status]='awaiting_client' OR [status]='accepted' OR [status]='declined' OR [status]='cancelled' OR [status]='terminated')),
 	CONSTRAINT [CK_cr_origin] CHECK (([origin]='client' OR [origin]='supervisor'))
-);
---> statement-breakpoint
-CREATE TABLE [counselor_approvals] (
-	[id] nvarchar(64),
-	[created_at] datetime2(7) NOT NULL CONSTRAINT [counselor_approvals_created_at_default] DEFAULT (getdate()),
-	[updated_at] datetime2(7) NOT NULL CONSTRAINT [counselor_approvals_updated_at_default] DEFAULT (getdate()),
-	[deleted_at] datetime2(7),
-	[counselor_id] nvarchar(64) NOT NULL,
-	[status] nvarchar(32) NOT NULL CONSTRAINT [counselor_approvals_status_default] DEFAULT ('pending'),
-	[reviewed_by] nvarchar(64),
-	[reviewed_at] datetime2(7),
-	[reason] nvarchar(1000),
-	CONSTRAINT [PK_ff90d9906117cfe30139fe4d892] PRIMARY KEY([id]),
-	CONSTRAINT [CK_ca_status] CHECK (([status]='rejected' OR [status]='approved' OR [status]='pending'))
 );
 --> statement-breakpoint
 CREATE TABLE [counselor_keys] (
@@ -418,26 +401,6 @@ CREATE TABLE [curriculum_sessions] (
 	CONSTRAINT [PK_ecfb3f98e15ec836846ea9a32aa] PRIMARY KEY([id])
 );
 --> statement-breakpoint
-CREATE TABLE [curriculum_templates] (
-	[id] nvarchar(64),
-	[created_at] datetime2(7) NOT NULL CONSTRAINT [curriculum_templates_created_at_default] DEFAULT (getdate()),
-	[updated_at] datetime2(7) NOT NULL CONSTRAINT [curriculum_templates_updated_at_default] DEFAULT (getdate()),
-	[deleted_at] datetime2(7),
-	[name] nvarchar(255) NOT NULL,
-	[short_title] nvarchar(255),
-	[description] nvarchar(4000),
-	[session_count] int NOT NULL CONSTRAINT [curriculum_templates_session_count_default] DEFAULT ((1)),
-	[session_duration_min] int NOT NULL CONSTRAINT [curriculum_templates_session_duration_min_default] DEFAULT ((50)),
-	[min_severity] nvarchar(32) NOT NULL CONSTRAINT [curriculum_templates_min_severity_default] DEFAULT ('mild'),
-	[max_severity] nvarchar(32) NOT NULL CONSTRAINT [curriculum_templates_max_severity_default] DEFAULT ('severe'),
-	[target_specialty] ntext,
-	[population_suitability] ntext,
-	[techniques] ntext,
-	[source] nvarchar(500),
-	[sessions] ntext,
-	CONSTRAINT [PK_53e308efb928aa0a7768f34c232] PRIMARY KEY([id])
-);
---> statement-breakpoint
 CREATE TABLE [enrollments] (
 	[id] nvarchar(64),
 	[created_at] datetime2(7) NOT NULL CONSTRAINT [enrollments_created_at_default] DEFAULT (getdate()),
@@ -528,8 +491,23 @@ CREATE TABLE [treatment_curricula] (
 	[template_id] nvarchar(64),
 	[author_counselor_id] nvarchar(64),
 	[scope] nvarchar(16) NOT NULL CONSTRAINT [treatment_curricula_scope_default] DEFAULT ('global'),
+	[is_listing] bit NOT NULL CONSTRAINT [treatment_curricula_is_listing_default] DEFAULT ((0)),
+	[subtitle] nvarchar(500),
+	[image] nvarchar(500),
+	[image_public_id] nvarchar(200),
+	[price] int NOT NULL CONSTRAINT [treatment_curricula_price_default] DEFAULT ((0)),
+	[price_label] nvarchar(100),
+	[original_price] nvarchar(100),
+	[category] nvarchar(100),
+	[level] nvarchar(100),
+	[duration_label] nvarchar(100),
+	[outcomes] ntext,
+	[certificate] bit NOT NULL CONSTRAINT [treatment_curricula_certificate_default] DEFAULT ((0)),
+	[featured] bit NOT NULL CONSTRAINT [treatment_curricula_featured_default] DEFAULT ((0)),
+	[marketing_counselor_id] nvarchar(64),
 	CONSTRAINT [PK_0ba862e6c1be1b82fce48451336] PRIMARY KEY([id]),
-	CONSTRAINT [CK_tc_scope] CHECK (([scope]='global' OR [scope]='personal'))
+	CONSTRAINT [CK_tc_scope] CHECK (([scope]='global' OR [scope]='personal')),
+	CONSTRAINT [CK_tc_price] CHECK (([price]>=(0)))
 );
 --> statement-breakpoint
 CREATE TABLE [abc_records] (
@@ -813,30 +791,6 @@ CREATE TABLE [articles] (
 	CONSTRAINT [PK_0a6e2c450d83e0b6052c2793334] PRIMARY KEY([id])
 );
 --> statement-breakpoint
-CREATE TABLE [courses] (
-	[id] nvarchar(64),
-	[created_at] datetime2(7) NOT NULL CONSTRAINT [courses_created_at_default] DEFAULT (getdate()),
-	[updated_at] datetime2(7) NOT NULL CONSTRAINT [courses_updated_at_default] DEFAULT (getdate()),
-	[deleted_at] datetime2(7),
-	[title] nvarchar(500) NOT NULL,
-	[subtitle] nvarchar(500),
-	[image] nvarchar(500),
-	[image_public_id] nvarchar(200),
-	[price] int NOT NULL CONSTRAINT [courses_price_default] DEFAULT ((0)),
-	[price_label] nvarchar(100),
-	[original_price] nvarchar(100),
-	[category] nvarchar(100),
-	[level] nvarchar(100),
-	[description] nvarchar(4000),
-	[outcomes] ntext,
-	[duration] nvarchar(100),
-	[sessions] int,
-	[certificate] bit NOT NULL CONSTRAINT [courses_certificate_default] DEFAULT ((0)),
-	[featured] bit NOT NULL CONSTRAINT [courses_featured_default] DEFAULT ((0)),
-	[counselor_id] nvarchar(64),
-	CONSTRAINT [PK_3f70a487cc718ad8eda4e6d58c9] PRIMARY KEY([id])
-);
---> statement-breakpoint
 CREATE TABLE [faq] (
 	[id] nvarchar(64),
 	[created_at] datetime2(7) NOT NULL CONSTRAINT [faq_created_at_default] DEFAULT (getdate()),
@@ -1103,9 +1057,6 @@ CREATE TABLE [archive].[connection_requests] (
 	[responded_at] datetime2(7),
 	[decline_reason] nvarchar(500),
 	[session_id] nvarchar(64),
-	[race_group_id] nvarchar(64),
-	[race_expires_at] datetime2(7),
-	[race_position] int,
 	CONSTRAINT [PK_arc_connection_requests] PRIMARY KEY([original_id],[original_created_at])
 );
 --> statement-breakpoint
@@ -1163,7 +1114,6 @@ ALTER TABLE [client_profiles] ADD CONSTRAINT [FK_542bfcd136b7ef76af7e4edf1d7] FO
 ALTER TABLE [connection_requests] ADD CONSTRAINT [FK_35c13799082f34ac48e54d3195e] FOREIGN KEY ([client_id]) REFERENCES [users]([id]);--> statement-breakpoint
 ALTER TABLE [connection_requests] ADD CONSTRAINT [FK_3eeaaf035a0536dbf1c04c293a3] FOREIGN KEY ([counselor_id]) REFERENCES [users]([id]);--> statement-breakpoint
 ALTER TABLE [connection_requests] ADD CONSTRAINT [FK_cr_reviewed_by] FOREIGN KEY ([reviewed_by]) REFERENCES [users]([id]);--> statement-breakpoint
-ALTER TABLE [counselor_approvals] ADD CONSTRAINT [FK_4ae245d74a17d0cba7813505819] FOREIGN KEY ([counselor_id]) REFERENCES [users]([id]);--> statement-breakpoint
 ALTER TABLE [counselor_keys] ADD CONSTRAINT [FK_fe7f6ccdd60717b71349c8d3a27] FOREIGN KEY ([counselor_id]) REFERENCES [users]([id]);--> statement-breakpoint
 ALTER TABLE [counselor_profiles] ADD CONSTRAINT [FK_b9b371ffdc488d632a0f46f9f34] FOREIGN KEY ([user_id]) REFERENCES [users]([id]);--> statement-breakpoint
 ALTER TABLE [refresh_tokens] ADD CONSTRAINT [FK_3ddc983c5f7bcf132fd8732c3f4] FOREIGN KEY ([user_id]) REFERENCES [users]([id]) ON DELETE CASCADE;--> statement-breakpoint
@@ -1214,7 +1164,6 @@ CREATE UNIQUE INDEX [REL_a3d9676173d45095f26252902b] ON [admin_profiles] ([user_
 CREATE UNIQUE INDEX [REL_542bfcd136b7ef76af7e4edf1d] ON [client_profiles] ([user_id]) WHERE ([user_id] IS NOT NULL);--> statement-breakpoint
 CREATE INDEX [IDX_ca20030a99d6e95fc1b96aac1b] ON [connection_requests] ([counselor_id],[status]);--> statement-breakpoint
 CREATE INDEX [IDX_f420650c501cc750e5fe0f67a1] ON [connection_requests] ([client_id],[status]);--> statement-breakpoint
-CREATE INDEX [IDX_85ec890d3899ba391d1f916433] ON [counselor_approvals] ([status]);--> statement-breakpoint
 CREATE UNIQUE INDEX [REL_fe7f6ccdd60717b71349c8d3a2] ON [counselor_keys] ([counselor_id]) WHERE ([counselor_id] IS NOT NULL);--> statement-breakpoint
 CREATE UNIQUE INDEX [UX_counselor_keys_counselor_id] ON [counselor_keys] ([counselor_id]);--> statement-breakpoint
 CREATE UNIQUE INDEX [REL_b9b371ffdc488d632a0f46f9f3] ON [counselor_profiles] ([user_id]) WHERE ([user_id] IS NOT NULL);--> statement-breakpoint
