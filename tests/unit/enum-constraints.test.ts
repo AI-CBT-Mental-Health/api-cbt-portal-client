@@ -83,6 +83,7 @@ const TABLE_SOURCE_FILES: Record<string, string> = {
   recurringRules: 'treatment.ts',
   treatmentCurricula: 'treatment.ts',
   enrollments: 'treatment.ts',
+  sessionReviews: 'treatment.ts',
   exercises: 'exercises.ts',
   handoutSubmissions: 'handouts.ts',
   alerts: 'alerts.ts',
@@ -220,13 +221,11 @@ describe('schema Drizzle dung tap gia tri cua CHECK constraint', () => {
       // chứa backtick bên trong nên cách này an toàn.
       // Backtick phải escape trong template literal của TS.
       const pattern = new RegExp(
-        'check\\("' + check.constraint + '",\\s*sql`([\\s\\S]*?)`',
+        'check\\(\\s*["\']' + check.constraint + '["\'],\\s*sql`([\\s\\S]*?)`',
       );
       const match = pattern.exec(readSource(file));
       if (!match?.[1]) {
-        problems.push(
-          `${check.constraint}: không tìm thấy biểu thức check() trong ${file}`,
-        );
+        problems.push(`${check.constraint}: không tìm thấy biểu thức check() trong ${file}`);
         continue;
       }
 

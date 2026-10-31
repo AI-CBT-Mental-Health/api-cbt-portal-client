@@ -257,6 +257,13 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
     column: 'status',
     values: ['active', 'completed', 'paused', 'dropped'],
   },
+  {
+    table: 'session_reviews',
+    constraint: 'CK_sr_grade',
+    column: 'last_grade',
+    values: ['again', 'hard', 'good', 'easy'],
+    nullable: true,
+  },
 ] as const;
 
 /**
@@ -363,10 +370,7 @@ export function checksByTable(): Map<string, EnumCheck[]> {
 }
 
 /** Tìm một enum check theo bảng + cột. */
-export function findEnumCheck(
-  table: string,
-  column: string,
-): EnumCheck | undefined {
+export function findEnumCheck(table: string, column: string): EnumCheck | undefined {
   return ENUM_CHECKS.find((c) => c.table === table && c.column === column);
 }
 

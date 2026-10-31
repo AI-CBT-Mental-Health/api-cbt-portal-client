@@ -15,6 +15,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   assertCanMessageInThread,
+  callPeersOf,
+  resolveThreadAccess,
   resolveSenderRole,
   resolveUnreadBucket,
   type ThreadMembership,
@@ -62,9 +64,7 @@ describe('assertCanMessageInThread — thread giám sát', () => {
   });
 
   it('thread chăm sóc: supervisor không phải thành viên', () => {
-    expect(assertCanMessageInThread(careThread, 'supervisor-1')).toMatch(
-      /không phải thành viên/i,
-    );
+    expect(assertCanMessageInThread(careThread, 'supervisor-1')).toMatch(/không phải thành viên/i);
   });
 
   it('client vẫn là thành viên của thread chăm sóc', () => {
@@ -91,6 +91,40 @@ describe('resolveSenderRole — 3 phía', () => {
 
   it('người không phải thành viên → null', () => {
     expect(resolveSenderRole(careThread, 'stranger')).toBeNull();
+  });
+});
+
+describe('resolveThreadAccess — thành viên / quan sát', () => {
+  it('thành viên thread → member, kể cả khi role là supervisor', () => {
+    expect(resolveThreadAccess(supervisionThread, 'supervisor-1', 'supervisor')).toBe('member');
+    expect(resolveThreadAccess(careThread, 'counselor-1', 'therapist')).toBe('member');
+  });
+
+  it('supervisor không phải thành viên thread chăm sóc → observer (chỉ đọc)', () => {
+    expect(resolveThreadAccess(careThread, 'supervisor-9', 'supervisor')).toBe('observer');
+  });
+
+  it('admin → observer ở mọi thread', () => {
+    expect(resolveThreadAccess(supervisionThread, 'admin-1', 'admin')).toBe('observer');
+  });
+
+  it('therapist / client lạ → không có quyền', () => {
+    expect(resolveThreadAccess(careThread, 'counselor-2', 'therapist')).toBeNull();
+    expect(resolveThreadAccess(careThread, 'client-2', 'client')).toBeNull();
+  });
+});
+
+describe('callPeersOf — người nhận cuộc gọi', () => {
+  it('client gọi trong thread chăm sóc → counselor', () => {
+    expect(callPeersOf(careThread, 'client-1')).toEqual(['counselor-1']);
+  });
+
+  it('supervisor gọi trong thread giám sát → client', () => {
+    expect(callPeersOf(supervisionThread, 'supervisor-1')).toEqual(['client-1']);
+  });
+
+  it('người không phải thành viên → không có peer', () => {
+    expect(callPeersOf(careThread, 'stranger')).toEqual([]);
   });
 });
 

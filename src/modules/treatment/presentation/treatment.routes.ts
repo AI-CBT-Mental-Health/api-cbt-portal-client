@@ -21,12 +21,16 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { type Db } from '../../../database/db.js';
-import { TreatmentService } from '../application/TreatmentService.js';
+import { TreatmentService, type CurriculumWithSessions } from '../application/TreatmentService.js';
+import { SessionStudyService } from '../application/SessionStudyService.js';
 import {
-  cachedRead,
-  cacheInvalidate,
-  queryHash,
-} from '../../../core/cache/index.js';
+  MAX_LESSON_PLAN_LENGTH,
+  MAX_MATERIALS_PER_SESSION,
+  materialSchema,
+  redactSessionContent,
+} from '../domain/sessionContent.js';
+import { REVIEW_GRADES } from '../domain/sessionReview.js';
+import { cachedRead, cacheInvalidate, queryHash } from '../../../core/cache/index.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -78,6 +82,8 @@ const sessionSchema = z.object({
   durationMin: z.number().int().min(5).max(240).nullable().optional(),
   objectives: z.array(z.string().max(1000)).default([]),
   agenda: z.array(z.string().max(1000)).default([]),
+  lessonPlan: z.string().max(MAX_LESSON_PLAN_LENGTH).nullable().optional(),
+  materials: z.array(materialSchema).max(MAX_MATERIALS_PER_SESSION).default([]),
 });
 
 const createSchema = z.object({
@@ -110,15 +116,30 @@ const updateSchema = z.object({
   sessions: z.array(sessionSchema).min(1).optional(),
 });
 
+const sessionParamsSchema = z.object({
+  id: z.string().min(1).max(64),
+  number: z.coerce.number().int().min(1).max(200),
+});
+
+const reviewBodySchema = z.object({
+  grade: z.enum(REVIEW_GRADES),
+});
+
 const enrollSchema = z.object({
   curriculumId: z.string().min(1).max(64),
   clientId: z.string().min(1).max(64),
   counselorId: z.string().max(64).nullable().optional(),
 });
 
+/** Client không được đọc giáo án/tài liệu qua list/detail — chỉ qua endpoint `/study`. */
+function forViewer(role: string): <T extends CurriculumWithSessions>(c: T) => T {
+  return role === 'client' ? redactSessionContent : (c) => c;
+}
+
 export function createTreatmentRouter(db: Db): Router {
   const router = Router();
   const service = new TreatmentService(db);
+  const study = new SessionStudyService(db);
   const audit = new DrizzleAuditService(db);
 
   /**
@@ -131,11 +152,7 @@ export function createTreatmentRouter(db: Db): Router {
    * Loi Redis khong can throw — write da commit DB, cache stale se tu expire.
    */
   const invalidateAllCurricula = (curriculumId?: string): Promise<unknown> => {
-    const patterns = [
-      'curricula:list:*',
-      'curricula:recommended:*',
-      'curricula:templates',
-    ];
+    const patterns = ['curricula:list:*', 'curricula:recommended:*', 'curricula:templates'];
     if (curriculumId) {
       patterns.push(`curriculum:${curriculumId}`);
     }
@@ -168,7 +185,7 @@ export function createTreatmentRouter(db: Db): Router {
         },
         600, // 10 phut
       );
-      res.json(data);
+      res.json({ curricula: data.curricula.map(forViewer(req.user!.role)) });
     }),
   );
 
@@ -220,7 +237,14 @@ export function createTreatmentRouter(db: Db): Router {
         },
         120, // 2 phut
       );
-      res.json(data);
+      const redact = forViewer(req.user!.role);
+      res.json({
+        ...data,
+        recommendations: data.recommendations.map((r) => ({
+          ...r,
+          curriculum: redact(r.curriculum as CurriculumWithSessions),
+        })),
+      });
     }),
   );
 
@@ -240,7 +264,58 @@ export function createTreatmentRouter(db: Db): Router {
         },
         600, // 10 phut
       );
-      res.json(data);
+      // Cache dùng chung mọi user → ẩn giáo án/tài liệu theo role SAU khi đọc cache.
+      res.json({ ...data, curriculum: forViewer(req.user!.role)(data.curriculum) });
+    }),
+  );
+
+  /**
+   * GET /api/v1/curricula/:id/sessions/:number/study — giáo án + tài liệu 1 buổi.
+   *
+   * Client phải có enrollment của curriculum này; counselor/admin đọc tự do
+   * (để xem trước khi soạn).
+   */
+  router.get(
+    '/:id/sessions/:number/study',
+    requireAuth,
+    ALL_ROLES,
+    validate({ params: sessionParamsSchema }),
+    asyncHandler(async (req, res) => {
+      const { id, number } = req.params as unknown as z.infer<typeof sessionParamsSchema>;
+      if (req.user!.role === 'client') await study.assertClientEnrolled(req.user!.id, id);
+      res.json(await study.getStudyContent(id, number));
+    }),
+  );
+
+  /** GET /api/v1/curricula/:id/reviews — lịch ôn tập (FSRS) của client đang đăng nhập. */
+  router.get(
+    '/:id/reviews',
+    requireAuth,
+    roleGuard('client'),
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      await study.assertClientEnrolled(req.user!.id, id);
+      res.json({ reviews: await study.listReviews(req.user!.id, id) });
+    }),
+  );
+
+  /** POST /api/v1/curricula/:id/sessions/:number/review — client tự đánh giá mức nhớ. */
+  router.post(
+    '/:id/sessions/:number/review',
+    requireAuth,
+    roleGuard('client'),
+    validate({ params: sessionParamsSchema, body: reviewBodySchema }),
+    asyncHandler(async (req, res) => {
+      const { id, number } = req.params as unknown as z.infer<typeof sessionParamsSchema>;
+      const { grade } = req.body as z.infer<typeof reviewBodySchema>;
+      await study.assertClientEnrolled(req.user!.id, id);
+      const review = await study.submitReview({
+        clientId: req.user!.id,
+        curriculumId: id,
+        sessionNumber: number,
+        grade,
+      });
+      res.status(201).json(review);
     }),
   );
 
@@ -251,8 +326,7 @@ export function createTreatmentRouter(db: Db): Router {
     ALL_ROLES,
     asyncHandler(async (req, res) => {
       const curriculumId = req.params.id as string;
-      const clientId =
-        typeof req.query.clientId === 'string' ? req.query.clientId : req.user!.id;
+      const clientId = typeof req.query.clientId === 'string' ? req.query.clientId : req.user!.id;
 
       const result = await service.nextSession(curriculumId, clientId);
       res.json(result);
@@ -286,6 +360,8 @@ export function createTreatmentRouter(db: Db): Router {
           durationMin: s.durationMin ?? null,
           objectives: s.objectives,
           agenda: s.agenda,
+          lessonPlan: s.lessonPlan ?? null,
+          materials: s.materials,
         })),
         authorCounselorId: req.user?.id ?? null,
         // Phase E — admin soạn kho chung (bác sĩ clone về kho riêng), bác sĩ

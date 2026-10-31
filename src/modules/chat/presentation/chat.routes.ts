@@ -14,8 +14,10 @@
  * REST chi dung cho initial load + fallback.
  */
 import { Router } from 'express';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '../../../database/db.js';
+import { users } from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { decodeCursor } from '../../../core/http/cursor.js';
 import { CHAT_CURSOR_SCOPE } from '../domain/chatService.js';
@@ -25,7 +27,10 @@ import {
   ChatService,
   type ChatMessageRecord,
   type ChatThreadRecord,
+  type ChatThreadWithNames,
+  type ChatViewerRole,
 } from '../domain/chatService.js';
+import { resolveThreadAccess } from '../domain/chatSupervision.js';
 import {
   addSystemEvent,
   getSystemEvents,
@@ -86,7 +91,7 @@ export function createChatRouter(db: Db): Router {
     validate({ query: threadsQuery }),
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
-      const role = req.user!.role as 'client' | 'counselor' | 'supervisor';
+      const role = req.user!.role as ChatViewerRole;
       const q = (req as unknown as { validatedQuery: z.infer<typeof threadsQuery> }).validatedQuery;
 
       const page = await chatService.listThreads(
@@ -97,9 +102,10 @@ export function createChatRouter(db: Db): Router {
       );
       // Tong unread phai tinh rieng — khi co cursor, `threads` chi chua 1 trang.
       const totalUnread = await chatService.countUnread(userId, role);
+      const named = await chatService.withParticipantNames(page.threads);
 
       res.json({
-        threads: page.threads.map(serializeThread),
+        threads: named.map((t) => serializeThreadFor(t, userId, role)),
         totalUnread,
         nextCursor: page.nextCursor,
       });
@@ -116,11 +122,12 @@ export function createChatRouter(db: Db): Router {
     THREAD_MEMBER,
     validate({ params: threadIdParam }),
     asyncHandler(async (req, res) => {
-      const userId = req.user!.id;
+      const { id: userId, role } = req.user!;
       const { id } = req.params as z.infer<typeof threadIdParam>;
 
-      const thread = await chatService.assertCanMessage(id, userId);
-      res.json({ thread: serializeThread(thread) });
+      const { thread } = await chatService.assertCanRead(id, userId, role);
+      const [named] = await chatService.withParticipantNames([thread]);
+      res.json({ thread: serializeThreadFor(named!, userId, role) });
     }),
   );
 
@@ -146,7 +153,8 @@ export function createChatRouter(db: Db): Router {
       }
 
       const thread = await chatService.getOrCreateThread(clientId, counselorId);
-      res.status(201).json({ thread: serializeThread(thread) });
+      const [named] = await chatService.withParticipantNames([thread]);
+      res.status(201).json({ thread: serializeThreadFor(named!, clientId, 'client') });
     }),
   );
 
@@ -198,22 +206,26 @@ export function createChatRouter(db: Db): Router {
         }
         supervisorId = resolved;
       } else {
-        // Supervisor mở thread với client mình đang phụ trách hoặc đang duyệt.
+        // Supervisor/admin được chủ động nhắn với BẤT KỲ client nào — không
+        // giới hạn theo phân công. Chỉ cần client tồn tại và đúng role.
         clientId = body.clientId ?? '';
         supervisorId = actor.id;
         if (!clientId) {
           throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Thiếu clientId để mở thread giám sát');
         }
-        const assignedSupervisorId = await resolveSupervisorForClient(db, clientId, {
-          allowFallback: false,
-        });
-        if (actor.role !== 'admin' && assignedSupervisorId !== actor.id) {
-          throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không phụ trách bệnh nhân này');
+        const target = await db
+          .select({ role: users.role })
+          .top(1)
+          .from(users)
+          .where(and(eq(users.id, clientId), isNull(users.deletedAt)));
+        if (target[0]?.role !== 'client') {
+          throw new AppError(ERROR_CODES.NOT_FOUND, 'Không tìm thấy bệnh nhân');
         }
       }
 
       const thread = await chatService.getOrCreateSupervisionThread(clientId, supervisorId);
-      res.status(201).json({ thread: serializeThread(thread) });
+      const [named] = await chatService.withParticipantNames([thread]);
+      res.status(201).json({ thread: serializeThreadFor(named!, actor.id, actor.role) });
     }),
   );
 
@@ -233,7 +245,7 @@ export function createChatRouter(db: Db): Router {
       const cursor = queryRaw.cursor;
       const limit = queryRaw.limit;
 
-      const result = await chatService.getMessages(id, userId, cursor, limit);
+      const result = await chatService.getMessages(id, userId, cursor, limit, req.user!.role);
 
       res.json({
         messages: result.messages.map(serializeMessage),
@@ -255,7 +267,7 @@ export function createChatRouter(db: Db): Router {
       const userId = req.user!.id;
       const { id } = req.params as z.infer<typeof threadIdParam>;
 
-      await chatService.markRead(id, userId);
+      await chatService.markRead(id, userId, req.user!.role);
       res.json({ ok: true });
     }),
   );
@@ -325,7 +337,7 @@ export function createChatRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
       const { id } = req.params as z.infer<typeof threadIdParam>;
-      await chatService.assertCanMessage(id, userId);
+      await chatService.assertCanRead(id, userId, req.user!.role);
       const events = await getSystemEvents(db, id);
       res.json({ events: events.map(serializeSystemEvent) });
     }),
@@ -373,6 +385,15 @@ interface SerializedThread {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Tên thật của client — CHỈ trả cho nhân viên (bác sĩ/giám sát/admin).
+   * Client không cần (là chính họ). NULL với client.
+   */
+  clientName: string | null;
+  counselorName: string | null;
+  supervisorName: string | null;
+  /** `member` = được gửi tin; `observer` = supervisor/admin chỉ đọc. */
+  access: 'member' | 'observer';
 }
 
 interface SerializedMessage {
@@ -391,7 +412,24 @@ interface SerializedMessage {
   updatedAt: string;
 }
 
-function serializeThread(t: ChatThreadRecord): SerializedThread {
+function serializeThreadFor(
+  t: ChatThreadWithNames,
+  viewerId: string,
+  viewerRole: string,
+): SerializedThread {
+  const isStaff = viewerRole !== 'client';
+  return {
+    ...serializeThread(t),
+    clientName: isStaff ? t.clientName : null,
+    counselorName: t.counselorName,
+    supervisorName: t.supervisorName,
+    access: resolveThreadAccess(t, viewerId, viewerRole) ?? 'observer',
+  };
+}
+
+function serializeThread(
+  t: ChatThreadRecord,
+): Omit<SerializedThread, 'clientName' | 'counselorName' | 'supervisorName' | 'access'> {
   return {
     id: t.id,
     clientId: t.clientId,

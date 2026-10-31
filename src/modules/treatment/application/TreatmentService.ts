@@ -46,6 +46,11 @@ import {
   recommendSessionCount,
   type Curriculum as CurriculumShape,
 } from '../domain/curriculum.js';
+import {
+  parseMaterials,
+  serializeMaterials,
+  type SessionMaterial,
+} from '../domain/sessionContent.js';
 
 /** Row `treatment_curricula` đọc từ DB. */
 export type CurriculumRow = typeof treatmentCurricula.$inferSelect;
@@ -75,8 +80,18 @@ export interface CurriculumWithSessions extends Record<string, unknown> {
   targetSpecialty: string[];
   populationSuitability: string[];
   techniques: string[];
-  sessions: CurriculumSessionRow[];
+  sessions: CurriculumSessionDto[];
 }
+
+/** Session trả về cho client — các cột JSON đã parse thành mảng. */
+export type CurriculumSessionDto = Omit<
+  CurriculumSessionRow,
+  'objectives' | 'agenda' | 'materials'
+> & {
+  objectives: string[];
+  agenda: string[];
+  materials: SessionMaterial[];
+};
 
 export class TreatmentService {
   constructor(private readonly db: Db) {}
@@ -231,7 +246,10 @@ export class TreatmentService {
    * Một bài nộp = một buổi đã xong. Dùng curriculum session của bài nộp gần
    * nhất để suy ra số buổi.
    */
-  async nextSession(curriculumId: string, clientId: string): Promise<{
+  async nextSession(
+    curriculumId: string,
+    clientId: string,
+  ): Promise<{
     nextSession: number;
     reason: string;
     progress: number;
@@ -251,9 +269,7 @@ export class TreatmentService {
     const submissions = await this.db
       .select()
       .from(handoutSubmissions)
-      .where(
-        and(eq(handoutSubmissions.clientId, clientId), isNull(handoutSubmissions.deletedAt)),
-      )
+      .where(and(eq(handoutSubmissions.clientId, clientId), isNull(handoutSubmissions.deletedAt)))
       .orderBy(asc(handoutSubmissions.createdAt));
 
     const completed = submissions.map((s, index) => ({
@@ -297,6 +313,8 @@ export class TreatmentService {
       durationMin: number | null;
       objectives: string[];
       agenda: string[];
+      lessonPlan?: string | null;
+      materials?: SessionMaterial[];
     }>;
     authorCounselorId: string | null;
     /**
@@ -348,6 +366,8 @@ export class TreatmentService {
           durationMin: s.durationMin ?? params.sessionDurationMin,
           objectives: JSON.stringify(s.objectives),
           agenda: JSON.stringify(s.agenda),
+          lessonPlan: s.lessonPlan ?? null,
+          materials: serializeMaterials(s.materials),
           createdAt: now,
           updatedAt: now,
         })),
@@ -399,10 +419,7 @@ export class TreatmentService {
       .select()
       .from(curriculumSessions)
       .where(
-        and(
-          eq(curriculumSessions.curriculumId, templateId),
-          isNull(curriculumSessions.deletedAt),
-        ),
+        and(eq(curriculumSessions.curriculumId, templateId), isNull(curriculumSessions.deletedAt)),
       )
       .orderBy(asc(curriculumSessions.number));
 
@@ -446,6 +463,8 @@ export class TreatmentService {
               durationMin: s.durationMin ?? template.sessionDurationMin,
               objectives: s.objectives ?? JSON.stringify([]),
               agenda: s.agenda ?? JSON.stringify([]),
+              lessonPlan: s.lessonPlan,
+              materials: s.materials ?? JSON.stringify([]),
               createdAt: now,
               updatedAt: now,
             };
@@ -498,6 +517,8 @@ export class TreatmentService {
           durationMin?: number | null;
           objectives?: string[];
           agenda?: string[];
+          lessonPlan?: string | null;
+          materials?: SessionMaterial[];
         }>;
         // Xoá hết session cũ (kể cả đã soft-delete) rồi ghi lại — `number` là
         // khoá nghiệp vụ nên thay thế cả đơn giản hơn diff.
@@ -513,6 +534,8 @@ export class TreatmentService {
               durationMin: s.durationMin ?? existing.sessionDurationMin,
               objectives: JSON.stringify(s.objectives ?? []),
               agenda: JSON.stringify(s.agenda ?? []),
+              lessonPlan: s.lessonPlan ?? null,
+              materials: serializeMaterials(s.materials),
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
             })),
@@ -535,10 +558,7 @@ export class TreatmentService {
    *
    * Dữ liệu đã gán cho bệnh nhân nên không xoá hẳn.
    */
-  async softDeleteCurriculum(
-    id: string,
-    actor: { id: string; role: string },
-  ): Promise<void> {
+  async softDeleteCurriculum(id: string, actor: { id: string; role: string }): Promise<void> {
     const existing = await this.findCurriculumRow(id);
     if (!existing) throw AppError.notFound('curriculum');
 
@@ -614,11 +634,7 @@ export class TreatmentService {
       updatedAt: now,
     });
 
-    const rows = await this.db
-      .select()
-      .top(1)
-      .from(enrollments)
-      .where(eq(enrollments.id, id));
+    const rows = await this.db.select().top(1).from(enrollments).where(eq(enrollments.id, id));
 
     return { enrollment: rows[0] as EnrollmentRow, created: true };
   }
@@ -674,10 +690,7 @@ export class TreatmentService {
       .top(1)
       .from(treatmentCurricula)
       .where(
-        and(
-          eq(treatmentCurricula.id, params.curriculumId),
-          isNull(treatmentCurricula.deletedAt),
-        ),
+        and(eq(treatmentCurricula.id, params.curriculumId), isNull(treatmentCurricula.deletedAt)),
       );
     const curriculum = curriculumRows[0];
     if (!curriculum) return null;
@@ -732,7 +745,7 @@ export class TreatmentService {
       .top(1)
       .from(treatmentCurricula)
       .where(and(eq(treatmentCurricula.id, id), isNull(treatmentCurricula.deletedAt)));
-    return (rows[0]) ?? null;
+    return rows[0] ?? null;
   }
 
   /**
@@ -766,7 +779,9 @@ export class TreatmentService {
     const sessions = await this.db
       .select()
       .from(curriculumSessions)
-      .where(and(inArray(curriculumSessions.curriculumId, ids), isNull(curriculumSessions.deletedAt)))
+      .where(
+        and(inArray(curriculumSessions.curriculumId, ids), isNull(curriculumSessions.deletedAt)),
+      )
       .orderBy(asc(curriculumSessions.number));
 
     const byCurriculum = new Map<string, CurriculumSessionRow[]>();
@@ -778,13 +793,14 @@ export class TreatmentService {
 
     return rows.map((r) => ({
       ...r,
-      targetSpecialty: parseJsonArray<string>(r.targetSpecialty as string | null),
-      populationSuitability: parseJsonArray<string>(r.populationSuitability as string | null),
-      techniques: parseJsonArray<string>(r.techniques as string | null),
+      targetSpecialty: parseJsonArray<string>(r.targetSpecialty),
+      populationSuitability: parseJsonArray<string>(r.populationSuitability),
+      techniques: parseJsonArray<string>(r.techniques),
       sessions: (byCurriculum.get(r.id) ?? []).map((s) => ({
         ...s,
         objectives: parseJsonArray<string>(s.objectives),
         agenda: parseJsonArray<string>(s.agenda),
+        materials: parseMaterials(s.materials),
       })),
     }));
   }
@@ -804,9 +820,7 @@ export class TreatmentService {
     const rows = await this.db
       .select()
       .from(enrollments)
-      .where(
-        and(eq(enrollments.curriculumId, curriculumId), isNull(enrollments.deletedAt)),
-      );
+      .where(and(eq(enrollments.curriculumId, curriculumId), isNull(enrollments.deletedAt)));
 
     const clientIds = [...new Set(rows.map((e) => e.clientId))];
     const nameRows =
@@ -847,7 +861,7 @@ function toShape(c: CurriculumWithSessions): CurriculumShape {
     targetSpecialty: parseJsonArray<string>(c.targetSpecialty),
     format: c.format as string,
     sessionCount: c.sessionCount as number,
-    sessions: ((c.sessions ?? [])).map((s) => ({
+    sessions: (c.sessions ?? []).map((s) => ({
       number: s.number,
       title: s.title,
       durationMin: s.durationMin ?? undefined,
@@ -883,9 +897,7 @@ export function parseJsonArray<T>(raw: string | T[] | null | undefined): T[] {
  * `simple-json` của TypeORM tự làm bước này; Drizzle ghi thẳng nên nếu bỏ qua
  * sẽ lưu chuỗi `"a,b"` (do `String(array)`) thay vì JSON hợp lệ.
  */
-function encodeCurriculumFields(
-  fields: Record<string, unknown>,
-): Record<string, unknown> {
+function encodeCurriculumFields(fields: Record<string, unknown>): Record<string, unknown> {
   const out = { ...fields };
   for (const col of ['targetSpecialty', 'populationSuitability', 'techniques'] as const) {
     const value = out[col];

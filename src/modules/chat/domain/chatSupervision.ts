@@ -56,19 +56,47 @@ export interface ThreadMembership {
  *  - `supervisorId` / `counselorId` NULL nghĩa là phía đó không tồn tại —
  *    không ai ngoài `clientId` là thành viên.
  */
-export function assertCanMessageInThread(
-  thread: ThreadMembership,
-  userId: string,
-): string | null {
+export function assertCanMessageInThread(thread: ThreadMembership, userId: string): string | null {
   const isClient = thread.clientId === userId;
-  const isCounselor =
-    thread.counselorId != null && thread.counselorId === userId;
-  const isSupervisor =
-    thread.supervisorId != null && thread.supervisorId === userId;
+  const isCounselor = thread.counselorId != null && thread.counselorId === userId;
+  const isSupervisor = thread.supervisorId != null && thread.supervisorId === userId;
 
   if (isClient || isCounselor || isSupervisor) return null;
 
   return 'Bạn không phải thành viên của thread này';
+}
+
+/**
+ * Mức truy cập của user vào 1 thread.
+ *
+ * - `member`   — thành viên, được đọc + gửi tin + gọi.
+ * - `observer` — supervisor/admin không phải thành viên: chỉ ĐỌC lịch sử để
+ *   giám sát chất lượng trị liệu. Không gửi tin, không reset unread của
+ *   thành viên thật (nếu không, bác sĩ sẽ thấy tin "đã đọc" dù chưa đọc).
+ * - `null`     — không có quyền.
+ */
+export type ThreadAccess = 'member' | 'observer';
+
+const OBSERVER_ROLES = new Set(['supervisor', 'admin']);
+
+export function resolveThreadAccess(
+  thread: ThreadMembership,
+  userId: string,
+  role: string | undefined,
+): ThreadAccess | null {
+  if (assertCanMessageInThread(thread, userId) === null) return 'member';
+  if (role && OBSERVER_ROLES.has(role)) return 'observer';
+  return null;
+}
+
+/**
+ * Những người nhận cuộc gọi thoại khi `callerId` bấm gọi trong thread —
+ * các thành viên còn lại. Rỗng nếu caller không phải thành viên.
+ */
+export function callPeersOf(thread: ThreadMembership, callerId: string): string[] {
+  if (assertCanMessageInThread(thread, callerId) !== null) return [];
+  const members = [thread.clientId, thread.counselorId, thread.supervisorId];
+  return members.filter((id): id is string => id != null && id !== callerId);
 }
 
 /**
@@ -77,10 +105,7 @@ export function assertCanMessageInThread(
  * `null` khi user không phải thành viên — caller phải gọi
  * `assertCanMessageInThread` trước, hoặc xử lý `null` như "không gửi được".
  */
-export function resolveSenderRole(
-  thread: ThreadMembership,
-  userId: string,
-): ChatSenderRole | null {
+export function resolveSenderRole(thread: ThreadMembership, userId: string): ChatSenderRole | null {
   if (thread.clientId === userId) return 'client';
   if (thread.counselorId != null && thread.counselorId === userId) return 'counselor';
   if (thread.supervisorId != null && thread.supervisorId === userId) {
