@@ -92,6 +92,10 @@ function toDto(h: {
   source: string | null;
   description: string | null;
   fields: unknown[] | null;
+  fileUrl: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  fileMime: string | null;
   scope: 'global' | 'personal';
   createdById: string | null;
   version: number;
@@ -109,6 +113,10 @@ function toDto(h: {
     source: h.source,
     description: h.description,
     fields: h.fields,
+    fileUrl: h.fileUrl,
+    fileName: h.fileName,
+    fileSize: h.fileSize,
+    fileMime: h.fileMime,
     scope: h.scope,
     createdById: h.createdById,
     version: h.version,

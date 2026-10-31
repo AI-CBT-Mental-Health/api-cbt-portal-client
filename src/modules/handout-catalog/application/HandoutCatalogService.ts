@@ -58,6 +58,11 @@ export interface HandoutRecord {
   description: string | null;
   /** Đã parse từ JSON string trong cột `ntext`. `null` khi cột NULL. */
   fields: unknown[] | null;
+  /** Printable attachment uploaded by admin (PDF/Word/Excel). */
+  fileUrl: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  fileMime: string | null;
   scope: 'global' | 'personal';
   createdById: string | null;
   version: number;
@@ -362,6 +367,10 @@ function toRecord(row: HandoutRow): HandoutRecord {
     source: row.source,
     description: row.description,
     fields: parseFields(row.fields),
+    fileUrl: row.fileUrl,
+    fileName: row.fileName,
+    fileSize: row.fileSize,
+    fileMime: row.fileMime,
     scope: row.scope as 'global' | 'personal',
     createdById: row.createdById,
     version: row.version,

@@ -424,6 +424,52 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
       }
     });
 
+    it('file đính kèm: round-trip 5 cột file_* qua DB và service trả đủ', async () => {
+      if (!dbOk) return;
+      const db = await getDb();
+      await cleanupHandoutRows(db);
+      const now = new Date().toISOString();
+
+      try {
+        await db.insert(handoutDefinitions).values({
+          id: 'hd-test-file',
+          title: 'Có file',
+          scope: 'global',
+          version: 1,
+          fileUrl: 'https://res.cloudinary.com/demo/raw/upload/handout.pdf',
+          filePublicId: 'handouts/handout',
+          fileName: 'Bai tap ABC.pdf',
+          fileSize: 12345,
+          fileMime: 'application/pdf',
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.insert(handoutDefinitions).values({
+          id: 'hd-test-nofile',
+          title: 'Không file',
+          scope: 'global',
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        const service = new HandoutCatalogService(db);
+        const withFile = await service.getByIdForCounselor('hd-test-file', OWNER);
+        expect(withFile.fileUrl).toBe('https://res.cloudinary.com/demo/raw/upload/handout.pdf');
+        expect(withFile.fileName).toBe('Bai tap ABC.pdf');
+        expect(withFile.fileSize).toBe(12345);
+        expect(withFile.fileMime).toBe('application/pdf');
+
+        // Row cũ (trước migration) không có file → các cột là NULL, không crash.
+        const withoutFile = await service.getByIdForCounselor('hd-test-nofile', OWNER);
+        expect(withoutFile.fileUrl).toBeNull();
+        expect(withoutFile.fileName).toBeNull();
+        expect(withoutFile.fileSize).toBeNull();
+      } finally {
+        await cleanupHandoutRows(db);
+      }
+    });
+
     /**
      * Core của business rule: counselor **không** thấy handout personal
      * của counselor khác, nhưng thấy mọi row `global`.

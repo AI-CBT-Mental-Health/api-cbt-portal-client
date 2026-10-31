@@ -108,6 +108,22 @@ const handoutFieldSchema = z
   .strict();
 
 /**
+ * Printable attachment of a handout (PDF/Word/Excel uploaded via
+ * `/uploads/file`). All nullable: `null` removes the attachment.
+ * Only https URLs are accepted so a stored link can never be `javascript:`.
+ */
+const handoutFileShape = {
+  fileUrl: z.string().url().startsWith('https://').max(1000).nullable().optional(),
+  filePublicId: z.string().max(300).nullable().optional(),
+  fileName: z.string().max(255).nullable().optional(),
+  fileSize: z.number().int().min(0).max(100 * 1024 * 1024).nullable().optional(),
+  fileMime: z.string().max(150).nullable().optional(),
+};
+
+/** Article body is HTML from the rich text editor (tables/styles inflate it). */
+const ARTICLE_BODY_MAX = 200_000;
+
+/**
  * Bảng được phép ghi → table object của schema Drizzle.
  *
  * `as const` giữ literal type để `CONTENT_TABLES[path].create` ép được kiểu.
@@ -191,7 +207,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
         published: z.boolean().default(true),
         image: z.string().max(500).nullable().optional(),
         imagePublicId: z.string().max(200).nullable().optional(),
-        body: z.string().max(20_000).nullable().optional(),
+        body: z.string().max(ARTICLE_BODY_MAX).nullable().optional(),
         slug: z.string().max(300).nullable().optional(),
       })
       .strict(),
@@ -205,7 +221,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
         published: z.boolean().optional(),
         image: z.string().max(500).nullable().optional(),
         imagePublicId: z.string().max(200).nullable().optional(),
-        body: z.string().max(20_000).nullable().optional(),
+        body: z.string().max(ARTICLE_BODY_MAX).nullable().optional(),
         slug: z.string().max(300).nullable().optional(),
       })
       .strict(),
@@ -259,6 +275,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
         source: z.string().max(500).nullable().optional(),
         description: z.string().max(2000).nullable().optional(),
         fields: z.array(handoutFieldSchema).max(50).optional(),
+        ...handoutFileShape,
       })
       .strict(),
     update: z
@@ -269,6 +286,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
         source: z.string().max(500).nullable().optional(),
         description: z.string().max(2000).nullable().optional(),
         fields: z.array(handoutFieldSchema).max(50).optional(),
+        ...handoutFileShape,
       })
       .strict(),
   },

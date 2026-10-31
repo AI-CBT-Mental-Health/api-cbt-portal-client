@@ -23,6 +23,12 @@ export const handoutDefinitions = mssqlTable("handout_definitions", {
 	source: nvarchar({ length: 500 }),
 	description: nvarchar({ length: 2000 }),
 	fields: ntext(),
+	// Printable attachment (PDF/Word/Excel) counselors download for clients.
+	fileUrl: nvarchar("file_url", { length: 1000 }),
+	filePublicId: nvarchar("file_public_id", { length: 300 }),
+	fileName: nvarchar("file_name", { length: 255 }),
+	fileSize: int("file_size"),
+	fileMime: nvarchar("file_mime", { length: 150 }),
 	scope: nvarchar({ length: 16 }).default("global").notNull(),
 	createdById: nvarchar("created_by_id", { length: 64 }),
 	version: int().default(1).notNull(),
