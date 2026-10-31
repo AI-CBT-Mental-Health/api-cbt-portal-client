@@ -162,15 +162,15 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
   });
 
   /**
- * Bảo đảm có 1 row trong `rate_limit_settings` cho `key`.
- *
- * Lý do tồn tại: bảng này có **unique index trên `setting_key`**, và môi
- * trường dev có thể đã bị xoá sạch dữ liệu seed (bảng rỗng hoàn toàn). Test
- * không được phụ thuộc vào việc ai đó đã chạy `npm run seed` — nếu không, toàn
- * bộ suite fail chỉ vì dữ liệu vắng mặt.
- *
- * Idempotent: đã có row thì **không** insert (tránh vi phạm unique index).
- */
+   * Bảo đảm có 1 row trong `rate_limit_settings` cho `key`.
+   *
+   * Lý do tồn tại: bảng này có **unique index trên `setting_key`**, và môi
+   * trường dev có thể đã bị xoá sạch dữ liệu seed (bảng rỗng hoàn toàn). Test
+   * không được phụ thuộc vào việc ai đó đã chạy `npm run seed` — nếu không, toàn
+   * bộ suite fail chỉ vì dữ liệu vắng mặt.
+   *
+   * Idempotent: đã có row thì **không** insert (tránh vi phạm unique index).
+   */
   async function ensureSettingKey(key: 'general' | 'auth' | 'clinical'): Promise<void> {
     const db = await getDb();
     const existing = await db
@@ -214,9 +214,7 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
       .select({ id: rateLimitSettings.id })
       .top(1)
       .from(rateLimitSettings)
-      .where(
-        and(eq(rateLimitSettings.settingKey, key), eq(rateLimitSettings.id, `rls-${key}`)),
-      );
+      .where(and(eq(rateLimitSettings.settingKey, key), eq(rateLimitSettings.id, `rls-${key}`)));
     const isTestRow = seededByTest.length > 0;
 
     // Lưu trạng thái gốc để khôi phục.
@@ -295,9 +293,7 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     // chuỗi ISO — assert theo đơn vị epoch ms đúng với ±1s.
     const TOLERANCE_MS = 1_000;
     expect(state?.expiresAt).toBeGreaterThan(Date.now() - TOLERANCE_MS);
-    expect(state?.expiresAt).toBeLessThanOrEqual(
-      Date.now() + 3_600_000 + TOLERANCE_MS,
-    );
+    expect(state?.expiresAt).toBeLessThanOrEqual(Date.now() + 3_600_000 + TOLERANCE_MS);
   });
 
   it('rate_limit_settings: row đã soft-delete không được đọc', async () => {
@@ -336,10 +332,7 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
       userAgent: 'vitest',
     });
 
-    const rows = await db
-      .select()
-      .from(auditLogs)
-      .where(eq(auditLogs.entityId, entityId));
+    const rows = await db.select().from(auditLogs).where(eq(auditLogs.entityId, entityId));
     expect(rows.length).toBe(1);
 
     const row = rows[0];
@@ -486,10 +479,43 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
       try {
         // Seed thủ công 4 tình huống (không qua service để kiểm soát chính xác).
         await db.insert(handoutDefinitions).values([
-          { id: 'hd-test-global', title: 'Global', scope: 'global', createdById: null, version: 1, createdAt: now, updatedAt: now },
-          { id: 'hd-test-own', title: 'Personal của tôi', scope: 'personal', createdById: OWNER, version: 1, createdAt: now, updatedAt: now },
-          { id: 'hd-test-other', title: 'Personal của người khác', scope: 'personal', createdById: OTHER, version: 1, createdAt: now, updatedAt: now },
-          { id: 'hd-test-deleted', title: 'Đã xoá mềm', scope: 'personal', createdById: OWNER, version: 1, deletedAt: now, createdAt: now, updatedAt: now },
+          {
+            id: 'hd-test-global',
+            title: 'Global',
+            scope: 'global',
+            createdById: null,
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'hd-test-own',
+            title: 'Personal của tôi',
+            scope: 'personal',
+            createdById: OWNER,
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'hd-test-other',
+            title: 'Personal của người khác',
+            scope: 'personal',
+            createdById: OTHER,
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'hd-test-deleted',
+            title: 'Đã xoá mềm',
+            scope: 'personal',
+            createdById: OWNER,
+            version: 1,
+            deletedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          },
         ]);
 
         const service = new HandoutCatalogService(db);
@@ -573,7 +599,12 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
         });
 
         // Chỉ patch `title` — không đụng category/duration/description/fields.
-        const updated = await service.updateForCounselor(created.id, OWNER, { title: 'Tên mới' }, 'therapist');
+        const updated = await service.updateForCounselor(
+          created.id,
+          OWNER,
+          { title: 'Tên mới' },
+          'therapist',
+        );
         expect(updated.title).toBe('Tên mới');
         expect(updated.version).toBe(2); // mỗi PUT tăng 1
         // Các field khác giữ nguyên.
@@ -610,7 +641,12 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
           service.updateForCounselor('hd-test-global2', OWNER, { title: 'x' }, 'therapist'),
         ).rejects.toMatchObject({ status: 403 });
         // Admin → được phép.
-        const byAdmin = await service.updateForCounselor('hd-test-global2', OWNER, { title: 'Admin đã sửa' }, 'admin');
+        const byAdmin = await service.updateForCounselor(
+          'hd-test-global2',
+          OWNER,
+          { title: 'Admin đã sửa' },
+          'admin',
+        );
         expect(byAdmin.title).toBe('Admin đã sửa');
         expect(byAdmin.version).toBe(2);
       } finally {

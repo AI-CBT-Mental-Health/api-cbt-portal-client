@@ -116,7 +116,13 @@ const handoutFileShape = {
   fileUrl: z.string().url().startsWith('https://').max(1000).nullable().optional(),
   filePublicId: z.string().max(300).nullable().optional(),
   fileName: z.string().max(255).nullable().optional(),
-  fileSize: z.number().int().min(0).max(100 * 1024 * 1024).nullable().optional(),
+  fileSize: z
+    .number()
+    .int()
+    .min(0)
+    .max(100 * 1024 * 1024)
+    .nullable()
+    .optional(),
   fileMime: z.string().max(150).nullable().optional(),
 };
 
@@ -172,7 +178,10 @@ const JSON_COLUMNS: Record<TableName, readonly string[]> = {
  * `simple-json` của TypeORM tự làm bước này; Drizzle ghi thẳng nên nếu bỏ
  * qua sẽ lưu chuỗi `"a,b"` (do `String(array)`) thay vì JSON hợp lệ.
  */
-function encodeJsonColumns(table: TableName, body: Record<string, unknown>): Record<string, unknown> {
+function encodeJsonColumns(
+  table: TableName,
+  body: Record<string, unknown>,
+): Record<string, unknown> {
   const jsonCols = JSON_COLUMNS[table];
   if (jsonCols.length === 0) return body;
 
@@ -311,9 +320,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
         logo: z.string().max(500).nullable().optional(),
         imagePublicId: z.string().max(200).nullable().optional(),
         url: z.string().max(500).nullable().optional(),
-        type: z
-          .enum(['government', 'international', 'academic', 'association'])
-          .optional(),
+        type: z.enum(['government', 'international', 'academic', 'association']).optional(),
       })
       .strict(),
   },
@@ -512,10 +519,7 @@ export function createContentAdminRouter(db: Db): Router {
           for (let i = 0; i < ids.length; i++) {
             const rowId = ids[i];
             if (rowId === undefined) continue;
-            await tx
-              .update(table)
-              .set({ position: i })
-              .where(eq(table.id, rowId));
+            await tx.update(table).set({ position: i }).where(eq(table.id, rowId));
           }
         });
 
@@ -608,7 +612,10 @@ export function createContentAdminRouter(db: Db): Router {
 
         await db
           .update(table)
-          .set({ ...encodeJsonColumns(tableNameFor(path), body), updatedAt: new Date().toISOString() })
+          .set({
+            ...encodeJsonColumns(tableNameFor(path), body),
+            updatedAt: new Date().toISOString(),
+          })
           .where(eq(table.id, id));
 
         await audit.record({
@@ -864,7 +871,11 @@ function inArray_(column: unknown, values: readonly string[]) {
 }
 
 /** Đọc 1 row theo id, loại trừ soft-delete. */
-async function findById(db: Db, table: WritableTable, id: string): Promise<Record<string, unknown> | null> {
+async function findById(
+  db: Db,
+  table: WritableTable,
+  id: string,
+): Promise<Record<string, unknown> | null> {
   const rows = await db
     .select()
     .top(1)

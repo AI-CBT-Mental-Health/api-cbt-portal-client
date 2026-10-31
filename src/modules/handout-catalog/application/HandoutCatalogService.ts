@@ -167,10 +167,7 @@ export class HandoutCatalogService {
    * Luon set `scope='personal'` va `createdById=actorId` (counselor khong
    * the tao global template — chi admin qua contentAdmin moi tao duoc).
    */
-  async createPersonal(
-    actorId: string,
-    input: HandoutCatalogInput,
-  ): Promise<HandoutRecord> {
+  async createPersonal(actorId: string, input: HandoutCatalogInput): Promise<HandoutRecord> {
     this.validateFields(input.fields);
     const now = new Date().toISOString();
     const rows = await this.db
@@ -297,10 +294,7 @@ export class HandoutCatalogService {
   private validateFields(fields: HandoutFieldSchema[] | null | undefined): void {
     if (fields === null || fields === undefined) return;
     if (!Array.isArray(fields)) {
-      throw AppError.validation(
-        { fields: typeof fields },
-        'fields phai la mang',
-      );
+      throw AppError.validation({ fields: typeof fields }, 'fields phai la mang');
     }
     const allowedTypes = new Set([
       'text',
@@ -317,10 +311,16 @@ export class HandoutCatalogService {
         throw AppError.validation({ index: i }, `Field thu ${i} phai la object`);
       }
       if (typeof f.id !== 'string' || f.id.length === 0) {
-        throw AppError.validation({ index: i, id: f.id }, `Field ${i}: id phai la string khong rong`);
+        throw AppError.validation(
+          { index: i, id: f.id },
+          `Field ${i}: id phai la string khong rong`,
+        );
       }
       if (typeof f.label !== 'string' || f.label.length === 0) {
-        throw AppError.validation({ index: i, id: f.id }, `Field ${i}: label phai la string khong rong`);
+        throw AppError.validation(
+          { index: i, id: f.id },
+          `Field ${i}: label phai la string khong rong`,
+        );
       }
       if (typeof f.type !== 'string' || !allowedTypes.has(f.type)) {
         throw AppError.validation(

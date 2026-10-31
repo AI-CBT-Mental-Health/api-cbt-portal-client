@@ -33,15 +33,7 @@ const ADMIN_ONLY = roleGuard('admin');
 const fieldSchema = z.object({
   id: z.string().min(1).max(100),
   label: z.string().min(1).max(500),
-  type: z.enum([
-    'text',
-    'textarea',
-    'number',
-    'select',
-    'radio',
-    'checkbox',
-    'multiselect',
-  ]),
+  type: z.enum(['text', 'textarea', 'number', 'select', 'radio', 'checkbox', 'multiselect']),
   required: z.boolean().optional(),
   options: z.array(z.string()).optional(),
   placeholder: z.string().max(500).optional(),
@@ -84,27 +76,29 @@ const updateSchema = z
  * **chuỗi ISO** giống hệt nên không đổi hành vi nhìn từ client — chỉ khác
  * ở kiểu TypeScript nội bộ.
  */
-function toDto(h: {
-  id: string;
-  title: string;
-  category: string;
-  duration: string | null;
-  source: string | null;
-  description: string | null;
-  fields: unknown[] | null;
-  fileUrl: string | null;
-  fileName: string | null;
-  fileSize: number | null;
-  fileMime: string | null;
-  scope: 'global' | 'personal';
-  createdById: string | null;
-  version: number;
-  createdAt: string;
-  updatedAt: string;
-}, actorId: string, actorRole: 'client' | 'therapist' | 'supervisor' | 'admin') {
-  const canEdit =
-    actorRole === 'admin' ||
-    (h.scope === 'personal' && h.createdById === actorId);
+function toDto(
+  h: {
+    id: string;
+    title: string;
+    category: string;
+    duration: string | null;
+    source: string | null;
+    description: string | null;
+    fields: unknown[] | null;
+    fileUrl: string | null;
+    fileName: string | null;
+    fileSize: number | null;
+    fileMime: string | null;
+    scope: 'global' | 'personal';
+    createdById: string | null;
+    version: number;
+    createdAt: string;
+    updatedAt: string;
+  },
+  actorId: string,
+  actorRole: 'client' | 'therapist' | 'supervisor' | 'admin',
+) {
+  const canEdit = actorRole === 'admin' || (h.scope === 'personal' && h.createdById === actorId);
   return {
     id: h.id,
     title: h.title,
@@ -205,12 +199,7 @@ export function createHandoutCatalogRouter(db: Db): Router {
       const actorRole = req.user!.role;
       const id = req.params.id as string;
       const body = req.body as z.infer<typeof updateSchema>;
-      const updated = await service.updateForCounselor(
-        id,
-        actorId,
-        body,
-        actorRole,
-      );
+      const updated = await service.updateForCounselor(id, actorId, body, actorRole);
       await audit.record({
         actorId,
         action: 'update',
