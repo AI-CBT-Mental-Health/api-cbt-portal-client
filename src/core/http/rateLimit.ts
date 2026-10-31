@@ -4,7 +4,7 @@
  * 3 limiter cho 3 nhóm route: `general` (toàn API), `auth` (chống
  * brute-force), `clinical` (ghi dữ liệu lâm sàng — biến động).
  *
- * Mỗi limiter có thể bị admin tạm tắt qua UI (xem
+ * Mặc định TẮT: limiter chỉ đếm request khi admin bật qua UI (xem
  * `src/modules/admin/presentation/rateLimitAdmin.routes.ts`). Gate
  * `skip()` là O(1) (đọc `Map` in-memory) — không query DB mỗi request.
  */
@@ -12,31 +12,27 @@ import { rateLimit, type RateLimitRequestHandler } from 'express-rate-limit';
 import type { Request, Response } from 'express';
 import { AppError, ERROR_CODES } from '../errors/AppError.js';
 import { env } from '../../config/env.js';
-import { isRateLimitDisabled } from './rateLimitConfig.js';
+import { isRateLimitEnabled } from './rateLimitConfig.js';
 import { isRateLimitControlPlane } from './rateLimitControlPlane.js';
 import type { RateLimitKey } from '../../database/rateLimitKeys.js';
 
-function buildLimiter(
-  key: RateLimitKey,
-  max: number,
-  message: string,
-): RateLimitRequestHandler {
+/**
+ * `skip()` của limiter: bỏ qua khi admin chưa bật key này.
+ *
+ * Khi `general` đang bật, control-plane (`/admin/rate-limit/*`, `/auth/csrf`)
+ * vẫn được miễn trừ — nếu không admin đã vượt quota sẽ không tắt được
+ * limiter (deadlock). Xem `rateLimitControlPlane.ts`.
+ */
+export function shouldSkipLimiter(key: RateLimitKey, originalUrl: string): boolean {
+  if (!isRateLimitEnabled(key)) return true;
+  return key === 'general' && isRateLimitControlPlane(originalUrl);
+}
+
+function buildLimiter(key: RateLimitKey, max: number, message: string): RateLimitRequestHandler {
   return rateLimit({
     windowMs: env.RATE_LIMIT_WINDOW_MINUTES * 60 * 1000,
     limit: max,
-    /**
-     * Admin toggle: nếu `isRateLimitDisabled(key)` → bỏ qua middleware hoàn
-     * toàn, request đi tiếp. Default (cache rỗng) → false → áp dụng limiter
-     * như cũ. Trả O(1) vì đọc `Map` in-memory, không I/O.
-     *
-     * `general` limiter là global (`app.use`) → áp cho cả control-plane
-     * endpoint `/admin/rate-limit/*` và `/auth/csrf`. Nếu không miễn trừ,
-     * admin đã vượt quota sẽ bị chặn 429 ngay tại endpoint bỏ rate-limit →
-     * deadlock (không tài bật lại được). Xem `rateLimitControlPlane.ts`.
-     */
-    skip: (req) =>
-      isRateLimitDisabled(key) ||
-      (key === 'general' && isRateLimitControlPlane(req.originalUrl)),
+    skip: (req) => shouldSkipLimiter(key, req.originalUrl),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     handler: (_req: Request, _res: Response, next) => {

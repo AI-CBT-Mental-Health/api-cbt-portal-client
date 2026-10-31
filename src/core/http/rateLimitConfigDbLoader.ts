@@ -5,7 +5,7 @@
  *
  * Tach rieng de:
  * - Unit test không cần DB thật (mock loader).
- * - Worker auto re-enable có thể gọi trực tiếp không qua cache layer.
+ * - Worker auto-expire có thể gọi trực tiếp không qua cache layer.
  *
  * ## Pha 2 — đã migrate sang Drizzle
  *
@@ -25,37 +25,26 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import { type Db } from '../../database/db.js';
 import { rateLimitSettings } from '../../database/drizzle/schema.js';
-import {
-  RATE_LIMIT_KEYS,
-  type RateLimitKey,
-} from '../../database/rateLimitKeys.js';
+import { RATE_LIMIT_KEYS, type RateLimitKey } from '../../database/rateLimitKeys.js';
 import type { RateLimitHotState } from './rateLimitConfig.js';
 
 /** Đọc 1 row từ DB, trả null nếu không tồn tại. */
-export async function loadKeyFromDb(
-  db: Db,
-  key: RateLimitKey,
-): Promise<RateLimitHotState | null> {
+export async function loadKeyFromDb(db: Db, key: RateLimitKey): Promise<RateLimitHotState | null> {
   const rows = await db
     .select({
-      isDisabled: rateLimitSettings.isDisabled,
+      isEnabled: rateLimitSettings.isEnabled,
       expiresAt: rateLimitSettings.expiresAt,
     })
     .top(1)
     .from(rateLimitSettings)
-    .where(
-      and(
-        eq(rateLimitSettings.settingKey, key),
-        isNull(rateLimitSettings.deletedAt),
-      ),
-    );
+    .where(and(eq(rateLimitSettings.settingKey, key), isNull(rateLimitSettings.deletedAt)));
   if (rows.length === 0) return null;
   const row = rows[0];
   if (!row) return null;
   return rowToState(row);
 }
 
-/** Đọc tất cả 3 key trong 1 query (parallel-friendly qua Promise.all). */
+/** Đọc tất cả key (parallel-friendly qua Promise.all). */
 export async function loadAllFromDb(
   db: Db,
 ): Promise<Array<{ key: RateLimitKey; state: RateLimitHotState | null }>> {
@@ -67,12 +56,9 @@ export async function loadAllFromDb(
   );
 }
 
-function rowToState(row: {
-  isDisabled: boolean;
-  expiresAt: string | null;
-}): RateLimitHotState {
+function rowToState(row: { isEnabled: boolean; expiresAt: string | null }): RateLimitHotState {
   return {
-    isDisabled: Boolean(row.isDisabled),
+    isEnabled: Boolean(row.isEnabled),
     // `expires_at` là chuỗi ISO (`mode: 'string'`) → chuyển sang epoch ms.
     expiresAt: row.expiresAt ? new Date(row.expiresAt).getTime() : null,
   };
@@ -82,9 +68,7 @@ function rowToState(row: {
  * Functional loader (Closure capture `Db`) dùng cho
  * `rateLimitConfig.refreshRateLimitConfig({ loadFromDb })`.
  */
-export function makeDbLoader(
-  db: Db,
-): (key: RateLimitKey) => Promise<RateLimitHotState | null> {
+export function makeDbLoader(db: Db): (key: RateLimitKey) => Promise<RateLimitHotState | null> {
   return (key) => loadKeyFromDb(db, key);
 }
 
@@ -98,14 +82,10 @@ export function setDefaultDb(db: Db): void {
 }
 
 /**
- * Lazy functional loader sử dụng default `Db`. Trả về state enabled
- * nếu `Db` chưa sẵn sàng (fail-open — an toàn hơn fail-closed).
+ * Lazy functional loader sử dụng default `Db`. `Db` chưa sẵn sàng → `null`
+ * (caller áp state mặc định: limiter TẮT).
  */
-export async function loadFromDb(
-  key: RateLimitKey,
-): Promise<RateLimitHotState | null> {
-  if (!_db) {
-    return { isDisabled: false, expiresAt: null };
-  }
+export async function loadFromDb(key: RateLimitKey): Promise<RateLimitHotState | null> {
+  if (!_db) return null;
   return loadKeyFromDb(_db, key);
 }

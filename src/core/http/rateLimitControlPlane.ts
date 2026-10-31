@@ -3,14 +3,11 @@
  *
  * ## Vấn đề
  *
- * `app.use(generalLimiter)` áp limiter cho **mọi** route. Khi admin đã vượt
- * quota (100 req / 15 phút), chính endpoint quản lý rate-limit cũng bị 429 →
- * admin **không tự bật lại được**. Đây là deadlock của control-plane: công cụ
+ * Rate-limit mặc định TẮT. Nhưng khi admin đã bật `general`,
+ * `app.use(generalLimiter)` áp limiter cho **mọi** route. Admin vượt quota
+ * (100 req / 15 phút) thì chính endpoint quản lý rate-limit cũng bị 429 →
+ * admin **không tự tắt được**. Đây là deadlock của control-plane: công cụ
  * dùng để gỡ lỗi lại bị chính lỗi đó chặn.
- *
- * Ngoài ra, khi admin cố tình tắt `general` limiter, các request tới
- * endpoint toggle vẫn nên đi qua bình thường — chúng là request quản trị,
- * không phải traffic người dùng.
  *
  * ## Vì sao `/auth/csrf` cũng phải miễn
  *
@@ -19,7 +16,7 @@
  * `CSRF_EXEMPT_PATHS` (chỉ exempt CSRF *check*, không exempt *limiter*).
  *
  * Nếu `/auth/csrf` bị general limiter chặn → không lấy được token → mọi PATCH
- * đổi state trả 403 "CSRF token không hợp lệ" → admin vẫn không bật lại
+ * đổi state trả 403 "CSRF token không hợp lệ" → admin vẫn không tắt
  * được. Đây là deadlock thứ 2, cùng gốc với deadlock thứ 1.
  *
  * ## Cách sửa
@@ -61,11 +58,7 @@ export function isRateLimitControlPlane(path: string): boolean {
   // Bỏ query string + hash.
   const clean = path.split('?')[0] ?? path;
   // Bỏ prefix API nếu có.
-  const relative = clean.startsWith(API_PREFIX)
-    ? clean.slice(API_PREFIX.length)
-    : clean;
+  const relative = clean.startsWith(API_PREFIX) ? clean.slice(API_PREFIX.length) : clean;
   if (!relative.startsWith('/')) return false;
-  return CONTROL_PLANE_PATHS.some(
-    (p) => relative === p || relative === `${p}/`,
-  );
+  return CONTROL_PLANE_PATHS.some((p) => relative === p || relative === `${p}/`);
 }

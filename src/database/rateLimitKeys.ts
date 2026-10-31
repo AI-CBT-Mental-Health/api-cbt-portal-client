@@ -17,10 +17,14 @@
  * Pha 5 sẽ xoá thư mục `entities/` — file này được giữ lại.
  */
 
-/** 3 limiter hiện đang dùng ở `core/http/rateLimit.ts`. */
-export const RATE_LIMIT_KEYS = ['general', 'auth', 'clinical'] as const;
+/**
+ * Limiter admin có thể bật/tắt. Tất cả mặc định TẮT (opt-in).
+ * - `general`/`auth`/`clinical`: Express middleware ở `core/http/rateLimit.ts`.
+ * - `chat`: token bucket socket.io ở `modules/chat/infrastructure/chatRateLimit.ts`.
+ */
+export const RATE_LIMIT_KEYS = ['general', 'auth', 'clinical', 'chat'] as const;
 
-/** Union type của 3 key — dùng cho type-safe ở mọi nơi. */
+/** Union type của các key — dùng cho type-safe ở mọi nơi. */
 export type RateLimitKey = (typeof RATE_LIMIT_KEYS)[number];
 
 /**

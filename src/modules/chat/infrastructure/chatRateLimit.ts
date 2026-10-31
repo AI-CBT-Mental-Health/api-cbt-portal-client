@@ -1,15 +1,17 @@
 /**
  * Token bucket rate limiting cho socket.io chat.
  *
- * 30 message / 60 giay / user.
- * In-memory (khong Redis) — OK cho single instance.
- * Se migrate sang Redis khi horizontal scale.
+ * 30 message / 60 giây / user. Mặc định TẮT — chỉ chạy khi admin bật key
+ * `chat` (xem `core/http/rateLimitConfig.ts`).
+ * In-memory (không Redis) — OK cho single instance.
  *
  * ADR-002 §B.4:
  * - Capacity: 30 tokens.
  * - Refill rate: 0.5 token/s (30/60).
  */
 import type { Socket } from 'socket.io';
+
+import { isRateLimitEnabled } from '../../../core/http/rateLimitConfig.js';
 
 const CAPACITY = 30;
 const REFILL_RATE = CAPACITY / 60_000; // tokens per ms
@@ -22,43 +24,46 @@ interface Bucket {
 /** In-memory bucket store. Keyed by userId. */
 const buckets = new Map<string, Bucket>();
 
-/** Reset all buckets — dung khi can clear (test). */
+/** Reset all buckets — dùng khi cần clear (test). */
 export function resetAllBuckets(): void {
   buckets.clear();
 }
 
 /**
- * Token bucket middleware cho socket.io.
- * Gắn vao `socket.use()` trong chatSocket.ts.
+ * Lấy 1 token cho `userId`. Trả `false` khi bucket rỗng.
+ * Tạo bucket mới (không mutate bucket cũ) mỗi lần cập nhật.
  */
-export function chatRateLimitMiddleware(
-  socket: Socket,
-  next: (err?: Error) => void,
-): void {
+export function consumeChatToken(userId: string, now: number = Date.now()): boolean {
+  const prev = buckets.get(userId) ?? { tokens: CAPACITY, lastRefill: now };
+  const refilled = Math.min(CAPACITY, prev.tokens + (now - prev.lastRefill) * REFILL_RATE);
+
+  if (refilled < 1) {
+    buckets.set(userId, { tokens: refilled, lastRefill: now });
+    return false;
+  }
+  buckets.set(userId, { tokens: refilled - 1, lastRefill: now });
+  return true;
+}
+
+/**
+ * Token bucket middleware cho socket.io.
+ * Gắn vào `io.use()` trong chatSocket.ts.
+ */
+export function chatRateLimitMiddleware(socket: Socket, next: (err?: Error) => void): void {
   const userId = (socket.data as { userId?: string }).userId;
   if (!userId) {
     next(new Error('No userId on socket'));
     return;
   }
 
-  const now = Date.now();
-  let bucket = buckets.get(userId);
-
-  if (!bucket) {
-    bucket = { tokens: CAPACITY, lastRefill: now };
-    buckets.set(userId, bucket);
-  }
-
-  // Refill tokens
-  const elapsed = now - bucket.lastRefill;
-  bucket.tokens = Math.min(CAPACITY, bucket.tokens + elapsed * REFILL_RATE);
-  bucket.lastRefill = now;
-
-  if (bucket.tokens < 1) {
-    next(new Error('rate_limited'));
+  if (!isRateLimitEnabled('chat')) {
+    next();
     return;
   }
 
-  bucket.tokens -= 1;
+  if (!consumeChatToken(userId)) {
+    next(new Error('rate_limited'));
+    return;
+  }
   next();
 }

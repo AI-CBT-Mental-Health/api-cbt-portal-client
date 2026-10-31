@@ -1,36 +1,23 @@
 /**
  * Admin module — runtime toggle cho rate-limit.
  *
- * Endpoint admin tạm thời tắt rate-limit (general / auth / clinical).
+ * Rate-limit mặc định TẮT cho mọi key (general / auth / clinical / chat).
+ * Admin bật một limiter qua endpoint này; có thể đặt `expiresAt` để tự tắt.
  * Mỗi thao tác đều ghi audit log và update 3 tier cache (DB + Redis +
  * hot cache in-memory) để áp dụng ngay cho toàn bộ Node instance.
  *
- * Role: chỉ `admin` mới được phép (admin/supervisor KHÔNG — supervisor
- * có xem stats, nhưng không được override policy bảo mật).
+ * Role: chỉ `admin`.
  *
  * Lưu ý bảo mật:
  * - Reason bắt buộc (>= 5 ký tự, <= 500) → audit trail đầy đủ.
- * - expiry optional, nhưng nếu có thì không được quá khứ (< 1 phút)
- *   tránh user đặt lỗ luôn sai.
- * - Khám sát IP + User-Agent để truy vết.
+ * - expiresAt optional, chỉ có nghĩa khi bật; phải cách hiện tại >= 60s.
+ * - Ghi IP + User-Agent để truy vết.
  *
- * ## Pha 2 — đã migrate sang Drizzle
+ * ### Vì sao UPSERT dùng raw SQL
  *
- * - `DataSource` → `Db` (Drizzle client).
- * - Raw SQL SELECT → query builder type-safe.
- * - Raw SQL UPSERT → raw SQL với bind param của Drizzle (giữ nguyên shape
- *   `IF EXISTS ... UPDATE ... ELSE INSERT` như bản TypeORM).
- * - `AuditService` (TypeORM) → `DrizzleAuditService` (Drizzle).
- *
- * ### Vì sao UPSERT vẫn dùng raw SQL
- *
- * Drizzle MSSQL **không có** `onConflictDoUpdate` (đó là API Postgres).
- * Tương đương MSSQL là `MERGE` — nhưng `MERGE` có known bug của Microsoft
- * (KB501263) khiến `OUTPUT` trả sai dòng khi bảng có trigger. Bảng
- * `rate_limit_settings` không có trigger, nhưng để giữ **đúng hành vi** của
- * code cũ (và giữ nguyên câu SQL đã review), ta dùng
- * `IF EXISTS ... UPDATE ... ELSE INSERT` — cùng shape với bản TypeORM, chỉ
- * đổi cách bind param.
+ * Drizzle MSSQL **không có** `onConflictDoUpdate` (API Postgres). `MERGE`
+ * có known bug (KB501263) khi bảng có trigger, nên dùng
+ * `IF EXISTS ... UPDATE ... ELSE INSERT` với bind param của Drizzle.
  */
 import { Router } from 'express';
 import { z } from 'zod';
@@ -48,44 +35,56 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { getRedis } from '../../../core/cache/redisClient.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { logger } from '../../../core/logger/logger.js';
+import {
+  RATE_LIMIT_REDIS_KEY_PREFIX,
+  setRateLimitState,
+} from '../../../core/http/rateLimitConfig.js';
 
-/** Zod schema cho PATCH body. */
-const toggleSchema = z.object({
-  key: z.enum(RATE_LIMIT_KEYS),
-  enabled: z.boolean(),
-  reason: z.string().min(5).max(500),
-  /** ISO datetime — nếu đặt phải ít nhất 60 giây trong tương lai. */
-  expiresAt: z
-    .string()
-    .datetime()
-    .optional()
-    .refine(
-      (v) => !v || new Date(v).getTime() > Date.now() + 60_000,
-      { message: 'expiresAt phải cách hiện tại ít nhất 60 giây' },
-    ),
-});
+const MIN_EXPIRY_LEAD_MS = 60_000;
+const REDIS_TTL_SECONDS = 600;
+
+/** Zod schema cho PATCH body. `enabled=true` nghĩa là BẬT limiter. */
+export const toggleSchema = z
+  .object({
+    key: z.enum(RATE_LIMIT_KEYS),
+    enabled: z.boolean(),
+    reason: z.string().trim().min(5).max(500),
+    /** ISO datetime — tự tắt lúc này. Phải ít nhất 60 giây trong tương lai. */
+    expiresAt: z
+      .string()
+      .datetime()
+      .optional()
+      .refine((v) => !v || new Date(v).getTime() > Date.now() + MIN_EXPIRY_LEAD_MS, {
+        message: 'expiresAt phải cách hiện tại ít nhất 60 giây',
+      }),
+  })
+  .refine((v) => v.enabled || !v.expiresAt, {
+    message: 'expiresAt chỉ dùng khi bật rate-limit',
+    path: ['expiresAt'],
+  });
 
 type ToggleInput = z.infer<typeof toggleSchema>;
 
 /**
- * Row from DB — type-safe contract.
- *
- * `setting_key` là `nvarchar(50)` không có CHECK constraint → đọc ra kiểu
- * `string`. Ta ép về `RateLimitKey` bằng `isRateLimitKey()`; row có key lạ
- * (nhập tay / script cũ) bị **loại khỏi map** thay vì lặng lẽ xử lý sai.
+ * Row from DB — `setting_key` là `nvarchar(50)` không có CHECK constraint.
+ * Row có key lạ bị loại khỏi map qua `isRateLimitKey()`.
  */
 interface RateLimitRow {
   settingKey: RateLimitKey;
-  isDisabled: boolean;
-  disabledReason: string | null;
-  disabledBy: string | null;
+  isEnabled: boolean;
+  reason: string | null;
+  changedBy: string | null;
   expiresAt: string | null;
   updatedAt: string | null;
 }
 
-/** Redis raw JSON shape (per-key `ratelimit:config:<key>`). */
-const REDIS_KEY_PREFIX = 'ratelimit:config:';
-const REDIS_TTL_SECONDS = 600;
+export interface SerializedState {
+  isEnabled: boolean;
+  reason: string | null;
+  changedBy: string | null;
+  expiresAt: number | null;
+  updatedAt: number | null;
+}
 
 export function createRateLimitAdminRouter(db: Db): Router {
   const router = Router();
@@ -93,7 +92,7 @@ export function createRateLimitAdminRouter(db: Db): Router {
 
   /**
    * GET /api/v1/admin/rate-limit/config
-   * Trả về state hiện tại của cả 3 limiter (DB read-through).
+   * Trả về state hiện tại của tất cả limiter (DB read-through).
    */
   router.get(
     '/config',
@@ -103,9 +102,9 @@ export function createRateLimitAdminRouter(db: Db): Router {
       const rows = await db
         .select({
           settingKey: rateLimitSettings.settingKey,
-          isDisabled: rateLimitSettings.isDisabled,
-          disabledReason: rateLimitSettings.disabledReason,
-          disabledBy: rateLimitSettings.disabledBy,
+          isEnabled: rateLimitSettings.isEnabled,
+          reason: rateLimitSettings.reason,
+          changedBy: rateLimitSettings.changedBy,
           expiresAt: rateLimitSettings.expiresAt,
           updatedAt: rateLimitSettings.updatedAt,
         })
@@ -114,17 +113,10 @@ export function createRateLimitAdminRouter(db: Db): Router {
 
       const byKey = new Map(
         rows
-          .filter((r): r is typeof r & { settingKey: RateLimitKey } =>
-            isRateLimitKey(r.settingKey),
-          )
+          .filter((r): r is typeof r & { settingKey: RateLimitKey } => isRateLimitKey(r.settingKey))
           .map((r) => [r.settingKey, r]),
       );
-      const config = {
-        general: serializeState(byKey.get('general')),
-        auth: serializeState(byKey.get('auth')),
-        clinical: serializeState(byKey.get('clinical')),
-      };
-      res.json(config);
+      res.json(buildConfigResponse(byKey));
     }),
   );
 
@@ -132,12 +124,7 @@ export function createRateLimitAdminRouter(db: Db): Router {
    * PATCH /api/v1/admin/rate-limit/toggle
    * Body: { key, enabled, reason, expiresAt? }
    *
-   * Side effects (in order):
-   * 1. Validate schema.
-   * 2. UPSERT row trong DB.
-   * 3. SET Redis key `ratelimit:config:<key>` voi TTL 10 phut.
-   * 4. Ghi audit log qua `AuditService.record`.
-   * 5. Trả về state mới.
+   * 1. UPSERT row DB.  2. Hot cache + Redis.  3. Audit log.  4. Trả state mới.
    */
   router.patch(
     '/toggle',
@@ -148,17 +135,14 @@ export function createRateLimitAdminRouter(db: Db): Router {
       const body = req.body as ToggleInput;
       const actor = req.user;
       if (!actor) {
-        // requireAuth đã đảm bảo, nhưng TypeScript cần guard.
         throw new Error('req.user missing — requireAuth must run before this handler');
       }
 
-      // 1. UPSERT row DB. expiresAt có thể undefined → SQL null.
-      //    Dùng raw SQL để upsert (migration đã seed 3 row fixed id,
-      //    nên cần UPDATE nếu tồn tại, INSERT nếu chưa).
-      const expiresAtSql = body.expiresAt
-        ? new Date(body.expiresAt).toISOString()
-        : null;
+      const expiresAtMs = body.expiresAt ? new Date(body.expiresAt).getTime() : null;
+      const expiresAtSql = expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : null;
       const updatedAt = new Date().toISOString();
+      const enabledBit = body.enabled ? 1 : 0;
+
       await db.execute(sql`
         IF EXISTS (
           SELECT 1 FROM rate_limit_settings
@@ -166,9 +150,9 @@ export function createRateLimitAdminRouter(db: Db): Router {
         )
         BEGIN
           UPDATE rate_limit_settings
-             SET is_disabled = ${body.enabled ? 1 : 0},
-                 disabled_reason = ${body.reason},
-                 disabled_by = ${actor.id},
+             SET is_enabled = ${enabledBit},
+                 reason = ${body.reason},
+                 changed_by = ${actor.id},
                  expires_at = ${expiresAtSql},
                  updated_at = ${updatedAt}
            WHERE setting_key = ${body.key} AND deleted_at IS NULL
@@ -176,11 +160,11 @@ export function createRateLimitAdminRouter(db: Db): Router {
         ELSE
         BEGIN
           INSERT INTO rate_limit_settings
-            (id, setting_key, is_disabled, disabled_reason, disabled_by, expires_at, created_at, updated_at)
+            (id, setting_key, is_enabled, reason, changed_by, expires_at, created_at, updated_at)
           VALUES (
-            ${`rls-${body.key}-manual-${Date.now()}`},
+            ${`rls-${body.key}-${Date.now()}`},
             ${body.key},
-            ${body.enabled ? 1 : 0},
+            ${enabledBit},
             ${body.reason},
             ${actor.id},
             ${expiresAtSql},
@@ -190,53 +174,38 @@ export function createRateLimitAdminRouter(db: Db): Router {
         END
       `);
 
-      // 2. Cập nhật hot cache + Redis.
-      const expiresAtMs = body.expiresAt ? new Date(body.expiresAt).getTime() : null;
-      // Update hot cache thông qua dynamic import (tránh vòng import module).
-      const cfg = await import('../../../core/http/rateLimitConfig.js');
-      cfg.setRateLimitState(body.key, {
-        isDisabled: body.enabled,
-        expiresAt: expiresAtMs,
-      });
+      const nextState = { isEnabled: body.enabled, expiresAt: expiresAtMs };
+      setRateLimitState(body.key, nextState);
 
       const r = await getRedis();
       if (r) {
         try {
           await r.set(
-            `${REDIS_KEY_PREFIX}${body.key}`,
-            JSON.stringify({ isDisabled: body.enabled, expiresAt: expiresAtMs }),
+            `${RATE_LIMIT_REDIS_KEY_PREFIX}${body.key}`,
+            JSON.stringify(nextState),
             'EX',
             REDIS_TTL_SECONDS,
           );
         } catch (err) {
           logger.warn(
             { err: (err as Error).message, key: body.key },
-            'rate-limit toggle: Redis SETEX failed (hot cache vẫn đang active)',
+            'rate-limit toggle: Redis SET failed (hot cache vẫn đang active)',
           );
         }
       }
 
-      // 3. Audit.
       await auditService.record({
         actorId: actor.id,
-        action: body.enabled ? 'disable_rate_limit' : 'enable_rate_limit',
+        action: body.enabled ? 'enable_rate_limit' : 'disable_rate_limit',
         entity: 'rate_limit_settings',
         entityId: body.key,
-        metadata: {
-          reason: body.reason,
-          expiresAt: body.expiresAt ?? null,
-        },
+        metadata: { reason: body.reason, expiresAt: body.expiresAt ?? null },
         ipAddress: getClientIp(req),
         userAgent: req.headers['user-agent']?.slice(0, 500) ?? null,
       });
 
       logger.info(
-        {
-          actor: actor.id,
-          key: body.key,
-          enabled: body.enabled,
-          expiresAt: expiresAtMs,
-        },
+        { actor: actor.id, key: body.key, enabled: body.enabled, expiresAt: expiresAtMs },
         'rate-limit toggled',
       );
 
@@ -244,9 +213,9 @@ export function createRateLimitAdminRouter(db: Db): Router {
         ok: true,
         state: {
           key: body.key,
-          isDisabled: body.enabled,
-          disabledBy: actor.id,
-          disabledReason: body.reason,
+          isEnabled: body.enabled,
+          changedBy: actor.id,
+          reason: body.reason,
           expiresAt: expiresAtMs,
         },
       });
@@ -256,36 +225,35 @@ export function createRateLimitAdminRouter(db: Db): Router {
   return router;
 }
 
-interface SerializedState {
-  isDisabled: boolean;
-  disabledReason: string | null;
-  disabledBy: string | null;
-  expiresAt: number | null;
-  updatedAt: number | null;
+/** Map đủ mọi key; key chưa có row → mặc định TẮT. */
+export function buildConfigResponse(
+  byKey: ReadonlyMap<RateLimitKey, RateLimitRow>,
+): Record<RateLimitKey, SerializedState> {
+  return Object.fromEntries(
+    RATE_LIMIT_KEYS.map((k) => [k, serializeState(byKey.get(k))]),
+  ) as Record<RateLimitKey, SerializedState>;
 }
 
 function serializeState(row: RateLimitRow | undefined): SerializedState {
   if (!row) {
-    return {
-      isDisabled: false,
-      disabledReason: null,
-      disabledBy: null,
-      expiresAt: null,
-      updatedAt: null,
-    };
+    return { isEnabled: false, reason: null, changedBy: null, expiresAt: null, updatedAt: null };
   }
+  const expiresAt = row.expiresAt ? new Date(row.expiresAt).getTime() : null;
+  // Hết hạn nhưng worker chưa kịp chạy → hiển thị đúng trạng thái thực tế (TẮT).
+  const expired = expiresAt !== null && expiresAt <= Date.now();
   return {
-    isDisabled: Boolean(row.isDisabled),
-    disabledReason: row.disabledReason,
-    disabledBy: row.disabledBy,
-    // `expires_at`/`updated_at` là chuỗi ISO (`mode: 'string'`) → epoch ms.
-    expiresAt: row.expiresAt ? new Date(row.expiresAt).getTime() : null,
+    isEnabled: Boolean(row.isEnabled) && !expired,
+    reason: row.reason,
+    changedBy: row.changedBy,
+    expiresAt: expired ? null : expiresAt,
     updatedAt: row.updatedAt ? new Date(row.updatedAt).getTime() : null,
   };
 }
 
 /** Lấy IP từ trusted proxy (Express `trust proxy` đã set 1). */
-function getClientIp(req: { headers: Record<string, string | string[] | undefined> }): string | null {
+function getClientIp(req: {
+  headers: Record<string, string | string[] | undefined>;
+}): string | null {
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.length > 0) return xff.split(',')[0]?.trim() ?? null;
   return null;

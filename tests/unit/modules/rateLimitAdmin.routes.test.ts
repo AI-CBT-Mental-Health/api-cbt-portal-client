@@ -1,168 +1,132 @@
 /**
- * Admin route `/admin/rate-limit` — unit test (mock route handler level).
+ * Admin route `/admin/rate-limit` — unit test schema + response builder thật.
  *
- * Ví dụ không cần DB thật. Test:
- * - Validation: reason < 5 ky tu → 400.
- * - Validation: key không hợp lệ → 400.
- * - Validation: expiresAt không phải ISO datetime → 400.
- * - Service toggle duoc goi voi payload da normalize.
- * - GET service trả về đầy đủ 3 state.
- *
- * NOTE: File này test PURE validation schema và service contract, không
- * test full Express stack (do PREFIX + CSRF + supertest cần integration
- * test that — duoc cover boi harness). Viết bằng schema parse + mock
- * service để test nhanh, deterministic.
- *
- * Chay: npx vitest run tests/unit/modules/rateLimitAdmin.routes.test.ts
+ * Chạy: npx vitest run tests/unit/modules/rateLimitAdmin.routes.test.ts
  */
-import { describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import { describe, expect, it } from 'vitest';
 
-/** Schema tuong duong trong route handler — re-declare de test. */
-const ToggleSchema = z.object({
-  key: z.enum(['general', 'auth', 'clinical']),
-  enabled: z.boolean(),
-  reason: z.string().min(5).max(500),
-  expiresAt: z.string().datetime().optional(),
-});
+import {
+  buildConfigResponse,
+  toggleSchema,
+} from '../../../src/modules/admin/presentation/rateLimitAdmin.routes.js';
+import { RATE_LIMIT_KEYS } from '../../../src/database/rateLimitKeys.js';
 
-const GetConfigSchema = z.object({
-  // GET không có body, schema rỗng để test future query params.
-}).strict();
+const future = (ms: number): string => new Date(Date.now() + ms).toISOString();
 
-const toggleSpy = vi.fn();
-const getConfigSpy = vi.fn();
-
-/** Fake service thay the cho RateLimitConfigService that route se goi. */
-const fakeService = {
-  getAllState: getConfigSpy.mockResolvedValue({
-    general: { isDisabled: false, expiresAt: null, disabledBy: null, disabledReason: null },
-    auth: { isDisabled: false, expiresAt: null, disabledBy: null, disabledReason: null },
-    clinical: { isDisabled: false, expiresAt: null, disabledBy: null, disabledReason: null },
-  }),
-  toggle: toggleSpy.mockResolvedValue({
-    key: 'general',
-    isDisabled: true,
-    expiresAt: null,
-    disabledBy: 'u-admin-1',
-    disabledReason: 'incident',
-  }),
-};
-
-describe('toggle schema validation', () => {
-  it('chấp nhận payload hợp lệ đầy đủ', () => {
-    const ok = ToggleSchema.safeParse({
-      key: 'general',
-      enabled: true,
-      reason: 'incident deploy',
-      expiresAt: '2026-10-20T15:00:00.000Z',
-    });
-    expect(ok.success).toBe(true);
-  });
-
-  it('chấp nhận payload không có expiresAt (manual re-enable)', () => {
-    const ok = ToggleSchema.safeParse({
+describe('toggleSchema', () => {
+  it('chấp nhận bật kèm expiresAt', () => {
+    const r = toggleSchema.safeParse({
       key: 'auth',
+      enabled: true,
+      reason: 'đang bị brute-force',
+      expiresAt: future(3_600_000),
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('chấp nhận tắt không có expiresAt', () => {
+    expect(
+      toggleSchema.safeParse({ key: 'general', enabled: false, reason: 'hết sự cố' }).success,
+    ).toBe(true);
+  });
+
+  it('chấp nhận key chat', () => {
+    expect(
+      toggleSchema.safeParse({ key: 'chat', enabled: true, reason: 'spam chat' }).success,
+    ).toBe(true);
+  });
+
+  it('reject expiresAt khi đang tắt', () => {
+    const r = toggleSchema.safeParse({
+      key: 'general',
       enabled: false,
-      reason: 'turn back on now',
-    });
-    expect(ok.success).toBe(true);
-  });
-
-  it('reject key không hợp lệ', () => {
-    const r = ToggleSchema.safeParse({
-      key: 'weird',
-      enabled: true,
-      reason: 'long enough reason',
+      reason: 'hết sự cố',
+      expiresAt: future(3_600_000),
     });
     expect(r.success).toBe(false);
   });
 
-  it('reject reason < 5 ký tự', () => {
-    const r = ToggleSchema.safeParse({
+  it('reject expiresAt < 60 giây', () => {
+    const r = toggleSchema.safeParse({
       key: 'general',
       enabled: true,
-      reason: 'abc',
-    });
-    expect(r.success).toBe(false);
-    if (!r.success) {
-      const reasonIssue = r.error.issues.find((i) => i.path.includes('reason'));
-      expect(reasonIssue).toBeDefined();
-    }
-  });
-
-  it('reject reason > 500 ký tự', () => {
-    const r = ToggleSchema.safeParse({
-      key: 'general',
-      enabled: true,
-      reason: 'x'.repeat(501),
+      reason: 'incident now',
+      expiresAt: future(10_000),
     });
     expect(r.success).toBe(false);
   });
 
-  it('reject expiresAt không phải ISO datetime', () => {
-    const r = ToggleSchema.safeParse({
-      key: 'general',
-      enabled: true,
-      reason: 'okay enough',
-      expiresAt: 'tomorrow morning',
-    });
-    expect(r.success).toBe(false);
-  });
-
-  it('reject khi enabled không phải boolean', () => {
-    const r = ToggleSchema.safeParse({
-      key: 'general',
-      enabled: 'true', // string thay vì boolean
-      reason: 'okay enough',
-    });
-    expect(r.success).toBe(false);
+  it('reject key lạ, reason ngắn/dài, enabled không phải boolean', () => {
+    expect(toggleSchema.safeParse({ key: 'x', enabled: true, reason: 'long enough' }).success).toBe(
+      false,
+    );
+    expect(toggleSchema.safeParse({ key: 'auth', enabled: true, reason: 'abc' }).success).toBe(
+      false,
+    );
+    expect(
+      toggleSchema.safeParse({ key: 'auth', enabled: true, reason: '     abc  ' }).success,
+    ).toBe(false);
+    expect(
+      toggleSchema.safeParse({ key: 'auth', enabled: true, reason: 'x'.repeat(501) }).success,
+    ).toBe(false);
+    expect(
+      toggleSchema.safeParse({ key: 'auth', enabled: 'true', reason: 'long enough' }).success,
+    ).toBe(false);
   });
 });
 
-describe('GET config contract (service layer)', () => {
-  it('service trả 3 key, schema cho phép query string rỗng', () => {
-    const q = GetConfigSchema.safeParse({});
-    expect(q.success).toBe(true);
-  });
-
-  it('service getAllState trả shape đầy đủ 3 key (contract)', async () => {
-    const out = await fakeService.getAllState();
-    for (const k of ['general', 'auth', 'clinical']) {
-      expect(out).toHaveProperty(k);
-      expect(out[k as keyof typeof out]).toHaveProperty('isDisabled');
-      expect(out[k as keyof typeof out]).toHaveProperty('expiresAt');
-      expect(out[k as keyof typeof out]).toHaveProperty('disabledBy');
-      expect(out[k as keyof typeof out]).toHaveProperty('disabledReason');
+describe('buildConfigResponse', () => {
+  it('không có row nào → mọi key TẮT', () => {
+    const out = buildConfigResponse(new Map());
+    expect(Object.keys(out).sort()).toEqual([...RATE_LIMIT_KEYS].sort());
+    for (const k of RATE_LIMIT_KEYS) {
+      expect(out[k].isEnabled).toBe(false);
     }
   });
-});
 
-describe('PATCH toggle contract (service layer)', () => {
-  it('service toggle duoc goi voi payload hop le sau validate', async () => {
-    toggleSpy.mockClear();
-    const body = {
-      key: 'general' as const,
-      enabled: true,
-      reason: 'incident deploy Q4',
-    };
-    const parsed = ToggleSchema.safeParse(body);
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      await fakeService.toggle(parsed.data);
-    }
-    expect(toggleSpy).toHaveBeenCalledTimes(1);
-    expect(toggleSpy).toHaveBeenCalledWith(body);
-  });
-
-  it('response shape trả về state đầy đủ', async () => {
-    const out = await fakeService.toggle({
-      key: 'general',
-      enabled: true,
-      reason: 'deploy',
+  it('row bật → BẬT, giữ reason/changedBy/expiresAt', () => {
+    const expiresAt = future(3_600_000);
+    const out = buildConfigResponse(
+      new Map([
+        [
+          'auth',
+          {
+            settingKey: 'auth',
+            isEnabled: true,
+            reason: 'brute-force',
+            changedBy: 'u-admin-1',
+            expiresAt,
+            updatedAt: null,
+          },
+        ],
+      ]),
+    );
+    expect(out.auth).toMatchObject({
+      isEnabled: true,
+      reason: 'brute-force',
+      changedBy: 'u-admin-1',
+      expiresAt: new Date(expiresAt).getTime(),
     });
-    expect(out.isDisabled).toBe(true);
-    expect(out.disabledBy).toBe('u-admin-1');
-    expect(out.disabledReason).toBe('incident');
+    expect(out.general.isEnabled).toBe(false);
+  });
+
+  it('row bật nhưng đã hết hạn → hiển thị TẮT', () => {
+    const out = buildConfigResponse(
+      new Map([
+        [
+          'clinical',
+          {
+            settingKey: 'clinical',
+            isEnabled: true,
+            reason: 'old',
+            changedBy: 'u-admin-1',
+            expiresAt: new Date(Date.now() - 1_000).toISOString(),
+            updatedAt: null,
+          },
+        ],
+      ]),
+    );
+    expect(out.clinical.isEnabled).toBe(false);
+    expect(out.clinical.expiresAt).toBeNull();
   });
 });

@@ -347,7 +347,7 @@ npx web-push generate-vapid-keys
 | Auth | `COOKIE_DOMAIN` | (rỗng) | Chỉ khi FE/BE khác subdomain |
 | Security | `MAX_LOGIN_ATTEMPTS` | `5` | Khoá tài khoản sau N lần login sai |
 | Security | `LOCK_DURATION_MINUTES` | `15` | – |
-| Rate-limit | `RATE_LIMIT_WINDOW_MINUTES` | `15` | – |
+| Rate-limit | `RATE_LIMIT_WINDOW_MINUTES` | `15` | Rate-limit **mặc định TẮT**; admin bật tại `/admin/rate-limit`. Các biến dưới là ngưỡng khi limiter được bật |
 | Rate-limit | `RATE_LIMIT_MAX` | `100` | Tổng request/IP/window (generalLimiter) |
 | Rate-limit | `AUTH_RATE_LIMIT_MAX` | `10` | Áp dụng riêng cho `/auth/*` |
 | Rate-limit | `CLINICAL_RATE_LIMIT_MAX` | `30` | Áp dụng cho endpoint lâm sàng |
@@ -641,7 +641,7 @@ nhiều hơn số module.
 2. `cookieParser` (phải trước mọi middleware đọc cookie).
 3. `express.json({ limit: '2mb' })` + `urlencoded({ limit: '2mb' })`.
 4. `pinoHttp` (KHÔNG log body, đã redact token/password trong `core/logger/logger.ts`).
-5. `generalLimiter` (rate limit chung 100 req/15min/IP).
+5. `generalLimiter` (rate limit chung 100 req/15min/IP, chỉ chạy khi admin bật).
 6. **Fetch Metadata check** — lớp chặn CSRF rẻ tiền, đọc `Sec-Fetch-Site`: `same-origin` / `same-site` / `none` pass; `cross-site` chỉ pass khi `Origin` thuộc `CORS_ORIGINS`; không có header (curl/test) → pass (CSRF token là lớp bảo vệ thật sự). Áp dụng cho mọi non-safe method.
 7. Swagger UI: `GET /api/docs` + `GET /api/docs.json`.
 8. **Router v1**: `app.use('/api/v1', createV1Router(db))`. Trong v1 router: `csrfProtection` (double-submit cookie, bỏ qua safe methods) **mount trước tất cả resource router**, sau đó `GET /health` + `GET /health/ready` + 24 resource router.

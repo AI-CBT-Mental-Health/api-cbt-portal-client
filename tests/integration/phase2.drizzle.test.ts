@@ -184,9 +184,9 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     await db.insert(rateLimitSettings).values({
       id: `rls-${key}`,
       settingKey: key,
-      isDisabled: false,
-      disabledReason: null,
-      disabledBy: null,
+      isEnabled: false,
+      reason: null,
+      changedBy: null,
       expiresAt: null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -223,9 +223,9 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     const original = await db
       .select({
         id: rateLimitSettings.id,
-        isDisabled: rateLimitSettings.isDisabled,
-        disabledReason: rateLimitSettings.disabledReason,
-        disabledBy: rateLimitSettings.disabledBy,
+        isEnabled: rateLimitSettings.isEnabled,
+        reason: rateLimitSettings.reason,
+        changedBy: rateLimitSettings.changedBy,
         expiresAt: rateLimitSettings.expiresAt,
         deletedAt: rateLimitSettings.deletedAt,
       })
@@ -251,9 +251,9 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
       await db
         .update(rateLimitSettings)
         .set({
-          isDisabled: before.isDisabled,
-          disabledReason: before.disabledReason,
-          disabledBy: before.disabledBy,
+          isEnabled: before.isEnabled,
+          reason: before.reason,
+          changedBy: before.changedBy,
           expiresAt: before.expiresAt,
           deletedAt: before.deletedAt,
           updatedAt: new Date().toISOString(),
@@ -275,9 +275,9 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     const state = await withSettingKey(
       'general',
       {
-        isDisabled: true,
-        disabledReason: 'integration test',
-        disabledBy: 'u-test',
+        isEnabled: true,
+        reason: 'integration test',
+        changedBy: 'u-test',
         expiresAt,
         deletedAt: null,
       },
@@ -288,7 +288,7 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     );
 
     expect(state).not.toBeNull();
-    expect(state?.isDisabled).toBe(true);
+    expect(state?.isEnabled).toBe(true);
     // `expires_at` là `datetime2(0)` → MSSQL chỉ giữ độ chính xác tới **giây**,
     // nên giá trị đọc về bị làm tròn (±1s) so với giá trị ta ghi.
     // `RateLimitHotState.expiresAt` phải là **epoch ms** (number), không phải
@@ -306,9 +306,9 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
     const state = await withSettingKey(
       'auth',
       {
-        isDisabled: true,
-        disabledReason: 'will be soft-deleted',
-        disabledBy: 'u-test',
+        isEnabled: true,
+        reason: 'will be soft-deleted',
+        changedBy: 'u-test',
         deletedAt: new Date().toISOString(),
       },
       async () => {
