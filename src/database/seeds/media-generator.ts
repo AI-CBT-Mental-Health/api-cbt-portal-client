@@ -24,7 +24,6 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync }
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { pipeline } from 'node:stream/promises';
 import {
   Document,
   Packer,
@@ -32,7 +31,6 @@ import {
   Table,
   TableCell,
   TableRow,
-  TextRun,
   WidthType,
   AlignmentType,
 } from 'docx';
@@ -41,11 +39,25 @@ import PptxGenJS from 'pptxgenjs';
 import PDFDocument from 'pdfkit';
 import { logger } from '../../core/logger/logger.js';
 
+type SlideTextOptions = Record<string, string | number | boolean>;
+type PptxSlide = { addText(text: string, options: SlideTextOptions): void };
+type PptxPresentation = {
+  layout: string;
+  author: string;
+  title: string;
+  addSlide(): PptxSlide;
+  writeFile(options: { fileName: string }): Promise<void>;
+};
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MEDIA_ROOT = resolve(HERE, '../../../storage/media');
 
 // Timeout cho mỗi HTTP fetch (ms)
 const FETCH_TIMEOUT = 10000;
+
+function toAscii(value: string): string {
+  return Array.from(value, (char) => ((char.codePointAt(0) ?? 0) <= 0x7f ? char : '?')).join('');
+}
 
 /* ────────────────────────────────────────────────────────────────────────── */
 /*  Helpers                                                                   */
@@ -275,7 +287,7 @@ export async function generateXlsx(
   }
 
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Mood Log');
+  const sheet = workbook.addWorksheet(title.slice(0, 31) || 'Mood Log');
   sheet.columns = [
     { header: 'Ngày', key: 'date', width: 12 },
     { header: 'Tâm trạng (0-10)', key: 'mood', width: 18 },
@@ -316,7 +328,7 @@ export async function generatePptx(
     return { path: `/api/v1/media/documents/${filename}`, size };
   }
 
-  const PptxConstructor = PptxGenJS as unknown as new () => any;
+  const PptxConstructor = PptxGenJS as unknown as new () => PptxPresentation;
   const pptx = new PptxConstructor();
   pptx.layout = 'LAYOUT_16x9';
   pptx.author = 'CBT Portal';
@@ -387,16 +399,10 @@ export async function generatePdf(
 
   // PDFKit mặc định chỉ hỗ trợ Latin-1, tiếng Việt cần embed font
   // Fallback: ghi tiêu đề ASCII, nội dung ASCII
-  doc
-    .fontSize(18)
-    .font('Helvetica-Bold')
-    .text(title.replace(/[^\x00-\x7F]/g, '?'), { align: 'center' });
+  doc.fontSize(18).font('Helvetica-Bold').text(toAscii(title), { align: 'center' });
   doc.moveDown();
   content.forEach((line) => {
-    doc
-      .fontSize(12)
-      .font('Helvetica')
-      .text(line.replace(/[^\x00-\x7F]/g, '?'), { align: 'left' });
+    doc.fontSize(12).font('Helvetica').text(toAscii(line), { align: 'left' });
     doc.moveDown(0.5);
   });
 

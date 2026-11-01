@@ -27,11 +27,12 @@
  * ⚠ KHÔNG BAO GIỜ chạy ở production (env.NODE_ENV === 'production' → throw).
  */
 import 'dotenv/config';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hash } from 'bcryptjs';
-import { getTableName, inArray, sql, type Table } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
+import { getTableName, type Table } from 'drizzle-orm';
 import { logger } from '../../core/logger/logger.js';
 import { env } from '../../config/env.js';
 import { closeDb, getDbSync, type Db } from '../db.js';
@@ -41,6 +42,7 @@ import {
   curriculumSessions,
   faq,
   handoutDefinitions,
+  homeVideos,
   howItWorks,
   partners,
   platformStats,
@@ -50,6 +52,10 @@ import {
 } from '../drizzle/schema.js';
 import { encodeJson } from './json.js';
 import { seedCounselors } from './seed-counselors.js';
+import { seedOperational } from './seed-operational.js';
+import { generateAllMedia } from './media-generator.js';
+import { clearAllTables } from '../cli/db-clear.js';
+import { seedDomain } from './seed-domain.js';
 
 /* ─── Helpers ───────────────────────────────────────────────────────── */
 
@@ -78,6 +84,10 @@ function toText(value: unknown): string {
 /** `?` → undefined để Drizzle tự dùng `default` của cột. */
 function optionalInt(value: unknown): number | undefined {
   return value == null ? undefined : Number(value);
+}
+
+function mediaFileSize(relativePath: string): number {
+  return statSync(resolve(HERE, '../../../storage/media', relativePath)).size;
 }
 
 /* ─── 4 demo accounts ───────────────────────────────────────────────── */
@@ -114,6 +124,7 @@ const CONTENT_TABLES = [
   curriculumSessions,
   faq,
   handoutDefinitions,
+  homeVideos,
   howItWorks,
   partners,
   platformStats,
@@ -128,8 +139,12 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
     throw new Error('Refusing to run seed in production');
   }
 
+  // Seed is a full development reset: every application table is cleared first.
+  await clearAllTables(db);
+
   const password = env.SEED_DEMO_PASSWORD;
   const passwordHash = await hash(password, env.BCRYPT_ROUNDS);
+  await generateAllMedia();
   const counts: Record<string, number> = {};
   const now = new Date().toISOString();
 
@@ -162,8 +177,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
         joinedAt: now,
         createdAt: now,
         updatedAt: now,
-        // avatar = null theo yêu cầu "không seed hình ảnh"
-        avatar: null,
+        avatar: '/api/v1/media/portraits/portrait-client-1.jpg',
         imagePublicId: null,
       })),
     );
@@ -210,8 +224,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
           readTime: Number(a.readTime ?? 5),
           ts: rawTs != null && Number.isFinite(rawTs) ? rawTs : null,
           published: a.published !== false,
-          // image = null theo yêo cầu
-          image: null,
+          image: `/api/v1/media/scenic/scenic-article-${(Number(a.id.replace(/\D/g, '')) || 1) % 15 || 15}-1200x630.jpg`,
           imagePublicId: null,
           body: toText(a.body) || null,
           slug: toText(a.id), // dùng id làm slug
@@ -236,7 +249,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
         id: c.id,
         title: toText(c.title),
         subtitle: toText(c.subtitle) || null,
-        image: null, // text-only
+        image: `/api/v1/media/scenic/scenic-course-${(feCourses.indexOf(c) % 10) + 1}-800x600.jpg`,
         imagePublicId: null,
         price: Number(c.price ?? 0),
         priceLabel: toText(c.priceLabel) || null,
@@ -319,6 +332,10 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
         source: toText(h.source) || null,
         description: toText(h.description) || null,
         fields: encodeJson(h.fields ?? null),
+        fileUrl: `/api/v1/media/documents/handout-doc-${(feHandouts.indexOf(h) % 20) + 1}.docx`,
+        fileName: `handout-doc-${(feHandouts.indexOf(h) % 20) + 1}.docx`,
+        fileSize: mediaFileSize(`documents/handout-doc-${(feHandouts.indexOf(h) % 20) + 1}.docx`),
+        fileMime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         // global template (admin/seed, moi counselor deu thay)
         scope: 'global',
         createdById: null,
@@ -360,8 +377,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
         return {
           id: toText(p.id),
           name: toText(p.name),
-          // logo = null theo yêu cầu (admin tự upload sau)
-          logo: null,
+          logo: `/api/v1/media/logos/logo-${(website ? new URL(website).hostname : 'who.int').replace(/[^a-z0-9]/gi, '-')}.png`,
           imagePublicId: null,
           url: website,
           type: typeof p.type === 'string' && ALLOWED_TYPES.has(p.type) ? p.type : 'association',
@@ -386,8 +402,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
         // JSON dùng field `text`, cột DB tên `content`
         content: toText(t.text) || null,
         rating: Number(t.rating ?? 5),
-        // avatar = null theo yêu cầu
-        avatar: null,
+        avatar: `/api/v1/media/portraits/testimonial-${(feTestimonials.indexOf(t) % 8) + 1}.jpg`,
         imagePublicId: null,
         createdAt: now,
         updatedAt: now,
@@ -501,6 +516,46 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   }
   counts.curriculumTemplates = feTemplates.length;
 
+  // ─── 13. Full domain data + operational data + local media assets ──
+  const domain = await seedDomain(db);
+  Object.assign(counts, domain);
+  const operational = await seedOperational(db);
+  counts.rateLimitSettings = operational.rateLimitSettingsCreated;
+  counts.operationalCrisisResources = operational.crisisResourcesCreated;
+  const mediaRows = [
+    {
+      id: 'home-video-1',
+      title: 'Giới thiệu chương trình CBT',
+      provider: 'upload',
+      src: 'http://localhost:3000/api/v1/media/videos/video-intro-1.mp4',
+      poster: '/api/v1/media/videos/poster-intro-1.jpg',
+      published: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'home-video-2',
+      title: 'Thực hành thở chánh niệm',
+      provider: 'upload',
+      src: 'http://localhost:3000/api/v1/media/videos/video-intro-2.mp4',
+      poster: '/api/v1/media/videos/poster-intro-2.jpg',
+      published: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'home-video-3',
+      title: 'Bắt đầu ghi nhận suy nghĩ',
+      provider: 'upload',
+      src: 'http://localhost:3000/api/v1/media/videos/video-intro-3.mp4',
+      poster: '/api/v1/media/videos/poster-intro-3.jpg',
+      published: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  await db.insert(homeVideos).values(mediaRows);
+
   // ─── Báo cáo tổng kết ─────────────────────────────────────────────
   logger.info({ counts }, 'Seed completed');
   console.log('\n=== SEED RESULT ===');
@@ -511,7 +566,9 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   for (const account of DEMO_ACCOUNTS) {
     console.log(`    ${account.role.padEnd(11)} ${account.email}`);
   }
-  console.log(`\n  Image/avatar/logo: all NULL (text-only seed)`);
+  console.log(
+    `\n  Local media: portraits, banners, logos, documents, videos and audio generated in storage/media`,
+  );
   console.log(`  Users + profiles + audit_logs: PRESERVED (content tables cleared only)\n`);
 }
 

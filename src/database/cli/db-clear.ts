@@ -75,6 +75,7 @@ export async function clearAllTables(db: Db): Promise<void> {
 
   logger.info(`Deleting data in ${allTables.length} tables...`);
   let cleared = 0;
+  const failures: string[] = [];
   for (const { TABLE_SCHEMA, TABLE_NAME } of allTables) {
     try {
       await db.execute(
@@ -82,12 +83,7 @@ export async function clearAllTables(db: Db): Promise<void> {
       );
       cleared += 1;
     } catch (error) {
-      // Một số bảng có thể không cho DELETE (vd: bảng many-to-many chỉ có
-      // composite PK và đã trống) — log warning rồi tiếp tục.
-      logger.warn(
-        { table: `${TABLE_SCHEMA}.${TABLE_NAME}`, err: (error as Error).message },
-        'Skipped table that could not be cleared',
-      );
+      failures.push(`${TABLE_SCHEMA}.${TABLE_NAME}: ${(error as Error).message}`);
     }
   }
   logger.info({ cleared, total: allTables.length }, 'Seed data cleared.');
@@ -99,6 +95,9 @@ export async function clearAllTables(db: Db): Promise<void> {
         `ALTER TABLE ${quoteIdent(TABLE_SCHEMA)}.${quoteIdent(TABLE_NAME)} WITH CHECK CHECK CONSTRAINT ALL`,
       ),
     );
+  }
+  if (failures.length > 0) {
+    throw new Error(`Could not clear ${failures.length} table(s): ${failures.join('; ')}`);
   }
 }
 
@@ -129,8 +128,7 @@ async function main(): Promise<void> {
 // Khi bị import từ module khác (vd: `db-reset.ts` chỉ import hàm
 // `clearAllTables`), main() KHÔNG được chạy — nếu không sẽ bị
 // race condition trên singleton `dbInstance` vì cả 2 cùng dùng pool.
-const isDirectRun =
-  import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}`;
+const isDirectRun = import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/')}`;
 if (isDirectRun) {
   main()
     .catch((error: unknown) => {

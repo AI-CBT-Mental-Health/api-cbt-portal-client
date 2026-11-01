@@ -43,7 +43,6 @@ import { env } from '../../config/env.js';
 import { closeDb, getDbSync, type Db } from '../db.js';
 import { counselorProfiles, users } from '../drizzle/schema.js';
 import { encodeJson } from './json.js';
-
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = resolve(HERE, './fixtures/data');
 
@@ -137,12 +136,9 @@ export async function seedCounselors(
 
   const wantedUserIds = fixture.map((c) => userIdFor(c.id));
   const existingUserIds = new Set(
-    (
-      await db
-        .select({ id: users.id })
-        .from(users)
-        .where(inArray(users.id, wantedUserIds))
-    ).map((r) => r.id),
+    (await db.select({ id: users.id }).from(users).where(inArray(users.id, wantedUserIds))).map(
+      (r) => r.id,
+    ),
   );
 
   const missingUsers = fixture.filter((c) => !existingUserIds.has(userIdFor(c.id)));
@@ -158,7 +154,7 @@ export async function seedCounselors(
         joinedAt: now,
         createdAt: now,
         updatedAt: now,
-        avatar: null,
+        avatar: `/api/v1/media/portraits/portrait-counselor-${Number(c.id.replace(/\D/g, '')) || 1}.jpg`,
         imagePublicId: null,
       })),
     );
@@ -170,7 +166,12 @@ export async function seedCounselors(
       await db
         .select({ id: counselorProfiles.id })
         .from(counselorProfiles)
-        .where(inArray(counselorProfiles.id, fixture.map((c) => c.id)))
+        .where(
+          inArray(
+            counselorProfiles.id,
+            fixture.map((c) => c.id),
+          ),
+        )
     ).map((r) => r.id),
   );
 

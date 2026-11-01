@@ -15,6 +15,7 @@ export default tseslint.config(
       'coverage/**',
       'docker/**',
       'eslint.config.js',
+      '.cursor/**',
     ],
   },
   eslint.configs.recommended,
