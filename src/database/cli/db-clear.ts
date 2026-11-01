@@ -59,7 +59,9 @@ export async function clearAllTables(db: Db): Promise<void> {
     SELECT TABLE_SCHEMA, TABLE_NAME
       FROM information_schema.tables
      WHERE TABLE_TYPE = 'BASE TABLE'
-       AND TABLE_SCHEMA NOT IN ('sys', 'INFORMATION_SCHEMA')
+       AND TABLE_SCHEMA NOT IN ('sys', 'INFORMATION_SCHEMA', 'drizzle')
+       AND TABLE_NAME NOT LIKE '%drizzle_migrations%'
+     ORDER BY TABLE_SCHEMA, TABLE_NAME
   `);
   const allTables: TableRow[] = rawRows<TableRow>(listed);
 

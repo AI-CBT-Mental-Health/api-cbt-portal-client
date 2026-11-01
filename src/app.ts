@@ -17,6 +17,8 @@
  * phục vụ module chưa migrate) và `db` (Drizzle, phục vụ module đã migrate).
  * Nay toàn bộ module đã dùng Drizzle → chỉ còn tham số `db`.
  */
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -33,6 +35,9 @@ import { corsOrigins } from './config/env.js';
 import { createV1Router } from './routes/index.js';
 import { openApiSpec } from './docs/openapi.js';
 
+/** Thư mục media tĩnh (storage/media tại gốc package BE). */
+const MEDIA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../storage/media');
+
 /** Method chi doc — khong doi state nen kiem tra CSRF/Fetch Metadata khong can. */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -42,8 +47,8 @@ export function createApp(db: Db): Express {
   // Docs tro truc tiep vao app nen phai truoc het.
   app.disable('x-powered-by');
   app.disable('etag'); // tat ETag cho API JSON — tranh axios throw error 304
-                        // khi browser gui If-None-Match (FE cache response body
-                        // rat re cho notification prefs nho).
+  // khi browser gui If-None-Match (FE cache response body
+  // rat re cho notification prefs nho).
   app.set('trust proxy', 1);
 
   app.use(
@@ -113,12 +118,7 @@ export function createApp(db: Db): Express {
     // Không có header: curl / server-to-server / test — cho qua, CSRF token
     // vẫn là lop bao ve that su.
     // `same-origin` / `same-site` / `none` luôn pass.
-    if (
-      site === undefined ||
-      site === 'same-origin' ||
-      site === 'same-site' ||
-      site === 'none'
-    ) {
+    if (site === undefined || site === 'same-origin' || site === 'same-site' || site === 'none') {
       next();
       return;
     }
@@ -147,6 +147,16 @@ export function createApp(db: Db): Express {
       customSiteTitle: 'MIND API',
       swaggerOptions: { persistAuthorization: true, displayRequestDuration: true },
     }),
+  );
+
+  // ─── Static media (seed assets: ảnh, video, tài liệu) ─────────────
+  app.use(
+    `${process.env.API_PREFIX ?? '/api/v1'}/media`,
+    (_req, res, next) => {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      next();
+    },
+    express.static(MEDIA_DIR, { fallthrough: true, index: false, maxAge: '1h' }),
   );
 
   // ─── API v1 ───────────────────────────────────────────────────────

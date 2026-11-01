@@ -20,7 +20,15 @@ export const MAX_LESSON_PLAN_LENGTH = 200_000;
  * `javascript:` / `data:` / `http:` bị chặn tại biên hệ thống.
  */
 export const materialSchema = z.object({
-  url: z.string().url().startsWith('https://').max(1000),
+  url: z
+    .string()
+    .max(1000)
+    .refine(
+      (v) => v.startsWith('/api/v1/media/') || (v.startsWith('https://') && URL.canParse(v)),
+      {
+        message: 'url phải là https:// hoặc đường dẫn media nội bộ /api/v1/media/',
+      },
+    ),
   name: z.string().min(1).max(255),
   mime: z.string().max(150).nullable().optional(),
   size: z.number().int().min(0).nullable().optional(),

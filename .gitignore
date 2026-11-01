@@ -25,3 +25,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# --- Seed media (downloaded/generated) ---
+storage/media/

@@ -113,7 +113,17 @@ const handoutFieldSchema = z
  * Only https URLs are accepted so a stored link can never be `javascript:`.
  */
 const handoutFileShape = {
-  fileUrl: z.string().url().startsWith('https://').max(1000).nullable().optional(),
+  fileUrl: z
+    .string()
+    .max(1000)
+    .refine(
+      (v) => v.startsWith('/api/v1/media/') || (v.startsWith('https://') && URL.canParse(v)),
+      {
+        message: 'fileUrl phải là https:// hoặc đường dẫn media nội bộ /api/v1/media/',
+      },
+    )
+    .nullable()
+    .optional(),
   filePublicId: z.string().max(300).nullable().optional(),
   fileName: z.string().max(255).nullable().optional(),
   fileSize: z
