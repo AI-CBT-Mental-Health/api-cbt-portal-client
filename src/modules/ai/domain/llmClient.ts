@@ -355,11 +355,7 @@ export function extractToolCalls(response: ChatCompletionResponse): ToolCall[] {
  * @param name - Tên function (một số provider yêu cầu echo lại name).
  * @param content - String kết quả (thường là JSON.stringify).
  */
-export function toolResultMessage(
-  toolCallId: string,
-  name: string,
-  content: string,
-): ChatMessage {
+export function toolResultMessage(toolCallId: string, name: string, content: string): ChatMessage {
   return {
     role: 'tool',
     tool_call_id: toolCallId,

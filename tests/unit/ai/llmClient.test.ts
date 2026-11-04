@@ -144,16 +144,11 @@ describe('chatCompletion', () => {
       object: 'chat.completion',
       created: 1,
       model: 'kimi-k3',
-      choices: [
-        { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } },
-      ],
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } }],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
     });
 
-    const res = await chatCompletion(
-      [{ role: 'user', content: 'hi' }],
-      { skipRedaction: true },
-    );
+    const res = await chatCompletion([{ role: 'user', content: 'hi' }], { skipRedaction: true });
 
     expect(res.choices[0]!.message.content).toBe('ok');
     expect(res.model).toBe('kimi-k3');
@@ -207,7 +202,9 @@ describe('chatCompletion', () => {
           object: 'chat.completion',
           created: 1,
           model: 'kimi-k3',
-          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } }],
+          choices: [
+            { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } },
+          ],
           usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
         },
       },
@@ -218,7 +215,9 @@ describe('chatCompletion', () => {
           object: 'chat.completion',
           created: 2,
           model: 'kimi-k3',
-          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } }],
+          choices: [
+            { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } },
+          ],
           usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
         },
       },
@@ -258,7 +257,9 @@ describe('chatCompletion', () => {
           message: {
             role: 'assistant',
             content: null,
-            tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'x', arguments: '{}' } }],
+            tool_calls: [
+              { id: 'call-1', type: 'function', function: { name: 'x', arguments: '{}' } },
+            ],
           },
         },
       ],

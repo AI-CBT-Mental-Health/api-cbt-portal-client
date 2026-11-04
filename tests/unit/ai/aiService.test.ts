@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as llmClient from '../../../src/modules/ai/domain/llmClient.js';
 
 vi.mock('../../../src/modules/ai/domain/llmClient.js', async () => {
-  const actual = await vi.importActual<typeof llmClient>('../../../src/modules/ai/domain/llmClient.js');
+  const actual = await vi.importActual<typeof llmClient>(
+    '../../../src/modules/ai/domain/llmClient.js',
+  );
   return {
     ...actual,
     chatCompletion: vi.fn(),
@@ -109,9 +111,7 @@ describe('coachThoughtRecord', () => {
       object: 'chat.completion',
       created: 1,
       model: 'kimi-k3',
-      choices: [
-        { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } },
-      ],
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } }],
       usage: { prompt_tokens: 1300, completion_tokens: 4, total_tokens: 1304 },
     });
 

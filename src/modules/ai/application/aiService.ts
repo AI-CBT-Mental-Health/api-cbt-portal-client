@@ -127,7 +127,10 @@ interface CallMeta {
  * interface này để service không phụ thuộc trực tiếp vào Zod.
  */
 interface SchemaLike<T> {
-  safeParse: (v: unknown) => { success: true; data: T } | { success: false; error: { issues: Array<{ message: string }> } };
+  safeParse: (
+    v: unknown,
+  ) =>
+    { success: true; data: T } | { success: false; error: { issues: Array<{ message: string }> } };
 }
 
 /**
@@ -153,10 +156,7 @@ async function callWithSchema<T>(
     max_tokens: options.max_tokens,
   });
 
-  const cost = estimateCostVnd(
-    res.usage?.prompt_tokens ?? 0,
-    res.usage?.completion_tokens ?? 0,
-  );
+  const cost = estimateCostVnd(res.usage?.prompt_tokens ?? 0, res.usage?.completion_tokens ?? 0);
 
   // Không tính phí output rỗng: model "câm" vẫn bị provider tính token, nhưng
   // tính vào budget nội bộ sẽ làm sai báo cáo cost và che mất sự cố provider.
@@ -223,10 +223,14 @@ export async function detectCrisisLlm(
   meta: ServiceInput = {},
 ): Promise<CrisisLlmValidated | null> {
   try {
-    const { parsed } = await callWithSchema(crisisPrompt(input), {
-      feature: 'crisis_detect',
-      userId: meta.userId,
-    }, { schema: CrisisLlmSchema });
+    const { parsed } = await callWithSchema(
+      crisisPrompt(input),
+      {
+        feature: 'crisis_detect',
+        userId: meta.userId,
+      },
+      { schema: CrisisLlmSchema },
+    );
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -240,14 +244,18 @@ export async function analyzeChat(
   meta: ServiceInput = {},
 ): Promise<ChatAnalyzeValidated | null> {
   try {
-    const { parsed } = await callWithSchema(chatAnalyzePrompt(input), {
-      feature: 'chat_analyze',
-      userId: meta.userId,
-    }, {
-      schema: ChatAnalyzeLlmSchema,
-      // Empathic reply + frameworks dài — cho 1.5K.
-      max_tokens: 1536,
-    });
+    const { parsed } = await callWithSchema(
+      chatAnalyzePrompt(input),
+      {
+        feature: 'chat_analyze',
+        userId: meta.userId,
+      },
+      {
+        schema: ChatAnalyzeLlmSchema,
+        // Empathic reply + frameworks dài — cho 1.5K.
+        max_tokens: 1536,
+      },
+    );
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -261,17 +269,21 @@ export async function coachThoughtRecord(
   meta: ServiceInput = {},
 ): Promise<ThoughtRecordValidated | null> {
   try {
-    const { parsed } = await callWithSchema(thoughtRecordPrompt(input), {
-      feature: 'thought_record',
-      userId: meta.userId,
-    }, {
-      schema: ThoughtRecordLlmSchema,
-      max_tokens: 1536,
-      // `timeoutMs` là ngân sách cho CẢ chuỗi retry (xem llmClient). Một lần
-      // gọi kimi-k3 cho thought record mất 8-20s, nên 30s không đủ cho 2
-      // attempt khi attempt đầu trả rỗng. 50s vẫn nằm dưới timeout 60s của FE.
-      timeoutMs: 50_000,
-    });
+    const { parsed } = await callWithSchema(
+      thoughtRecordPrompt(input),
+      {
+        feature: 'thought_record',
+        userId: meta.userId,
+      },
+      {
+        schema: ThoughtRecordLlmSchema,
+        max_tokens: 1536,
+        // `timeoutMs` là ngân sách cho CẢ chuỗi retry (xem llmClient). Một lần
+        // gọi kimi-k3 cho thought record mất 8-20s, nên 30s không đủ cho 2
+        // attempt khi attempt đầu trả rỗng. 50s vẫn nằm dưới timeout 60s của FE.
+        timeoutMs: 50_000,
+      },
+    );
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -285,13 +297,17 @@ export async function suggestMatching(
   meta: ServiceInput = {},
 ): Promise<MatchingValidated | null> {
   try {
-    const { parsed } = await callWithSchema(matchingPrompt(input), {
-      feature: 'matching',
-      userId: meta.userId,
-    }, {
-      schema: MatchingLlmSchema,
-      max_tokens: 1536,
-    });
+    const { parsed } = await callWithSchema(
+      matchingPrompt(input),
+      {
+        feature: 'matching',
+        userId: meta.userId,
+      },
+      {
+        schema: MatchingLlmSchema,
+        max_tokens: 1536,
+      },
+    );
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -305,16 +321,20 @@ export async function draftSoapNote(
   meta: ServiceInput = {},
 ): Promise<SoapNoteValidated | null> {
   try {
-    const { parsed } = await callWithSchema(soapNotePrompt(input), {
-      feature: 'soap_note',
-      userId: meta.userId,
-    }, {
-      schema: SoapNoteLlmSchema,
-      // SOAP gồm 4 trường dài (subjective/objective/assessment/plan) +
-      // homework suggestions — cho 2K token.
-      max_tokens: 2048,
-      timeoutMs: 60_000,
-    });
+    const { parsed } = await callWithSchema(
+      soapNotePrompt(input),
+      {
+        feature: 'soap_note',
+        userId: meta.userId,
+      },
+      {
+        schema: SoapNoteLlmSchema,
+        // SOAP gồm 4 trường dài (subjective/objective/assessment/plan) +
+        // homework suggestions — cho 2K token.
+        max_tokens: 2048,
+        timeoutMs: 60_000,
+      },
+    );
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;
@@ -328,17 +348,21 @@ export async function generateQuiz(
   meta: ServiceInput = {},
 ): Promise<QuizGenValidated | null> {
   try {
-    const { parsed } = await callWithSchema(quizGenPrompt(input), {
-      feature: 'quiz_gen',
-      userId: meta.userId,
-    }, {
-      schema: QuizGenLlmSchema,
-      // Quiz gen tạo nhiều câu (mặc định 5, max 20) với content + options +
-      // explanation — output dễ vượt 2K token. Cho 4K để an toàn.
-      max_tokens: 4096,
-      // 60s vì quiz gen output lớn, model kimi-k3 chậm với prompt dài.
-      timeoutMs: 60_000,
-    });
+    const { parsed } = await callWithSchema(
+      quizGenPrompt(input),
+      {
+        feature: 'quiz_gen',
+        userId: meta.userId,
+      },
+      {
+        schema: QuizGenLlmSchema,
+        // Quiz gen tạo nhiều câu (mặc định 5, max 20) với content + options +
+        // explanation — output dễ vượt 2K token. Cho 4K để an toàn.
+        max_tokens: 4096,
+        // 60s vì quiz gen output lớn, model kimi-k3 chậm với prompt dài.
+        timeoutMs: 60_000,
+      },
+    );
     return parsed;
   } catch (error) {
     if (error instanceof BudgetExceededError) throw error;

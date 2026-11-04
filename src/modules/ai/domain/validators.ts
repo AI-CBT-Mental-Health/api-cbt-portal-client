@@ -121,9 +121,9 @@ export const QuizGenLlmSchema = z
       .max(20)
       .transform((questions) =>
         questions.map((question) => {
-          const { id, ...rest } = question
-          void id
-          return rest
+          const { id, ...rest } = question;
+          void id;
+          return rest;
         }),
       ),
   })

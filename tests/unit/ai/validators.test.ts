@@ -63,9 +63,7 @@ describe('CrisisLlmSchema', () => {
 describe('ThoughtRecordLlmSchema', () => {
   it('chấp nhận 1-3 distortions', () => {
     const valid = {
-      distortions: [
-        { type: 'catastrophizing', confidence: 0.9, reason: 'thổi phóng đại' },
-      ],
+      distortions: [{ type: 'catastrophizing', confidence: 0.9, reason: 'thổi phóng đại' }],
       socraticQuestions: ['Có bằng chứng nào khác?', 'Điều tệ nhất có thật không?'],
       balancedThought: 'Mình có thể học hỏi',
       reframingPrompt: 'Thử nhìn từ góc khác',
