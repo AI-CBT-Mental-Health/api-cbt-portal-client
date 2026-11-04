@@ -42,6 +42,7 @@ import { logger } from '../../core/logger/logger.js';
 import { env } from '../../config/env.js';
 import { closeDb, getDbSync, type Db } from '../db.js';
 import { counselorProfiles, users } from '../drizzle/schema.js';
+import { demoAccountById } from './demo-accounts.js';
 import { encodeJson } from './json.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = resolve(HERE, './fixtures/data');
@@ -146,7 +147,9 @@ export async function seedCounselors(
     await db.insert(users).values(
       missingUsers.map((c) => ({
         id: userIdFor(c.id),
-        email: `${userIdFor(c.id)}@cbt.vn`,
+        // Counselor `t-001` LÀ account demo therapist → dùng email chuẩn để
+        // `demo.therapist@cbt.vn` đăng nhập được vào đúng hồ sơ này.
+        email: demoAccountById(userIdFor(c.id))?.email ?? `${userIdFor(c.id)}@cbt.vn`,
         passwordHash,
         fullName: c.fullName,
         role: 'therapist' as const,

@@ -102,6 +102,25 @@ describe('coachThoughtRecord', () => {
     const result = await coachThoughtRecord({ automaticThoughts: 'mình luôn thất bại' });
     expect(result?.balancedThought).toContain('Một số');
   });
+
+  it('trả null khi response rỗng và KHÔNG charge cost', async () => {
+    mockedChatCompletion.mockResolvedValueOnce({
+      id: 'cmpl-empty',
+      object: 'chat.completion',
+      created: 1,
+      model: 'kimi-k3',
+      choices: [
+        { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } },
+      ],
+      usage: { prompt_tokens: 1300, completion_tokens: 4, total_tokens: 1304 },
+    });
+
+    const beforeCost = getCurrentMonthCostVnd();
+    const result = await coachThoughtRecord({ automaticThoughts: 'x' });
+
+    expect(result).toBeNull();
+    expect(getCurrentMonthCostVnd()).toBe(beforeCost);
+  });
 });
 
 describe('suggestMatching', () => {

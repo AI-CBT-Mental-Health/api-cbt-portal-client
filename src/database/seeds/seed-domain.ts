@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { hash } from 'bcryptjs';
 import { eq, inArray } from 'drizzle-orm';
 import { env } from '../../config/env.js';
+import { DEMO_ACCOUNTS, DEMO_ADMIN_ID, DEMO_SUPERVISOR_ID } from './demo-accounts.js';
 import { encodeJson } from './json.js';
 import type { Db } from '../db.js';
 import {
@@ -58,6 +59,32 @@ const json = (value: unknown) => encodeJson(value ?? []);
 function resolveCounselorId(counselorId: string, counselors: CounselorFixture[]): string {
   const exists = counselors.some((counselor) => counselor.id === counselorId);
   return `seed-${exists ? counselorId : (counselors[0]?.id ?? 't-001')}`;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Dịch ngày buổi trị liệu về quanh THỜI ĐIỂM SEED.
+ *
+ * Fixture `sessions.json` ghi ngày cố định (2026-10-xx). Chỉ vài tuần sau,
+ * mọi buổi `scheduled` đều nằm trong quá khứ và dashboard client hiển thị
+ * "Chưa có buổi hẹn nào sắp tới" dù dữ liệu đúng — vì seed cũ ngày.
+ *
+ * Quy ước:
+ *  - `completed`   → 7–13 ngày trước (đã xong, có lịch sử).
+ *  - `in-progress` → đang diễn ra (2 giờ trước, kéo dài hết buổi).
+ *  - `scheduled`   → 1–10 ngày tới (buổi kế tiếp luôn ở tương lai).
+ */
+function sessionScheduledAt(status: string, index: number, seededAt: string): string {
+  const base = new Date(seededAt).getTime();
+  if (status === 'completed') return new Date(base - (7 + index) * DAY_MS).toISOString();
+  if (status === 'in-progress') return new Date(base - 2 * 3_600_000).toISOString();
+  return new Date(base + (index % 5) * DAY_MS + DAY_MS).toISOString();
+}
+
+/** `YYYY-MM-DD` lùi `daysAgo` ngày so với thời điểm seed — cho `mood_logs.logged_on`. */
+function daysAgo(seededAt: string, days: number): string {
+  return new Date(new Date(seededAt).getTime() - days * DAY_MS).toISOString().slice(0, 10);
 }
 
 interface ClientFixture {
@@ -138,26 +165,47 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     'quiz-assignments',
   );
   const clientUserIds = clients.map((client) => `seed-user-${client.id}`);
-  const supervisorId = 'seed-supervisor-001';
+  const supervisorId = DEMO_SUPERVISOR_ID;
+  // Account demo phải là CHÍNH các user mang dữ liệu lâm sàng, nên email/tên
+  // lấy từ `DEMO_ACCOUNTS` (nguồn sự thật) thay vì email trong fixture.
+  const demoById = new Map(DEMO_ACCOUNTS.map((account) => [account.id, account] as const));
+  const withDemoIdentity = <T extends { id: string; email: string; fullName: string }>(
+    user: T,
+  ): T => {
+    const demo = demoById.get(user.id);
+    return demo ? { ...user, email: demo.email, fullName: demo.fullName } : user;
+  };
   const allUsers = [
-    ...clients.map((client) => ({
-      id: `seed-user-${client.id}`,
-      email: client.email,
-      fullName: client.fullName,
-      role: 'client' as const,
-    })),
-    ...counselors.map((counselor) => ({
-      id: `seed-${counselor.id}`,
-      email: `${counselor.id}@cbt.vn`,
-      fullName: counselor.fullName,
-      role: 'therapist' as const,
-    })),
-    {
+    ...clients.map((client) =>
+      withDemoIdentity({
+        id: `seed-user-${client.id}`,
+        email: client.email,
+        fullName: client.fullName,
+        role: 'client' as const,
+      }),
+    ),
+    ...counselors.map((counselor) =>
+      withDemoIdentity({
+        id: `seed-${counselor.id}`,
+        email: `${counselor.id}@cbt.vn`,
+        fullName: counselor.fullName,
+        role: 'therapist' as const,
+      }),
+    ),
+    withDemoIdentity({
       id: supervisorId,
       email: 'supervisor@cbt.vn',
       fullName: 'TS. Nguyễn Thu Hà',
       role: 'supervisor' as const,
-    },
+    }),
+    // Admin không có fixture nào; tạo tại đây để `admin_profiles` bên dưới
+    // luôn có user tham chiếu kể cả khi `seedDomain` chạy độc lập.
+    ...DEMO_ACCOUNTS.filter((account) => account.role === 'admin').map((account) => ({
+      id: account.id,
+      email: account.email,
+      fullName: account.fullName,
+      role: 'admin' as const,
+    })),
   ];
   const existing = new Set(
     (
@@ -181,9 +229,10 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         status: 'active' as const,
         joinedAt: timestamp,
         avatar:
-          user.role === 'therapist'
+          demoById.get(user.id)?.avatar ??
+          (user.role === 'therapist'
             ? `/api/v1/media/portraits/portrait-counselor-${Math.max(1, counselors.findIndex((counselor) => user.id === `seed-${counselor.id}`) + 1)}.jpg`
-            : `/api/v1/media/portraits/portrait-client-${Number(user.id.replace(/\D/g, '')) || 1}.jpg`,
+            : `/api/v1/media/portraits/portrait-client-${Number(user.id.replace(/\D/g, '')) || 1}.jpg`),
         createdAt: timestamp,
         updatedAt: timestamp,
       })),
@@ -208,6 +257,12 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       status: client.status,
       phq9Score: client.phq9Score,
       severity: client.severity.replace('_', '-'),
+      // Buổi gần nhất đã hoàn thành — dashboard/sắp xếp "lâu chưa gặp" dùng cột này.
+      lastSessionAt: sessions.some(
+        (session) => session.clientId === client.id && session.status === 'completed',
+      )
+        ? new Date(new Date(timestamp).getTime() - 7 * DAY_MS).toISOString()
+        : null,
       totalSessions: client.totalSessions,
       anonCode: client.anonCode,
       assignedCounselorId: resolveCounselorId(client.assignedCounselorId, counselors),
@@ -232,11 +287,11 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const existingAdmin = await db
     .select({ id: adminProfiles.id })
     .from(adminProfiles)
-    .where(eq(adminProfiles.userId, 'demo-admin'));
+    .where(eq(adminProfiles.userId, DEMO_ADMIN_ID));
   if (!existingAdmin.length)
     await db.insert(adminProfiles).values({
       id: 'profile-admin-001',
-      userId: 'demo-admin',
+      userId: DEMO_ADMIN_ID,
       department: 'Clinical Operations',
       note: 'Tài khoản quản trị seed',
       createdAt: timestamp,
@@ -299,7 +354,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const existingSessions = await db.select({ id: therapySessions.id }).from(therapySessions);
   if (!existingSessions.length)
     await db.insert(therapySessions).values(
-      sessions.map((session) => ({
+      sessions.map((session, index) => ({
         id: session.id,
         clientId: `seed-user-${session.clientId}`,
         clientName: clients.find((client) => client.id === session.clientId)?.fullName,
@@ -307,7 +362,11 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         courseId: curriculumId,
         sessionNumber: session.sessionNumber,
         title: session.title,
-        scheduledAt: session.scheduledAt,
+        // Fixture ghi ngày cố định (2026-10-xx). Sau vài tuần, mọi buổi
+        // "scheduled" đều thành quá khứ → dashboard hiển thị "Chưa có buổi hẹn
+        // nào sắp tới". Vì vậy dịch ngày theo THỜI ĐIỂM SEED: buổi chưa diễn
+        // ra nằm trong tương lai, buổi đã xong nằm trong quá khứ.
+        scheduledAt: sessionScheduledAt(session.status, index, timestamp),
         durationMin: session.duration,
         status: session.status === 'in-progress' ? 'in_progress' : session.status,
         type: session.type,
@@ -320,10 +379,12 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const existingMoods = await db.select({ id: moodLogs.id }).from(moodLogs);
   if (!existingMoods.length)
     await db.insert(moodLogs).values(
-      moods.map((mood) => ({
+      moods.map((mood, index) => ({
         id: mood.id,
         clientId: `seed-user-${mood.clientId}`,
-        loggedOn: mood.date,
+        // Ngày tương đối so với lúc seed: 3 ngày gần nhất, để biểu đồ tâm
+        // trạng của client demo luôn có dữ liệu "tuần này".
+        loggedOn: daysAgo(timestamp, index % 3),
         mood: mood.mood,
         energy: mood.energy,
         anxiety: mood.anxiety,
@@ -343,7 +404,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         score: client.phq9Score,
         severity: client.severity.replace('_', '-'),
         crisis: false,
-        assessedAt: '2026-09-28T14:00:00.000Z',
+        assessedAt: daysAgo(timestamp, 5) + 'T14:00:00.000Z',
         assessedBy: resolveCounselorId(client.assignedCounselorId, counselors),
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -367,7 +428,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         clientId: `seed-user-${client.id}`,
         score: Math.min(21, Math.max(3, client.phq9Score - 1)),
         severity: 'moderate',
-        assessedAt: '2026-09-28T14:10:00.000Z',
+        assessedAt: daysAgo(timestamp, 5) + 'T14:10:00.000Z',
         assessedBy: resolveCounselorId(client.assignedCounselorId, counselors),
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -455,14 +516,16 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       })),
     );
     await db.insert(behavioralActivations).values(
-      clients.map((client) => ({
+      clients.map((client, index) => ({
         id: `ba-${client.id}`,
         clientId: `seed-user-${client.id}`,
         activity: 'Đi bộ 20 phút và gọi cho người hỗ trợ',
         mastery: 6,
         pleasure: 7,
         isCompleted: true,
-        completedAt: '2026-10-01T18:00:00.000Z',
+        // Hoạt động đã hoàn thành 1–3 ngày trước thời điểm seed — giữ ngày
+        // cứng sẽ khiến biểu đồ "tuần này" trống khi demo vào tháng sau.
+        completedAt: new Date(new Date(timestamp).getTime() - (index + 1) * DAY_MS).toISOString(),
         createdAt: timestamp,
         updatedAt: timestamp,
       })),
@@ -477,18 +540,18 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         sudsAfter: 20 + index * 5,
         sudsPeak: 55 + index * 10,
         isCompleted: true,
-        exerciseDate: '2026-10-02T10:00:00.000Z',
+        exerciseDate: new Date(new Date(timestamp).getTime() - (index + 2) * DAY_MS).toISOString(),
         createdAt: timestamp,
         updatedAt: timestamp,
       })),
     );
     await db.insert(relaxationPracticeLogs).values(
-      clients.map((client) => ({
+      clients.map((client, index) => ({
         id: `relax-${client.id}`,
         clientId: `seed-user-${client.id}`,
         technique: 'deep-breathing',
         durationMin: 10,
-        practicedAt: '2026-10-02T20:00:00.000Z',
+        practicedAt: new Date(new Date(timestamp).getTime() - index * DAY_MS).toISOString(),
         selfRatedRelief: 7,
         note: 'Thực hành trước khi ngủ.',
         createdAt: timestamp,
@@ -548,32 +611,46 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       ),
     );
     await db.insert(quizAssignments).values(
-      quizFixture.assignments.map((assignment, index) => ({
-        id: String(assignment.id),
-        therapistId: 'seed-t-001',
-        clientId: `seed-user-${['c-001', 'c-002', 'c-003'][index % 3]}`,
-        clientName:
-          typeof assignment.clientName === 'string' ? assignment.clientName : 'Client demo',
-        courseId: curriculumId,
-        sessionId: Number(assignment.sessionId ?? 1),
-        quizId: String(assignment.quizId),
-        dueDate: String(assignment.dueDate),
-        status: assignment.status === 'overdue' ? 'assigned' : String(assignment.status),
-        score: assignment.score == null ? null : Number(assignment.score),
-        maxScore: assignment.maxScore == null ? null : Number(assignment.maxScore),
-        completedAt: assignment.completedAt
-          ? typeof assignment.completedAt === 'string'
-            ? assignment.completedAt
-            : null
-          : null,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      })),
+      quizFixture.assignments.map((assignment) => {
+        // Fixture dùng id client kiểu `client-001` — quy về user id thật
+        // (`seed-user-c-001`) để tên bệnh nhân trong `/therapist/assignments`
+        // khớp hồ sơ, thay vì hiển thị tên trong fixture ("Nguyễn Văn A").
+        const fixtureClientId = String(assignment.clientId ?? '');
+        const clientSuffix = fixtureClientId.replace(/^client-/, '');
+        const clientId = `seed-user-${clientSuffix.startsWith('c-') ? clientSuffix : `c-${clientSuffix}`}`;
+        const client = clients.find((item) => `seed-user-${item.id}` === clientId);
+        const status = String(assignment.status ?? 'assigned');
+        const isDone = status === 'completed';
+        return {
+          id: String(assignment.id),
+          therapistId: 'seed-t-001',
+          clientId,
+          clientName: client?.fullName ?? 'Client demo',
+          courseId: curriculumId,
+          sessionId: Number(assignment.sessionId ?? 1),
+          quizId: String(assignment.quizId),
+          // Hạn nộp tương đối so với lúc seed: bài đã xong ở quá khứ, bài còn
+          // lại ở tương lai — nếu giữ ngày cứng 2026-10-xx thì sau vài tuần
+          // toàn bộ danh sách hiện "Quá hạn" và không còn bài "Sắp tới".
+          dueDate: isDone
+            ? new Date(new Date(timestamp).getTime() - 3 * DAY_MS).toISOString()
+            : new Date(new Date(timestamp).getTime() + 4 * DAY_MS).toISOString(),
+          status: status === 'overdue' ? 'assigned' : status,
+          score: assignment.score == null ? null : Number(assignment.score),
+          maxScore: assignment.maxScore == null ? null : Number(assignment.maxScore),
+          completedAt: isDone
+            ? new Date(new Date(timestamp).getTime() - 4 * DAY_MS).toISOString()
+            : null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+      }),
     );
   }
 
   const existingExercises = await db.select({ id: exercises.id }).from(exercises);
-  if (!existingExercises.length)
+  if (!existingExercises.length) {
+    const base = new Date(timestamp).getTime();
     await db.insert(exercises).values(
       clients.flatMap((client, index) =>
         Array.from({ length: 3 }, (_, item) => ({
@@ -583,10 +660,12 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
           title:
             ['Thought record', 'Activity schedule', 'Breathing practice'][item] ?? 'CBT practice',
           description: 'Bài tập CBT thực hành giữa các buổi.',
-          dueDate: `2026-10-${String(5 + index).padStart(2, '0')}`,
+          // Hạn nộp tương lai so với lúc seed (fixture cũ ghi 2026-10-xx nên
+          // sau vài tuần mọi bài đều "quá hạn" khi mở trang Bài tập).
+          dueDate: daysAgo(timestamp, -3 - index),
           sessionId: sessions[index % sessions.length]?.id,
           status: item === 0 ? 'submitted' : 'assigned',
-          submittedAt: item === 0 ? '2026-10-03T10:00:00.000Z' : null,
+          submittedAt: item === 0 ? new Date(base - DAY_MS).toISOString() : null,
           answer: item === 0 ? json({ completed: true }) : null,
           gradeScore: item === 0 ? 85 : null,
           gradeFeedback: item === 0 ? 'Làm tốt, tiếp tục ghi nhận bằng chứng.' : null,
@@ -596,9 +675,13 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         })),
       ),
     );
+  }
 
   const existingThreads = await db.select({ id: chatThreads.id }).from(chatThreads);
   if (!existingThreads.length) {
+    // Thời điểm tin nhắn gần nhất tính theo lúc seed — nếu giữ ngày cứng
+    // 2026-10-xx thì hộp thư demo sẽ hiển thị "4/10" như tin cũ hàng tháng.
+    const lastMessageAt = new Date(new Date(timestamp).getTime() - 30 * 60 * 1000).toISOString();
     await db.insert(chatThreads).values(
       clients.slice(0, 4).map((client) => ({
         id: `thread-${client.id}`,
@@ -607,7 +690,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         supervisorId: null,
         kind: 'care',
         clientAlias: `Client ${client.id.slice(-3)}`,
-        lastMessageAt: '2026-10-03T10:00:00.000Z',
+        lastMessageAt,
         clientUnreadCount: 0,
         counselorUnreadCount: 1,
         createdAt: timestamp,
@@ -622,7 +705,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
           senderId: `seed-user-${client.id}`,
           senderRole: 'client',
           body: 'Em muốn trao đổi về bài tập tuần này.',
-          createdAt: timestamp,
+          createdAt: new Date(new Date(timestamp).getTime() - 60 * 60 * 1000).toISOString(),
           updatedAt: timestamp,
         },
         {
@@ -631,7 +714,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
           senderId: resolveCounselorId(client.assignedCounselorId, counselors),
           senderRole: 'counselor',
           body: 'Mình cùng xem lại từng bước nhé.',
-          createdAt: timestamp,
+          createdAt: lastMessageAt,
           updatedAt: timestamp,
         },
       ]),
@@ -648,6 +731,57 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         updatedAt: timestamp,
       },
     ]);
+  }
+
+  // ─── Chat giám sát (client ↔ supervisor) ────────────────────────────
+  //
+  // Account demo supervisor cần dữ liệu để trang `/supervisor/chat` không
+  // rỗng. Thread `supervision` không có counselor — supervisor duyệt và theo
+  // dõi client trước khi có bác sĩ (xem `chatSupervision.ts`).
+  const supervisionThreadIds = [`thread-supervision-${clients[0]?.id ?? 'c-001'}`];
+  const existingSupervisionThreads = await db
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, supervisionThreadIds));
+  if (!existingSupervisionThreads.length) {
+    const supervisionClient = clients[0];
+    // Tin nhắn giám sát lùi 2 giờ so với lúc seed để hộp thư không hiện ngày cũ.
+    const supervisionLastAt = new Date(new Date(timestamp).getTime() - 2 * 3_600_000).toISOString();
+    if (supervisionClient) {
+      await db.insert(chatThreads).values({
+        id: supervisionThreadIds[0]!,
+        clientId: `seed-user-${supervisionClient.id}`,
+        counselorId: null,
+        supervisorId,
+        kind: 'supervision',
+        clientAlias: `Client ${supervisionClient.id.slice(-3)}`,
+        lastMessageAt: supervisionLastAt,
+        clientUnreadCount: 1,
+        counselorUnreadCount: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+      await db.insert(chatMessages).values([
+        {
+          id: `message-supervision-${supervisionClient.id}-1`,
+          threadId: supervisionThreadIds[0]!,
+          senderId: `seed-user-${supervisionClient.id}`,
+          senderRole: 'client',
+          body: 'Em muốn hỏi về quy trình trước khi bắt đầu trị liệu ạ.',
+          createdAt: new Date(new Date(supervisionLastAt).getTime() - 10 * 60 * 1000).toISOString(),
+          updatedAt: timestamp,
+        },
+        {
+          id: `message-supervision-${supervisionClient.id}-2`,
+          threadId: supervisionThreadIds[0]!,
+          senderId: supervisorId,
+          senderRole: 'supervisor',
+          body: 'Chào em, mình sẽ xem hồ sơ đánh giá và đề xuất bác sĩ phù hợp trong hôm nay.',
+          createdAt: supervisionLastAt,
+          updatedAt: timestamp,
+        },
+      ]);
+    }
   }
 
   const existingPrefs = await db
@@ -722,10 +856,56 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         createdAt: timestamp,
         updatedAt: timestamp,
       },
+      // Cảnh báo CHỜ xử lý — để hàng đợi triage của supervisor (`/supervisor/
+      // threads`, `scope=clinical`) không rỗng ngay sau khi seed.
+      {
+        id: 'alert-c-003-high',
+        clientId: 'seed-user-c-003',
+        counselorId: 'seed-t-005',
+        severity: 'high',
+        type: 'crisis',
+        title: 'Điểm PHQ-9 tăng nhanh trong 2 tuần',
+        description: 'Cần giám sát viên liên hệ và đánh giá nguy cơ trong 24 giờ.',
+        triggeredAt: timestamp,
+        status: 'pending',
+        assignedTo: supervisorId,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      {
+        id: 'alert-c-005-medium',
+        clientId: 'seed-user-c-005',
+        counselorId: 'seed-t-004',
+        severity: 'medium',
+        type: 'clinical_review',
+        title: 'Bỏ lỡ 2 buổi trị liệu liên tiếp',
+        description: 'Client không phản hồi nhắc lịch — cần giám sát viên xác minh.',
+        triggeredAt: timestamp,
+        status: 'pending',
+        assignedTo: supervisorId,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      // Cảnh báo giao cho THAM VẤN VIÊN demo (`seed-t-001`) — để dashboard
+      // therapist có mục "Cảnh báo cần xử lý" thay vì rỗng.
+      {
+        id: 'alert-c-004-medium',
+        clientId: 'seed-user-c-004',
+        counselorId: 'seed-t-001',
+        severity: 'medium',
+        type: 'clinical_review',
+        title: 'Điểm PHQ-9 chưa cải thiện sau 3 buổi',
+        description: 'Cân nhắc điều chỉnh kế hoạch trị liệu và bổ sung bài tập.',
+        triggeredAt: timestamp,
+        status: 'pending',
+        assignedTo: 'seed-t-001',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
     ]);
   if (!(await db.select({ id: connectionRequests.id }).from(connectionRequests)).length)
-    await db.insert(connectionRequests).values(
-      clients.slice(0, 3).map((client, index) => ({
+    await db.insert(connectionRequests).values([
+      ...clients.slice(0, 3).map((client, index) => ({
         id: `connection-${index + 1}`,
         clientId: `seed-user-${client.id}`,
         counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
@@ -733,11 +913,29 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         message: 'Mong muốn được đồng hành theo CBT.',
         proposedAt: timestamp,
         respondedAt: timestamp,
-        origin: 'client',
+        origin: 'client' as const,
+        reviewedBy: supervisorId,
+        reviewedAt: timestamp,
         createdAt: timestamp,
         updatedAt: timestamp,
       })),
-    );
+      // Yêu cầu CHỜ duyệt — dữ liệu cho `/supervisor/queue` (tab "Chờ duyệt").
+      ...clients.slice(3, 5).map((client, index) => ({
+        id: `connection-pending-${index + 1}`,
+        clientId: `seed-user-${client.id}`,
+        counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
+        status: 'pending',
+        message:
+          index === 0
+            ? 'Em muốn đổi sang bác sĩ chuyên sâu về lo âu.'
+            : 'Em cần hỗ trợ gấp vì triệu chứng tăng trong tuần này.',
+        proposedAt: timestamp,
+        respondedAt: null,
+        origin: 'client' as const,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })),
+    ]);
   if (!(await db.select({ id: clientIntakes.id }).from(clientIntakes)).length)
     await db.insert(clientIntakes).values(
       clients.map((client) => ({
@@ -817,8 +1015,10 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         interval: 1,
         byDay: json(['MO']),
         timeOfDay: '19:00',
-        startDate: '2026-10-01',
-        endDate: '2026-12-31',
+        // Bắt đầu từ tuần trước và chạy 3 tháng tới — lịch lặp luôn "đang chạy"
+        // bất kể ngày seed.
+        startDate: daysAgo(timestamp, 7),
+        endDate: daysAgo(timestamp, -90),
         createdAt: timestamp,
         updatedAt: timestamp,
       },
@@ -830,9 +1030,10 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         clientId: 'seed-user-c-001',
         curriculumId,
         sessionNumber: 1,
-        card: JSON.stringify({ due: '2026-10-10', reps: 2 }),
-        dueAt: '2026-10-10T08:00:00.000Z',
-        lastReviewAt: '2026-10-03T08:00:00.000Z',
+        // Ôn tập spaced-repetition: lần tới sau 3 ngày, lần trước 4 ngày trước.
+        card: JSON.stringify({ due: daysAgo(timestamp, -3), reps: 2 }),
+        dueAt: new Date(new Date(timestamp).getTime() + 3 * DAY_MS).toISOString(),
+        lastReviewAt: new Date(new Date(timestamp).getTime() - 4 * DAY_MS).toISOString(),
         reps: 2,
         lapses: 0,
         lastGrade: 'good',
@@ -849,6 +1050,9 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     quizzes: quizFixture.quizzes.length,
     exercises: clients.length * 3,
     chatThreads: 4,
+    supervisionThreads: supervisionThreadIds.length,
+    connectionRequests: 5,
+    alerts: 4,
     notificationPreferences: allUsers.length,
   };
 }

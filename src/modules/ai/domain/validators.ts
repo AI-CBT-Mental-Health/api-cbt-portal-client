@@ -85,32 +85,47 @@ export const SoapNoteLlmSchema = z
   })
   .strict();
 
-export const QuizGenLlmSchema = z
+/**
+ * `kimi-k3` tự thêm `id` cho từng câu hỏi ("q1", "q2"...) dù prompt không yêu
+ * cầu. Field đó vô hại nhưng nếu để `.strict()` từ chối thì cả bài quiz hợp lệ
+ * bị vứt bỏ → `result: null` → UI báo "AI không trả lời". Khai báo tường minh
+ * rồi loại bỏ để vẫn giữ nguyên tắc "refuse field lạ".
+ */
+const quizQuestionSchema = z
   .object({
-    questions: z
+    /** Model tự sinh — không dùng, loại bỏ sau khi parse. */
+    id: z.string().max(20).optional(),
+    type: z.enum(['mcq', 'multi', 'truefalse', 'fillblank']),
+    content: z.string().min(1).max(1000),
+    options: z
       .array(
         z
           .object({
-            type: z.enum(['mcq', 'multi', 'truefalse', 'fillblank']),
-            content: z.string().min(1).max(1000),
-            options: z
-              .array(
-                z
-                  .object({
-                    id: z.string().min(1).max(5),
-                    text: z.string().min(1).max(500),
-                    correct: z.boolean().optional(),
-                  })
-                  .strict(),
-              )
-              .optional(),
-            correctAnswer: z.string().min(1).max(1000),
-            explanation: z.string().min(1).max(1000),
+            id: z.string().min(1).max(5),
+            text: z.string().min(1).max(500),
+            correct: z.boolean().optional(),
           })
           .strict(),
       )
+      .optional(),
+    correctAnswer: z.string().min(1).max(1000),
+    explanation: z.string().min(1).max(1000),
+  })
+  .strict();
+
+export const QuizGenLlmSchema = z
+  .object({
+    questions: z
+      .array(quizQuestionSchema)
       .min(1)
-      .max(20),
+      .max(20)
+      .transform((questions) =>
+        questions.map((question) => {
+          const { id, ...rest } = question
+          void id
+          return rest
+        }),
+      ),
   })
   .strict();
 

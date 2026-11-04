@@ -20,7 +20,7 @@
  * `anon_code`/`user_id` test để không đụng dữ liệu thật trong DB.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, isNull } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb } from '../../src/database/db.js';
@@ -31,6 +31,8 @@ import {
   gad7Assessments,
   moodLogs,
   phq9Assessments,
+  quizzes,
+  quizAssignments,
   safetyPlans,
   therapySessions,
 } from '../../src/database/drizzle/schema.js';
@@ -58,6 +60,7 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
   const CLIENT_A = 'u-dash-test-a';
   const CLIENT_B = 'u-dash-test-b';
   const COUNSELOR = 'u-dash-test-counselor';
+  const TEST_QUIZ_ID = 'qz-dash-test-1';
   const TEST_IDS = [CLIENT_A, CLIENT_B, COUNSELOR];
 
   async function cleanup() {
@@ -71,6 +74,8 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
     await db.execute(`DELETE FROM safety_plans WHERE client_id IN (${list})`);
     await db.execute(`DELETE FROM client_profiles WHERE user_id IN (${list})`);
     await db.execute(`DELETE FROM counselor_profiles WHERE user_id IN (${list})`);
+    await db.execute(`DELETE FROM quiz_assignments WHERE id LIKE 'qa-test-%'`);
+    await db.execute(`DELETE FROM quizzes WHERE id = '${TEST_QUIZ_ID}'`);
     await db.execute(`DELETE FROM users WHERE id IN (${list})`);
   }
 
@@ -597,13 +602,54 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
       await seedFixtures();
       const service = new DashboardService(db);
 
+      // 1. Assignment chấm **đầy đủ** (có score + maxScore) → được tính vào TB.
+      // 2. Assignment chỉ có score (thiếu maxScore) → KHÔNG được tính.
+      await db.insert(quizzes).values({
+        id: TEST_QUIZ_ID,
+        title: 'Quiz test dashboard',
+      });
+      await db.insert(quizAssignments).values([
+        {
+          id: 'qa-test-scored',
+          quizId: TEST_QUIZ_ID,
+          clientId: CLIENT_A,
+          status: 'completed',
+          score: 50,
+          maxScore: 100,
+        },
+        {
+          id: 'qa-test-partial',
+          quizId: TEST_QUIZ_ID,
+          clientId: CLIENT_A,
+          status: 'in_progress',
+          score: 100,
+          maxScore: null,
+        },
+      ]);
+
       const stats = await service.quizStats();
 
       expect(typeof stats.total).toBe('number');
       expect(typeof stats.completed).toBe('number');
       expect(typeof stats.inProgress).toBe('number');
-      // Không có assignment nào được chấm ⇒ 0 (không phải NaN).
-      expect(stats.averageScore).toBe(0);
+
+      // Tính lại kỳ vọng từ chính dữ liệu trong DB (độc lập với seed có sẵn):
+      // chỉ row có **cả** score và maxScore mới được tính.
+      const rows = await db.select().from(quizAssignments).where(isNull(quizAssignments.deletedAt));
+      const scored = rows.filter((a) => a.score != null && a.maxScore);
+      const expectedAverage =
+        scored.length === 0
+          ? 0
+          : Math.round(
+              scored.reduce((acc, a) => acc + ((a.score ?? 0) / (a.maxScore || 1)) * 100, 0) /
+                scored.length,
+            );
+      expect(stats.averageScore).toBe(expectedAverage);
+
+      // Fixture của test phải thực sự nằm trong tập `scored` — nếu không thì
+      // assertion trên là vô nghĩa (trung bình có thể đúng nhờ dữ liệu seed).
+      expect(scored.map((a) => a.id)).toContain('qa-test-scored');
+      expect(scored.map((a) => a.id)).not.toContain('qa-test-partial');
     } finally {
       await cleanup();
     }

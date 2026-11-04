@@ -139,8 +139,15 @@ describe('Pha 2 — module đã migrate sang Drizzle', () => {
 
       // 3. soft-delete rồi upsert lại → phải được khôi phục (`deleted_at` = null).
       await service.softDeleteCurrent();
-      const afterDelete = await service.getPublished();
-      expect(afterDelete).toBeNull();
+      // Chỉ assert row **của test** bị soft-delete — `getPublished()` trả về
+      // video đang publish khác (seed `home-video-*`) nên không thể kỳ vọng null.
+      const [deletedRow] = await db
+        .select()
+        .top(1)
+        .from(homeVideos)
+        .where(eq(homeVideos.id, 'hv-test-1'));
+      expect(deletedRow?.deletedAt).not.toBeNull();
+      expect(deletedRow?.published).toBe(false);
 
       const restored = await service.upsert({
         id: 'hv-test-1',

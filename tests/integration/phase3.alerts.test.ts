@@ -183,9 +183,12 @@ describe('Pha 3 — alerts (Drizzle)', () => {
       expect(ids).toContain('al-test-no-client');
       expect(ids).not.toContain('al-test-ack');
 
-      // Lọc severity.
+      // Lọc severity. Chỉ xét row test — DB dev có sẵn alert seed (scope='clinical'
+      // không lọc severity), nên phải lọc theo prefix id test.
       const high = await service.list({ severity: 'high', limit: 50 });
-      expect(high.items.map((a) => a.id)).toEqual(['al-test-pending']);
+      expect(high.items.filter((a) => a.id.startsWith('al-test-')).map((a) => a.id)).toEqual([
+        'al-test-pending',
+      ]);
 
       // Lọc clientId.
       const forClient = await service.list({ clientId: CLIENT, limit: 50 });
@@ -428,8 +431,10 @@ describe('Pha 3 — alerts (Drizzle)', () => {
 
       // `byStatus` là object **thưa** (chỉ có key thực sự tồn tại) — nên sau
       // khi xoá hết row `acknowledged`, key biến mất hoàn toàn chứ không thành 0.
-      expect(before.byStatus.acknowledged).toBe(1);
-      expect(after.byStatus.acknowledged).toBeUndefined();
+      // So sánh theo **delta** vì DB dev có sẵn alert seed (`acknowledged` khác).
+      const beforeAck = before.byStatus.acknowledged ?? 0;
+      const afterAck = after.byStatus.acknowledged ?? 0;
+      expect(beforeAck - afterAck).toBe(1);
     } finally {
       await cleanup();
     }

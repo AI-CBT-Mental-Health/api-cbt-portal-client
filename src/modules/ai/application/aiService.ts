@@ -17,6 +17,7 @@ import {
   chatCompletion,
   estimateCostVnd,
   extractContent,
+  hasUsableOutput,
   tryParseJson,
   VilaoError,
 } from '../domain/llmClient.js';
@@ -156,6 +157,17 @@ async function callWithSchema<T>(
     res.usage?.prompt_tokens ?? 0,
     res.usage?.completion_tokens ?? 0,
   );
+
+  // Không tính phí output rỗng: model "câm" vẫn bị provider tính token, nhưng
+  // tính vào budget nội bộ sẽ làm sai báo cáo cost và che mất sự cố provider.
+  if (!hasUsableOutput(res)) {
+    logger.warn(
+      { feature: meta.feature, userId: meta.userId, model: res.model },
+      'AI returned no usable output — not charging',
+    );
+    return { raw: res, parsed: null };
+  }
+
   chargeOrThrow(cost);
 
   // Audit log — chỉ metadata, KHÔNG raw text.
@@ -194,7 +206,6 @@ async function callWithSchema<T>(
 
   return { raw: res, parsed };
 }
-
 // ─── Public API ───────────────────────────────────────────────────
 
 export interface ServiceInput {
@@ -256,6 +267,10 @@ export async function coachThoughtRecord(
     }, {
       schema: ThoughtRecordLlmSchema,
       max_tokens: 1536,
+      // `timeoutMs` là ngân sách cho CẢ chuỗi retry (xem llmClient). Một lần
+      // gọi kimi-k3 cho thought record mất 8-20s, nên 30s không đủ cho 2
+      // attempt khi attempt đầu trả rỗng. 50s vẫn nằm dưới timeout 60s của FE.
+      timeoutMs: 50_000,
     });
     return parsed;
   } catch (error) {

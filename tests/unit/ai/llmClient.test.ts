@@ -87,6 +87,44 @@ describe('extractContent', () => {
       }),
     ).toThrow(VilaoError);
   });
+
+  it('dùng reasoning_content khi content null nhưng reasoning là JSON', () => {
+    expect(
+      extractContent({
+        id: 'x',
+        object: 'chat.completion',
+        created: 0,
+        model: 'kimi-k3',
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            message: { role: 'assistant', content: null, reasoning_content: '{"a":1}' },
+          },
+        ],
+        usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+      }),
+    ).toBe('{"a":1}');
+  });
+
+  it('bỏ qua reasoning_content khi đó không phải JSON', () => {
+    expect(() =>
+      extractContent({
+        id: 'x',
+        object: 'chat.completion',
+        created: 0,
+        model: 'kimi-k3',
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            message: { role: 'assistant', content: null, reasoning_content: 'Suy nghĩ nội bộ...' },
+          },
+        ],
+        usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+      }),
+    ).toThrow(VilaoError);
+  });
 });
 
 describe('tryParseJson', () => {
@@ -158,5 +196,77 @@ describe('chatCompletion', () => {
     await expect(
       chatCompletion([{ role: 'user', content: 'hi' }], { skipRedaction: true }),
     ).rejects.toThrow(VilaoError);
+  });
+
+  it('retry khi provider trả 200 nhưng content rỗng', async () => {
+    mockFetchSeq([
+      {
+        status: 200,
+        body: {
+          id: 'cmpl-empty',
+          object: 'chat.completion',
+          created: 1,
+          model: 'kimi-k3',
+          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } }],
+          usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+        },
+      },
+      {
+        status: 200,
+        body: {
+          id: 'cmpl-ok',
+          object: 'chat.completion',
+          created: 2,
+          model: 'kimi-k3',
+          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        },
+      },
+    ]);
+
+    const res = await chatCompletion([{ role: 'user', content: 'hi' }], { skipRedaction: true });
+    expect(res.choices[0]!.message.content).toBe('ok');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('throw empty-content sau khi hết retry vẫn rỗng', async () => {
+    mockFetchOnce(200, {
+      id: 'cmpl-empty',
+      object: 'chat.completion',
+      created: 1,
+      model: 'kimi-k3',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } }],
+      usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+    });
+
+    await expect(
+      chatCompletion([{ role: 'user', content: 'hi' }], { skipRedaction: true, maxRetries: 1 }),
+    ).rejects.toMatchObject({ code: 'empty-content' });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('KHÔNG retry content rỗng khi response là tool_calls', async () => {
+    mockFetchOnce(200, {
+      id: 'cmpl-tool',
+      object: 'chat.completion',
+      created: 1,
+      model: 'kimi-k3',
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'x', arguments: '{}' } }],
+          },
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+    });
+
+    const res = await chatCompletion([{ role: 'user', content: 'hi' }], { skipRedaction: true });
+    expect(res.choices[0]!.message.tool_calls).toHaveLength(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });

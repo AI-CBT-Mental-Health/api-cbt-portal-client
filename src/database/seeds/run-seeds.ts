@@ -1,28 +1,30 @@
 /**
- * Seed data — CHỈ nạp data hiển thị trên trang chủ (homepage) + 4 tài khoản demo.
+ * Seed data — nạp content marketing (homepage) + dữ liệu lâm sàng mẫu + 4
+ * tài khoản demo CHUẨN.
  *
- * Phạm vi (rút gọn so với bản gốc 1090 dòng):
- *  - 4 demo accounts: 1 admin, 1 counselor, 2 client
+ * 4 tài khoản demo (nguồn: `demo-accounts.ts`):
+ *  - `demo.client@cbt.vn`     — client, sở hữu hồ sơ/buổi trị liệu/PHQ-9 mẫu
+ *  - `demo.therapist@cbt.vn`  — tham vấn viên, phụ trách client demo
+ *  - `demo.supervisor@cbt.vn` — giám sát viên, có hàng đợi duyệt + cảnh báo
+ *  - `demo.admin@cbt.vn`      — quản trị viên
+ *
+ * Script chạy `clearAllTables` trước (full dev reset) rồi seed lại:
  *  - 10 bảng content marketing (homepage + admin CMS): articles, faq,
  *    how_it_works, handouts, partners, testimonials, platform_stats,
  *    crisis_resources, treatment_curricula (kho chung + landing)
- *  - KHÔNG seed: counselors, clients, sessions, alerts, exercises,
- *    mood_logs, quiz_assignments, recurring_rules, enrollments, ...
- *  - Tất cả cột image / avatar / logo = null (text-only theo yêu cầu).
+ *  - hồ sơ counselors (`seed:counselors`) và toàn bộ domain data
+ *    (`seedDomain`): client_profiles, sessions, PHQ-9/GAD-7, chat, alerts,
+ *    connection_requests, intake, safety plan, ...
  *
  * Lệnh:
- *  - `npm run seed`           → xoá content + insert lại (mặc định)
- *  - `npm run seed:users`     → chỉ tạo 4 users (an toàn tuyệt đối)
+ *  - `npm run seed`           → full reset + seed lại (mặc định)
+ *  - `npm run seed:users`     → chỉ 4 account demo (không xoá dữ liệu)
+ *  - `npm run seed:accounts`  → đồng bộ 4 account demo, không đụng gì khác
  *  - `npm run db:clear`       → xoá trắng (KHÔNG reseed)
  *  - `npm run db:reset`       → clear + reseed
  *
- * Idempotent: chạy nhiều lần an toàn (DELETE content rồi INSERT).
- *
- * LƯU Ý AN TOÀN: chỉ DELETE trong content tables, KHÔNG động tới:
- *  - users (giữ user thật + demo accounts)
- *  - *_profiles (giữ client_profiles / counselor_profiles nếu user tạo tay)
- *  - audit_logs (giữ lịch sử hành vi)
- *  - clinical data (exercises, mood_logs, phq9_*, gad7_*, ...)
+ * ⚠ `npm run seed` XOÁ TOÀN BỘ bảng ứng dụng (xem `clearAllTables`), nên
+ * không thể chạy trên DB có dữ liệu thật.
  *
  * ⚠ KHÔNG BAO GIỜ chạy ở production (env.NODE_ENV === 'production' → throw).
  */
@@ -31,7 +33,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hash } from 'bcryptjs';
-import { inArray, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { getTableName, type Table } from 'drizzle-orm';
 import { logger } from '../../core/logger/logger.js';
 import { env } from '../../config/env.js';
@@ -48,9 +50,10 @@ import {
   platformStats,
   testimonials,
   treatmentCurricula,
-  users,
 } from '../drizzle/schema.js';
 import { encodeJson } from './json.js';
+import { DEMO_ACCOUNTS } from './demo-accounts.js';
+import { ensureDemoUsers } from './seed-demo-users.js';
 import { seedCounselors } from './seed-counselors.js';
 import { seedOperational } from './seed-operational.js';
 import { generateAllMedia } from './media-generator.js';
@@ -93,25 +96,6 @@ function mediaFileSize(relativePath: string): number {
 /* ─── 4 demo accounts ───────────────────────────────────────────────── */
 
 /**
- * 4 tài khoản demo để đăng nhập thủ công.
- * - demo-admin: quản trị viên hệ thống
- * - demo-counselor: 1 tham vấn viên
- * - demo-client-1, demo-client-2: 2 client khác nhau
- * Tất cả dùng chung `SEED_DEMO_PASSWORD` (mặc định `123456`).
- */
-const DEMO_ACCOUNTS = [
-  { id: 'demo-admin', email: 'demo.admin@cbt.vn', fullName: 'Admin Demo', role: 'admin' },
-  {
-    id: 'demo-counselor',
-    email: 'demo.counselor@cbt.vn',
-    fullName: 'Counselor Demo',
-    role: 'therapist',
-  },
-  { id: 'demo-client-1', email: 'demo.client1@cbt.vn', fullName: 'Client Demo 1', role: 'client' },
-  { id: 'demo-client-2', email: 'demo.client2@cbt.vn', fullName: 'Client Demo 2', role: 'client' },
-] as const;
-
-/**
  * Bảng content sẽ được xoá trước khi INSERT.
  *
  * Không bảng content nào reference bảng content khác, nhưng vẫn bỏ FK
@@ -148,41 +132,14 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   const counts: Record<string, number> = {};
   const now = new Date().toISOString();
 
-  // ─── 1. Users: tạo 4 demo accounts (idempotent) ──────────────────
-  // Bản TypeORM dùng `repo.findOneBy` rồi `save` — tốn 2 round-trip/row.
-  // Drizzle: `NOT IN` 1 query rồi `insert` duy nhất cho phần còn thiếu.
-  const existingIds = new Set(
-    (
-      await db
-        .select({ id: users.id })
-        .from(users)
-        .where(
-          inArray(
-            users.id,
-            DEMO_ACCOUNTS.map((a) => a.id),
-          ),
-        )
-    ).map((r) => r.id),
-  );
-  const missing = DEMO_ACCOUNTS.filter((a) => !existingIds.has(a.id));
-  if (missing.length > 0) {
-    await db.insert(users).values(
-      missing.map((account) => ({
-        id: account.id,
-        email: account.email,
-        passwordHash,
-        fullName: account.fullName,
-        role: account.role,
-        status: 'active',
-        joinedAt: now,
-        createdAt: now,
-        updatedAt: now,
-        avatar: '/api/v1/media/portraits/portrait-client-1.jpg',
-        imagePublicId: null,
-      })),
-    );
-  }
+  // ─── 1. Users: 4 tài khoản demo CHUẨN ────────────────────────────
+  // `ensureDemoUsers` vừa tạo phần còn thiếu, vừa sửa email/tên/role của
+  // user đã tồn tại. Bắt buộc chạy TRƯỚC `seedCounselors`/`seedDomain` —
+  // hai bước đó tự insert user `seed-*` với email riêng, nếu chạy trước thì
+  // account demo sẽ tồn tại song song và dữ liệu lâm sàng không thuộc về nó.
+  const demoSeed = await ensureDemoUsers(db, passwordHash);
   counts.demoAccounts = DEMO_ACCOUNTS.length;
+  logger.info(demoSeed, 'Demo accounts synced before domain seed');
 
   // Counselor profiles are required by matching and the public directory.
   const counselorSeed = await seedCounselors(db);

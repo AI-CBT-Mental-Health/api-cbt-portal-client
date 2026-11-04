@@ -132,6 +132,43 @@ describe('QuizGenLlmSchema', () => {
     const result = QuizGenLlmSchema.safeParse({ questions: [] });
     expect(result.success).toBe(false);
   });
+
+  /**
+   * `kimi-k3` tự thêm `id` cho câu hỏi/đáp án. Field này vô hại nhưng `.strict()`
+   * từng làm cả bài quiz hợp lệ bị vứt bỏ → `result: null` → UI báo "AI không
+   * trả lời" (xem log `Unrecognized key: "id"` của feature `quiz_gen`).
+   */
+  it('bỏ qua field `id` thừa do model tự thêm vào câu hỏi và đáp án', () => {
+    const result = QuizGenLlmSchema.safeParse({
+      questions: [
+        {
+          id: 'q1',
+          type: 'mcq',
+          content: 'Cognitive triad gồm mấy thành phần?',
+          options: [
+            { id: 'a', text: 'Ba' },
+            { id: 'b', text: 'Bốn' },
+          ],
+          correctAnswer: 'a',
+          explanation: 'Cognitive triad gồm suy nghĩ, cảm xúc và hành vi.',
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.questions.length).toBe(1);
+      expect(result.data.questions.map((q) => Object.keys(q))).toEqual([
+        ['type', 'content', 'options', 'correctAnswer', 'explanation'],
+      ]);
+    }
+  });
+
+  it('vẫn từ chối câu hỏi thiếu trường bắt buộc', () => {
+    const result = QuizGenLlmSchema.safeParse({
+      questions: [{ id: 'q1', type: 'mcq', content: 'Thiếu đáp án' }],
+    });
+    expect(result.success).toBe(false);
+  });
 });
 
 describe('ChatAnalyzeLlmSchema', () => {

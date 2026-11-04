@@ -87,6 +87,11 @@ export interface ChatChoice {
     role: 'assistant';
     /** Null khi assistant chỉ trả tool_calls. */
     content: string | null;
+    /**
+     * Một số provider (kimi-k3 qua Vilao) trả `content: null` nhưng đặt phần
+     * trả lời trong `reasoning_content`. Chỉ dùng làm fallback khi content rỗng.
+     */
+    reasoning_content?: string | null;
     /** Phase 5B — present khi LLM muốn gọi tool. */
     tool_calls?: ToolCall[];
   };
@@ -201,10 +206,20 @@ export async function chatCompletion(
 
   let attempt = 0;
   let lastError: unknown = null;
+  // `timeoutMs` là NGÂN SÁCH THỜI GIAN cho toàn bộ lần gọi (kể cả retry), không
+  // phải cho từng attempt. Nếu tính riêng từng attempt thì 2 lần × 30s vượt
+  // timeout 60s của FE → FE báo lỗi mạng trong khi BE vẫn đang chạy.
+  const deadline = Date.now() + timeoutMs;
 
   while (attempt <= maxRetries) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      lastError = lastError ?? new VilaoError('Vilao request timed out', 408, 'timeout');
+      break;
+    }
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), Math.min(remaining, timeoutMs));
 
     try {
       const response = await fetch(`${VILAO_BASE_URL}/chat/completions`, {
@@ -254,6 +269,20 @@ export async function chatCompletion(
         );
       }
 
+      // Provider đôi khi trả HTTP 200 với `content: null` (model "câm" nhưng
+      // vẫn tính token). Coi là lỗi tạm thời và retry thay vì trả rỗng lên UI.
+      if (!hasUsableOutput(data)) {
+        attempt += 1;
+        lastError = new VilaoError('Empty response from Vilao', 502, 'empty-content');
+        logger.warn(
+          { model: data.model, tokensOut: data.usage?.completion_tokens, attempt },
+          'Vilao returned empty content — retrying',
+        );
+        if (attempt > maxRetries) break;
+        await sleep(backoffMs(attempt));
+        continue;
+      }
+
       return data;
     } catch (error) {
       clearTimeout(timer);
@@ -275,11 +304,38 @@ export async function chatCompletion(
 
 /** Helper: trích content từ response — throw nếu response rỗng. */
 export function extractContent(response: ChatCompletionResponse): string {
-  const content = response.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new VilaoError('Empty response from Vilao', 502, 'empty-content');
+  const message = response.choices?.[0]?.message;
+  const content = message?.content;
+  if (content) return content;
+
+  // kimi-k3 đôi khi trả `content: null` + `finish_reason: "stop"` dù đã sinh
+  // token (xem bug "AI không trả lời" ở SubmissionInbox). Phần JSON khi đó
+  // nằm trong `reasoning_content` — chỉ nhận nếu nó thật sự là JSON object.
+  const reasoning = message?.reasoning_content;
+  if (reasoning && tryParseJson<unknown>(reasoning) !== null) return reasoning;
+
+  throw new VilaoError('Empty response from Vilao', 502, 'empty-content');
+}
+
+/**
+ * Response có nội dung dùng được không.
+ *
+ * `content: null` là bình thường khi LLM gọi tool (finish_reason
+ * `tool_calls`) — chỉ coi là rỗng khi không có cả content lẫn tool_calls.
+ */
+export function hasUsableOutput(response: ChatCompletionResponse): boolean {
+  const message = response.choices?.[0]?.message;
+  if (message?.tool_calls && message.tool_calls.length > 0) return true;
+  return Boolean(extractContentOrNull(response));
+}
+
+/** Như `extractContent` nhưng trả `null` thay vì throw. */
+function extractContentOrNull(response: ChatCompletionResponse): string | null {
+  try {
+    return extractContent(response);
+  } catch {
+    return null;
   }
-  return content;
 }
 
 /**

@@ -92,7 +92,7 @@ api-cbt-portal-client/
 │   │   ├── db.ts                       # Drizzle client (getDb/getDbSync/closeDb/withTx)
 │   │   ├── drizzle/                    # schema Drizzle (tables/*, relations.ts, enum-checks.ts)
 │   │   ├── drizzle/migrations/         # migration drizzle-kit
-│   │   ├── seeds/                      # run-seeds.ts + seed-users.ts (Drizzle)
+│   │   ├── seeds/                      # run-seeds.ts, seed-domain.ts, seed-demo-users.ts (Drizzle)
 │   │   └── cli/                        # CLI scripts (db-clear, db-reset, reset-course-images)
 │   ├── modules/                        # 24 module — mỗi module = domain + application + infrastructure + presentation
 │   │   ├── auth/                       # Login / register / cookie session / CSRF
@@ -446,26 +446,30 @@ chéo sang repo FE, nên không cần clone 2 repo cạnh nhau) rồi nạp vào
 kèm 4 tài khoản demo.
 
 ```powershell
-npm run seed           # seed toàn bộ (mock data + 4 user demo)
-npm run seed:users     # chỉ seed lại 4 tài khoản demo (dùng khi cần reset password)
+npm run seed           # FULL RESET: xoá mọi bảng ứng dụng rồi seed lại
+npm run seed:users     # chỉ tạo/đồng bộ 4 tài khoản demo (reset password)
+npm run seed:accounts  # đồng bộ 4 tài khoản demo, không đụng bảng khác
 ```
 
 Đặc điểm:
 
-- **Idempotent** — dùng `upsert` theo PK, chạy lại nhiều lần an toàn.
-- **Tự chuẩn hoá FK** — `IdResolver` map `mockId → dbId` để xử lý JSON
-  mock không nhất quán (vd `c-001` / `client-001` / `counselor-1`).
+- **`npm run seed` là full dev reset** — gọi `clearAllTables()` trước khi
+  nạp, nên mọi bảng ứng dụng bị xoá sạch rồi tạo lại (idempotent: chạy lại
+  luôn ra cùng trạng thái).
+- **4 tài khoản demo được đồng bộ trước mọi bước khác** — `ensureDemoUsers()`
+  sửa cả email/tên/role của user đã tồn tại, nên các user `seed-*` do
+  `seedCounselors`/`seedDomain` tạo ra vẫn đăng nhập được bằng email `demo.*`.
 - **Không chạy ở production** — script throw error ngay nếu
   `NODE_ENV=production`.
 
 ### 4 tài khoản demo (mật khẩu chung = `SEED_DEMO_PASSWORD`)
 
-| Email | Vai trò |
-| --- | --- |
-| `demo.client@cbt.vn` | client |
-| `demo.therapist@cbt.vn` | therapist |
-| `demo.supervisor@cbt.vn` | supervisor |
-| `demo.admin@cbt.vn` | admin |
+| Email | Vai trò | Dữ liệu đi kèm |
+| --- | --- | --- |
+| `demo.client@cbt.vn` | client | `client_profiles` (PHQ-9 17, nặng vừa), intake, safety plan, 3 buổi trị liệu, 3 mood log, PHQ-9/GAD-7, thought record, bài tập, chat với bác sĩ + kênh giám sát |
+| `demo.therapist@cbt.vn` | therapist | `counselor_profiles` (chuyên môn, giá, kinh nghiệm), 2 client được giao, 3 buổi trị liệu, cảnh báo chờ xử lý, thread chat |
+| `demo.supervisor@cbt.vn` | supervisor | `supervisor_profiles`, 4 quan hệ `supervisor_counselor`, 2 yêu cầu chờ duyệt, 2 cảnh báo triage, kênh chat giám sát |
+| `demo.admin@cbt.vn` | admin | `admin_profiles` (Clinical Operations), toàn bộ quyền CMS + dashboard hệ thống |
 
 ### Xoá sạch data (KHÔNG reseed)
 
@@ -520,8 +524,9 @@ Hoặc nếu script này được wrap thành npm script trong tương lai → s
 | `npm run migration:run` | Apply toàn bộ migration chưa apply (`drizzle-kit migrate`) |
 | `npm run migration:generate` | Tạo migration từ diff schema Drizzle ↔ DB (`drizzle-kit generate`) |
 | `npm run migration:check` | Kiểm tra snapshot migration (`drizzle-kit check`) |
-| `npm run seed` | Nạp dữ liệu demo từ JSON + 4 user demo |
-| `npm run seed:users` | Chỉ nạp 4 tài khoản demo (reset password) |
+| `npm run seed` | FULL RESET + nạp dữ liệu demo (4 account + domain data) |
+| `npm run seed:users` | Chỉ tạo/đồng bộ 4 tài khoản demo (reset password) |
+| `npm run seed:accounts` | Đồng bộ 4 tài khoản demo, không đụng bảng khác |
 | `npm run db:clear` | Xoá sạch data, KHÔNG reseed (DEV ONLY) |
 | `npm run db:reset` | Xoá sạch + reseed (DEV ONLY) |
 | `npm test` | Vitest 1 lần (CI mode) |
