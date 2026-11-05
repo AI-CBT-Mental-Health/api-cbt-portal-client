@@ -21,13 +21,23 @@ import type { Socket } from 'socket.io';
 import { Server as IOServer } from 'socket.io';
 import { type Db } from '../../../database/db.js';
 import { verifyAccessToken, type AccessTokenPayload } from '../../auth/domain/token.js';
-import type { ChatService, ChatMessageRecord } from '../domain/chatService.js';
+import type { ChatService } from '../domain/chatService.js';
 import { chatRateLimitMiddleware } from './chatRateLimit.js';
 import { logger } from '../../../core/logger/logger.js';
-import { env as appEnv } from '../../../config/env.js';
 import { CryptoKeyService } from '../../crypto/domain/cryptoKeyService.js';
 import { callPeersOf } from '../domain/chatSupervision.js';
 import { getPresence, markOffline, markOnline } from './presenceStore.js';
+import { handleMessageSend, type AckResponse, type MessageSendPayload } from './chatMessageSend.js';
+
+// Re-export cho consumer cu (server.ts / test) — nguon suy luat duy nhat
+// nay la `chatMessageSend.ts`.
+export { serializeMessage } from './chatMessageSend.js';
+export type {
+  AckResponse,
+  MessageEnvelopePayload,
+  MessageSendPayload,
+  SerializedMessage,
+} from './chatMessageSend.js';
 
 export interface ChatSocketDeps {
   httpServer: HttpServer;
@@ -158,7 +168,7 @@ export function createChatSocket({
           const msg = (err as Error).message;
           logger.warn({ socketId: socket.id, err: msg }, 'WS thread:join failed');
           if (ack) {
-            ack({ ok: false, error: msg });
+            ack({ ok: false, code: 'THREAD_JOIN_FAILED', error: msg });
           }
         }
       },
@@ -168,109 +178,16 @@ export function createChatSocket({
     socket.on(
       'message:send',
       async (data: MessageSendPayload, ack?: (res: AckResponse) => void) => {
-        try {
-          const { threadId, body, envelope, clientMessageId } = data;
-
-          if (!threadId) {
-            if (ack) ack({ ok: false, error: 'threadId is required' });
-            return;
-          }
-
-          // Idempotency check (ca 2 dang deu dung clientMessageId)
-          if (clientMessageId) {
-            const existing = await chatService.findMessageByClientId(clientMessageId);
-            if (existing) {
-              logger.debug({ clientMessageId }, 'WS message:send idempotent dup');
-              if (ack) ack({ ok: true, message: serializeMessage(existing), deduped: true });
-              return;
-            }
-          }
-
-          const thread = await chatService.assertCanMessage(threadId, userId);
-
-          // ── Phase 8: encrypted message path ────────────────────────────────
-          if (envelope) {
-            if (appEnv.CHAT_ENCRYPTION_MODE === 'off') {
-              if (ack)
-                ack({ ok: false, error: 'CHAT_ENCRYPTION_MODE=off khong chap nhan envelope' });
-              return;
-            }
-            if (!envelope.ciphertext || !envelope.nonce || !envelope.senderPubkeyId) {
-              if (ack) ack({ ok: false, error: 'Envelope thieu ciphertext/nonce/senderPubkeyId' });
-              return;
-            }
-
-            let ciphertext: Buffer;
-            let nonce: Buffer;
-            try {
-              ciphertext = Buffer.from(envelope.ciphertext, 'base64');
-              nonce = Buffer.from(envelope.nonce, 'base64');
-            } catch {
-              if (ack) ack({ ok: false, error: 'Envelope ciphertext/nonce khong phai base64' });
-              return;
-            }
-
-            // Verify senderPubkeyId belongs to this counselor (chong IDOR).
-            const senderHasKey = await cryptoKeyService.hasKey(userId);
-            if (!senderHasKey) {
-              if (ack) ack({ ok: false, error: 'Sender chua setup E2E key', code: 'NO_KEY' });
-              return;
-            }
-
-            const message = await chatService.saveEncryptedMessage(
-              thread,
-              userId,
-              { ciphertext, nonce, senderPubkeyId: envelope.senderPubkeyId },
-              clientMessageId,
-            );
-
-            io.to(`thread:${threadId}`).emit('message:new', {
-              thread: { id: thread.id, clientAlias: thread.clientAlias, kind: thread.kind },
-              message: serializeMessage(message),
-            });
-            if (ack) ack({ ok: true, message: serializeMessage(message) });
-            return;
-          }
-
-          // ── Phase 7: plaintext fallback ────────────────────────────────────
-          if (appEnv.CHAT_ENCRYPTION_MODE === 'forced') {
-            if (ack)
-              ack({
-                ok: false,
-                error: 'CHAT_ENCRYPTION_MODE=forced: phai gui envelope',
-                code: 'ENCRYPTION_REQUIRED',
-              });
-            return;
-          }
-
-          if (!body || typeof body !== 'string' || body.trim().length === 0) {
-            if (ack) ack({ ok: false, error: 'Tin nhan rong' });
-            return;
-          }
-          if (body.length > 4000) {
-            if (ack) ack({ ok: false, error: 'Tin nhan qua dai (toi da 4000 ky tu)' });
-            return;
-          }
-
-          const message = await chatService.saveMessage(
-            thread,
-            userId,
-            body.trim(),
-            clientMessageId,
-          );
-
-          // Broadcast to all in room (including sender)
-          io.to(`thread:${threadId}`).emit('message:new', {
-            thread: { id: thread.id, clientAlias: thread.clientAlias, kind: thread.kind },
-            message: serializeMessage(message),
-          });
-
-          if (ack) ack({ ok: true, message: serializeMessage(message) });
-        } catch (err) {
-          const msg = (err as Error).message;
-          logger.error({ socketId: socket.id, err: msg }, 'WS message:send error');
-          if (ack) ack({ ok: false, error: msg });
-        }
+        await handleMessageSend({
+          chatService,
+          cryptoKeyService,
+          userId,
+          payload: data,
+          emit: (room, event, body) => {
+            io.to(room).emit(event, body);
+          },
+          ack,
+        });
       },
     );
 
@@ -286,7 +203,7 @@ export function createChatSocket({
         } catch (err) {
           const msg = (err as Error).message;
           logger.warn({ socketId: socket.id, err: msg }, 'WS message:read failed');
-          if (ack) ack({ ok: false, error: msg });
+          if (ack) ack({ ok: false, code: 'MARK_READ_FAILED', error: msg });
         }
       },
     );
@@ -320,12 +237,22 @@ export function createChatSocket({
       socket.on(event, async (data: CallSignalPayload, ack?: (res: AckResponse) => void) => {
         try {
           if (!data?.threadId || !data?.toUserId || !data?.callId) {
-            if (ack) ack({ ok: false, error: 'Thiếu threadId/toUserId/callId' });
+            if (ack)
+              ack({
+                ok: false,
+                code: 'VALIDATION_ERROR',
+                error: 'Thiếu threadId/toUserId/callId',
+              });
             return;
           }
           const thread = await chatService.assertCanMessage(data.threadId, userId);
           if (!callPeersOf(thread, userId).includes(data.toUserId)) {
-            if (ack) ack({ ok: false, error: 'Người nhận không thuộc cuộc trò chuyện' });
+            if (ack)
+              ack({
+                ok: false,
+                code: 'FORBIDDEN',
+                error: 'Người nhận không thuộc cuộc trò chuyện',
+              });
             return;
           }
           io.to(userRoom(data.toUserId)).emit(event, {
@@ -345,7 +272,7 @@ export function createChatSocket({
         } catch (err) {
           const msg = (err as Error).message;
           logger.warn({ socketId: socket.id, err: msg, event }, 'WS call relay failed');
-          if (ack) ack({ ok: false, error: msg });
+          if (ack) ack({ ok: false, code: 'CALL_RELAY_FAILED', error: msg });
         }
       });
     };
@@ -412,70 +339,4 @@ export interface CallSignalPayload {
   signal?: unknown;
   /** Lý do kết thúc/từ chối (vd `busy`, `timeout`). */
   reason?: string;
-}
-
-export interface MessageEnvelopePayload {
-  /** XChaCha20-Poly1305 ciphertext, base64. */
-  ciphertext: string;
-  /** 24-byte nonce, base64. */
-  nonce: string;
-  /** ID cua CounselorKey row ma sender su dung (de receiver lay pubKey verify). */
-  senderPubkeyId: string;
-}
-
-export interface MessageSendPayload {
-  threadId: string;
-  /** Phase 7: plaintext body. Phase 8: omit va dung `envelope` thay the. */
-  body?: string;
-  /** Phase 8: E2E envelope (ciphertext + nonce + sender pubkey). */
-  envelope?: MessageEnvelopePayload;
-  clientMessageId?: string;
-}
-
-export interface AckResponse {
-  ok: boolean;
-  error?: string;
-  code?: string;
-  message?: SerializedMessage;
-  deduped?: boolean;
-  threadId?: string;
-  alias?: string;
-  /** `care` hoặc `supervision` — FE dùng để hiển thị badge "Kênh giám sát". */
-  kind?: 'care' | 'supervision';
-  /** `observer` = supervisor/admin chỉ đọc. */
-  access?: 'member' | 'observer';
-}
-
-export interface SerializedMessage {
-  id: string;
-  threadId: string;
-  senderId: string;
-  senderRole: 'client' | 'counselor' | 'supervisor';
-  body: string | null;
-  clientMessageId: string | null;
-  readAt: string | null;
-  /** Phase 8 fields (NULL neu plaintext). */
-  ciphertext: string | null;
-  nonce: string | null;
-  senderPubkeyId: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** Serialize ChatMessage for socket emission. */
-export function serializeMessage(msg: ChatMessageRecord): SerializedMessage {
-  return {
-    id: msg.id,
-    threadId: msg.threadId,
-    senderId: msg.senderId,
-    senderRole: msg.senderRole,
-    body: msg.body,
-    clientMessageId: msg.clientMessageId,
-    readAt: msg.readAt,
-    ciphertext: msg.ciphertext ? Buffer.from(msg.ciphertext).toString('base64') : null,
-    nonce: msg.nonce ? Buffer.from(msg.nonce).toString('base64') : null,
-    senderPubkeyId: msg.senderPubkeyId,
-    createdAt: msg.createdAt,
-    updatedAt: msg.updatedAt,
-  };
 }

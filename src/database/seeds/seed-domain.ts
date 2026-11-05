@@ -154,6 +154,29 @@ interface QuizFixture {
   questions: Array<Record<string, unknown>>;
 }
 
+/**
+ * Một assignment trong fixture `quiz-assignments.json`.
+ *
+ * Kiểu rõ ràng (không phải `Record<string, unknown>`) để các chỗ đọc field
+ * không phải ép kiểu `String(...)` trên giá trị chưa biết kiểu — lint
+ * `no-base-to-string` chặn đúng cách ép sai này.
+ */
+interface QuizAssignmentFixture {
+  id: string;
+  therapistId: string;
+  clientId: string;
+  clientName?: string;
+  courseId?: string;
+  sessionId?: number;
+  quizId: string;
+  quizTitle?: string;
+  dueDate?: string;
+  status?: string;
+  score?: number | null;
+  maxScore?: number | null;
+  completedAt?: string | null;
+}
+
 export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const timestamp = now();
   const passwordHash = await hash(env.SEED_DEMO_PASSWORD, env.BCRYPT_ROUNDS);
@@ -161,7 +184,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const counselors = read<{ counselors: CounselorFixture[] }>('counselors').counselors;
   const sessions = read<{ sessions: SessionFixture[] }>('sessions').sessions;
   const moods = read<{ moods: MoodFixture[] }>('moods').moods;
-  const quizFixture = read<{ quizzes: QuizFixture[]; assignments: Array<Record<string, unknown>> }>(
+  const quizFixture = read<{ quizzes: QuizFixture[]; assignments: QuizAssignmentFixture[] }>(
     'quiz-assignments',
   );
   const clientUserIds = clients.map((client) => `seed-user-${client.id}`);
@@ -619,20 +642,20 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         // Fixture dùng id client kiểu `client-001` — quy về user id thật
         // (`seed-user-c-001`) để tên bệnh nhân trong `/therapist/assignments`
         // khớp hồ sơ, thay vì hiển thị tên trong fixture ("Nguyễn Văn A").
-        const fixtureClientId = String(assignment.clientId ?? '');
+        const fixtureClientId = assignment.clientId ?? '';
         const clientSuffix = fixtureClientId.replace(/^client-/, '');
         const clientId = `seed-user-${clientSuffix.startsWith('c-') ? clientSuffix : `c-${clientSuffix}`}`;
         const client = clients.find((item) => `seed-user-${item.id}` === clientId);
-        const status = String(assignment.status ?? 'assigned');
+        const status = assignment.status ?? 'assigned';
         const isDone = status === 'completed';
         return {
-          id: String(assignment.id),
+          id: assignment.id,
           therapistId: 'seed-t-001',
           clientId,
           clientName: client?.fullName ?? 'Client demo',
           courseId: curriculumId,
-          sessionId: Number(assignment.sessionId ?? 1),
-          quizId: String(assignment.quizId),
+          sessionId: assignment.sessionId ?? 1,
+          quizId: assignment.quizId,
           // Hạn nộp tương đối so với lúc seed: bài đã xong ở quá khứ, bài còn
           // lại ở tương lai — nếu giữ ngày cứng 2026-10-xx thì sau vài tuần
           // toàn bộ danh sách hiện "Quá hạn" và không còn bài "Sắp tới".
@@ -640,8 +663,8 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
             ? new Date(new Date(timestamp).getTime() - 3 * DAY_MS).toISOString()
             : new Date(new Date(timestamp).getTime() + 4 * DAY_MS).toISOString(),
           status: status === 'overdue' ? 'assigned' : status,
-          score: assignment.score == null ? null : Number(assignment.score),
-          maxScore: assignment.maxScore == null ? null : Number(assignment.maxScore),
+          score: assignment.score ?? null,
+          maxScore: assignment.maxScore ?? null,
           completedAt: isDone
             ? new Date(new Date(timestamp).getTime() - 4 * DAY_MS).toISOString()
             : null,

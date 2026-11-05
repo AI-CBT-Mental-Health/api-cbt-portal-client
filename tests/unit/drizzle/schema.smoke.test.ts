@@ -78,6 +78,7 @@ const EXPECTED_TABLES = [
   'therapySessions',
   'thoughtRecords',
   'treatmentCurricula',
+  'userE2eKeys',
   'users',
   // 8 bảng schema `archive` (mirror bảng gốc, composite PK) — xem
   // `src/database/drizzle/tables/archive.ts`.
@@ -92,7 +93,7 @@ const EXPECTED_TABLES = [
 ];
 
 describe('drizzle/schema compile + shape', () => {
-  it('đủ 63 bảng đã introspect', () => {
+  it('đủ 66 bảng đã introspect', () => {
     expect(Object.keys(schema).sort()).toEqual([...EXPECTED_TABLES].sort());
   });
 

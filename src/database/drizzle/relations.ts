@@ -67,7 +67,10 @@ export const relations = defineRelations(schema, (r) => ({
     client: r.one.users({ from: r.chatThreads.clientId, to: r.users.id }),
     counselor: r.one.users({ from: r.chatThreads.counselorId, to: r.users.id }),
     chatMessages: r.many.chatMessages({ from: r.chatThreads.id, to: r.chatMessages.threadId }),
-    chatSystemEvents: r.many.chatSystemEvents({ from: r.chatThreads.id, to: r.chatSystemEvents.threadId }),
+    chatSystemEvents: r.many.chatSystemEvents({
+      from: r.chatThreads.id,
+      to: r.chatSystemEvents.threadId,
+    }),
   },
   clientProfiles: {
     assignedCounselor: r.one.users({ from: r.clientProfiles.assignedCounselorId, to: r.users.id }),
@@ -83,8 +86,14 @@ export const relations = defineRelations(schema, (r) => ({
   counselorProfiles: {
     user: r.one.users({ from: r.counselorProfiles.userId, to: r.users.id }),
   },
+  userE2eKeys: {
+    user: r.one.users({ from: r.userE2eKeys.userId, to: r.users.id }),
+  },
   curriculumSessions: {
-    curriculum: r.one.treatmentCurricula({ from: r.curriculumSessions.curriculumId, to: r.treatmentCurricula.id }),
+    curriculum: r.one.treatmentCurricula({
+      from: r.curriculumSessions.curriculumId,
+      to: r.treatmentCurricula.id,
+    }),
   },
   enrollments: {
     client: r.one.users({ from: r.enrollments.clientId, to: r.users.id }),
@@ -97,17 +106,29 @@ export const relations = defineRelations(schema, (r) => ({
   },
   gad7Assessments: {
     client: r.one.users({ from: r.gad7Assessments.clientId, to: r.users.id }),
-    gad7Responses: r.many.gad7Responses({ from: r.gad7Assessments.id, to: r.gad7Responses.assessmentId }),
+    gad7Responses: r.many.gad7Responses({
+      from: r.gad7Assessments.id,
+      to: r.gad7Responses.assessmentId,
+    }),
   },
   gad7Responses: {
-    assessment: r.one.gad7Assessments({ from: r.gad7Responses.assessmentId, to: r.gad7Assessments.id }),
+    assessment: r.one.gad7Assessments({
+      from: r.gad7Responses.assessmentId,
+      to: r.gad7Assessments.id,
+    }),
   },
   handoutDefinitions: {
-    handoutSubmissions: r.many.handoutSubmissions({ from: r.handoutDefinitions.id, to: r.handoutSubmissions.handoutId }),
+    handoutSubmissions: r.many.handoutSubmissions({
+      from: r.handoutDefinitions.id,
+      to: r.handoutSubmissions.handoutId,
+    }),
   },
   handoutSubmissions: {
     client: r.one.users({ from: r.handoutSubmissions.clientId, to: r.users.id }),
-    handout: r.one.handoutDefinitions({ from: r.handoutSubmissions.handoutId, to: r.handoutDefinitions.id }),
+    handout: r.one.handoutDefinitions({
+      from: r.handoutSubmissions.handoutId,
+      to: r.handoutDefinitions.id,
+    }),
   },
   maintenancePlans: {
     client: r.one.users({ from: r.maintenancePlans.clientId, to: r.users.id }),
@@ -120,10 +141,16 @@ export const relations = defineRelations(schema, (r) => ({
   },
   phq9Assessments: {
     client: r.one.users({ from: r.phq9Assessments.clientId, to: r.users.id }),
-    phq9Responses: r.many.phq9Responses({ from: r.phq9Assessments.id, to: r.phq9Responses.assessmentId }),
+    phq9Responses: r.many.phq9Responses({
+      from: r.phq9Assessments.id,
+      to: r.phq9Responses.assessmentId,
+    }),
   },
   phq9Responses: {
-    assessment: r.one.phq9Assessments({ from: r.phq9Responses.assessmentId, to: r.phq9Assessments.id }),
+    assessment: r.one.phq9Assessments({
+      from: r.phq9Responses.assessmentId,
+      to: r.phq9Assessments.id,
+    }),
   },
   problemLists: {
     client: r.one.users({ from: r.problemLists.clientId, to: r.users.id }),
@@ -134,10 +161,16 @@ export const relations = defineRelations(schema, (r) => ({
   quizAssignments: {
     client: r.one.users({ from: r.quizAssignments.clientId, to: r.users.id }),
     quiz: r.one.quizzes({ from: r.quizAssignments.quizId, to: r.quizzes.id }),
-    quizAttempts: r.many.quizAttempts({ from: r.quizAssignments.id, to: r.quizAttempts.assignmentId }),
+    quizAttempts: r.many.quizAttempts({
+      from: r.quizAssignments.id,
+      to: r.quizAttempts.assignmentId,
+    }),
   },
   quizAttempts: {
-    assignment: r.one.quizAssignments({ from: r.quizAttempts.assignmentId, to: r.quizAssignments.id }),
+    assignment: r.one.quizAssignments({
+      from: r.quizAttempts.assignmentId,
+      to: r.quizAssignments.id,
+    }),
   },
   quizQuestions: {
     quiz: r.one.quizzes({ from: r.quizQuestions.quizId, to: r.quizzes.id }),
@@ -147,7 +180,10 @@ export const relations = defineRelations(schema, (r) => ({
     quizQuestions: r.many.quizQuestions({ from: r.quizzes.id, to: r.quizQuestions.quizId }),
   },
   recurringRules: {
-    therapySessions: r.many.therapySessions({ from: r.recurringRules.id, to: r.therapySessions.recurringRuleId }),
+    therapySessions: r.many.therapySessions({
+      from: r.recurringRules.id,
+      to: r.therapySessions.recurringRuleId,
+    }),
   },
   refreshTokens: {
     user: r.one.users({ from: r.refreshTokens.userId, to: r.users.id }),
@@ -172,55 +208,125 @@ export const relations = defineRelations(schema, (r) => ({
   therapySessions: {
     client: r.one.users({ from: r.therapySessions.clientId, to: r.users.id }),
     counselor: r.one.users({ from: r.therapySessions.counselorId, to: r.users.id }),
-    recurringRule: r.one.recurringRules({ from: r.therapySessions.recurringRuleId, to: r.recurringRules.id }),
+    recurringRule: r.one.recurringRules({
+      from: r.therapySessions.recurringRuleId,
+      to: r.recurringRules.id,
+    }),
   },
   thoughtRecords: {
     client: r.one.users({ from: r.thoughtRecords.clientId, to: r.users.id }),
   },
   treatmentCurricula: {
     authorCounselor: r.one.users({ from: r.treatmentCurricula.authorCounselorId, to: r.users.id }),
-    curriculumSessions: r.many.curriculumSessions({ from: r.treatmentCurricula.id, to: r.curriculumSessions.curriculumId }),
+    curriculumSessions: r.many.curriculumSessions({
+      from: r.treatmentCurricula.id,
+      to: r.curriculumSessions.curriculumId,
+    }),
   },
   users: {
     abcRecords: r.many.abcRecords({ from: r.users.id, to: r.abcRecords.clientId }),
     adminProfiles: r.many.adminProfiles({ from: r.users.id, to: r.adminProfiles.userId }),
     alerts: r.many.alerts({ from: r.users.id, to: r.alerts.clientId }),
-    assessedBySuicideRiskAssessments: r.many.suicideRiskAssessments({ from: r.users.id, to: r.suicideRiskAssessments.assessedBy }),
-    assignedCounselorClientProfiles: r.many.clientProfiles({ from: r.users.id, to: r.clientProfiles.assignedCounselorId }),
-    behavioralActivations: r.many.behavioralActivations({ from: r.users.id, to: r.behavioralActivations.clientId }),
+    assessedBySuicideRiskAssessments: r.many.suicideRiskAssessments({
+      from: r.users.id,
+      to: r.suicideRiskAssessments.assessedBy,
+    }),
+    assignedCounselorClientProfiles: r.many.clientProfiles({
+      from: r.users.id,
+      to: r.clientProfiles.assignedCounselorId,
+    }),
+    behavioralActivations: r.many.behavioralActivations({
+      from: r.users.id,
+      to: r.behavioralActivations.clientId,
+    }),
     chatMessages: r.many.chatMessages({ from: r.users.id, to: r.chatMessages.senderId }),
-    clientCaseConceptualizations: r.many.caseConceptualizations({ from: r.users.id, to: r.caseConceptualizations.clientId }),
+    clientCaseConceptualizations: r.many.caseConceptualizations({
+      from: r.users.id,
+      to: r.caseConceptualizations.clientId,
+    }),
     clientChatThreads: r.many.chatThreads({ from: r.users.id, to: r.chatThreads.clientId }),
-    clientConnectionRequests: r.many.connectionRequests({ from: r.users.id, to: r.connectionRequests.clientId }),
-    clientSuicideRiskAssessments: r.many.suicideRiskAssessments({ from: r.users.id, to: r.suicideRiskAssessments.clientId }),
-    clientTherapySessions: r.many.therapySessions({ from: r.users.id, to: r.therapySessions.clientId }),
-    counselorCaseConceptualizations: r.many.caseConceptualizations({ from: r.users.id, to: r.caseConceptualizations.counselorId }),
+    clientConnectionRequests: r.many.connectionRequests({
+      from: r.users.id,
+      to: r.connectionRequests.clientId,
+    }),
+    clientSuicideRiskAssessments: r.many.suicideRiskAssessments({
+      from: r.users.id,
+      to: r.suicideRiskAssessments.clientId,
+    }),
+    clientTherapySessions: r.many.therapySessions({
+      from: r.users.id,
+      to: r.therapySessions.clientId,
+    }),
+    counselorCaseConceptualizations: r.many.caseConceptualizations({
+      from: r.users.id,
+      to: r.caseConceptualizations.counselorId,
+    }),
     counselorChatThreads: r.many.chatThreads({ from: r.users.id, to: r.chatThreads.counselorId }),
-    counselorConnectionRequests: r.many.connectionRequests({ from: r.users.id, to: r.connectionRequests.counselorId }),
+    counselorConnectionRequests: r.many.connectionRequests({
+      from: r.users.id,
+      to: r.connectionRequests.counselorId,
+    }),
     counselorKeys: r.many.counselorKeys({ from: r.users.id, to: r.counselorKeys.counselorId }),
-    counselorProfiles: r.many.counselorProfiles({ from: r.users.id, to: r.counselorProfiles.userId }),
-    counselorSupervisorCounselor: r.many.supervisorCounselor({ from: r.users.id, to: r.supervisorCounselor.counselorId }),
-    counselorTherapySessions: r.many.therapySessions({ from: r.users.id, to: r.therapySessions.counselorId }),
+    counselorProfiles: r.many.counselorProfiles({
+      from: r.users.id,
+      to: r.counselorProfiles.userId,
+    }),
+    counselorSupervisorCounselor: r.many.supervisorCounselor({
+      from: r.users.id,
+      to: r.supervisorCounselor.counselorId,
+    }),
+    counselorTherapySessions: r.many.therapySessions({
+      from: r.users.id,
+      to: r.therapySessions.counselorId,
+    }),
     enrollments: r.many.enrollments({ from: r.users.id, to: r.enrollments.clientId }),
     exercises: r.many.exercises({ from: r.users.id, to: r.exercises.clientId }),
-    exposureHierarchies: r.many.exposureHierarchies({ from: r.users.id, to: r.exposureHierarchies.clientId }),
+    exposureHierarchies: r.many.exposureHierarchies({
+      from: r.users.id,
+      to: r.exposureHierarchies.clientId,
+    }),
     gad7Assessments: r.many.gad7Assessments({ from: r.users.id, to: r.gad7Assessments.clientId }),
-    handoutSubmissions: r.many.handoutSubmissions({ from: r.users.id, to: r.handoutSubmissions.clientId }),
-    maintenancePlans: r.many.maintenancePlans({ from: r.users.id, to: r.maintenancePlans.clientId }),
+    handoutSubmissions: r.many.handoutSubmissions({
+      from: r.users.id,
+      to: r.handoutSubmissions.clientId,
+    }),
+    maintenancePlans: r.many.maintenancePlans({
+      from: r.users.id,
+      to: r.maintenancePlans.clientId,
+    }),
     moodLogs: r.many.moodLogs({ from: r.users.id, to: r.moodLogs.clientId }),
-    notificationPreferences: r.many.notificationPreferences({ from: r.users.id, to: r.notificationPreferences.userId }),
+    notificationPreferences: r.many.notificationPreferences({
+      from: r.users.id,
+      to: r.notificationPreferences.userId,
+    }),
     phq9Assessments: r.many.phq9Assessments({ from: r.users.id, to: r.phq9Assessments.clientId }),
     problemLists: r.many.problemLists({ from: r.users.id, to: r.problemLists.clientId }),
-    problemSolvingRecords: r.many.problemSolvingRecords({ from: r.users.id, to: r.problemSolvingRecords.clientId }),
+    problemSolvingRecords: r.many.problemSolvingRecords({
+      from: r.users.id,
+      to: r.problemSolvingRecords.clientId,
+    }),
     quizAssignments: r.many.quizAssignments({ from: r.users.id, to: r.quizAssignments.clientId }),
     refreshTokens: r.many.refreshTokens({ from: r.users.id, to: r.refreshTokens.userId }),
-    relaxationPracticeLogs: r.many.relaxationPracticeLogs({ from: r.users.id, to: r.relaxationPracticeLogs.clientId }),
+    relaxationPracticeLogs: r.many.relaxationPracticeLogs({
+      from: r.users.id,
+      to: r.relaxationPracticeLogs.clientId,
+    }),
     safetyPlans: r.many.safetyPlans({ from: r.users.id, to: r.safetyPlans.clientId }),
-    supervisorProfiles: r.many.supervisorProfiles({ from: r.users.id, to: r.supervisorProfiles.userId }),
-    supervisorSupervisorCounselor: r.many.supervisorCounselor({ from: r.users.id, to: r.supervisorCounselor.supervisorId }),
+    supervisorProfiles: r.many.supervisorProfiles({
+      from: r.users.id,
+      to: r.supervisorProfiles.userId,
+    }),
+    supervisorSupervisorCounselor: r.many.supervisorCounselor({
+      from: r.users.id,
+      to: r.supervisorCounselor.supervisorId,
+    }),
     thoughtRecords: r.many.thoughtRecords({ from: r.users.id, to: r.thoughtRecords.clientId }),
-    treatmentCurricula: r.many.treatmentCurricula({ from: r.users.id, to: r.treatmentCurricula.authorCounselorId }),
+    treatmentCurricula: r.many.treatmentCurricula({
+      from: r.users.id,
+      to: r.treatmentCurricula.authorCounselorId,
+    }),
     userClientProfiles: r.many.clientProfiles({ from: r.users.id, to: r.clientProfiles.userId }),
+    userE2eKeys: r.many.userE2eKeys({ from: r.users.id, to: r.userE2eKeys.userId }),
   },
 }));
 

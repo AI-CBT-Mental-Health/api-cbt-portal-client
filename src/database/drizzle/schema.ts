@@ -18,6 +18,7 @@ import {
   supervisorCounselor,
   connectionRequests,
 } from './tables/identity.js';
+import { userE2eKeys } from './tables/crypto.js';
 import {
   phq9Assessments,
   phq9Responses,
@@ -81,6 +82,7 @@ import {
 } from './tables/archive.js';
 
 export * from './tables/identity.js';
+export * from './tables/crypto.js';
 export * from './tables/assessments.js';
 export * from './tables/quizzes.js';
 export * from './tables/handouts.js';
@@ -108,6 +110,7 @@ export const schema = {
   supervisorProfiles,
   clientProfiles,
   counselorKeys,
+  userE2eKeys,
   supervisorCounselor,
   connectionRequests,
   phq9Assessments,

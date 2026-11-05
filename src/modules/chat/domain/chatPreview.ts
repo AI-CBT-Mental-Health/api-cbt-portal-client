@@ -30,7 +30,13 @@ export const ENCRYPTED_PREVIEW_LABEL = 'Tin nhắn mã hoá';
  * @param {unknown} [params.ciphertext] — buffer ciphertext (nếu có)
  * @returns {string|null}
  */
-export function buildLastMessagePreview({ body, ciphertext }: { body?: string | null; ciphertext?: unknown } = {}) {
+export function buildLastMessagePreview({
+  body,
+  ciphertext,
+}: {
+  body?: string | null;
+  ciphertext?: unknown;
+} = {}): string | null {
   // Tin nhắn E2E: server không có plaintext → không lộ gì cả.
   if (ciphertext != null) return ENCRYPTED_PREVIEW_LABEL;
 

@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
-import { counselorKeys } from '../../../database/drizzle/schema.js';
+import { userE2eKeys } from '../../../database/drizzle/schema.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { env as appEnv } from '../../../config/env.js';
@@ -9,23 +9,29 @@ import { env as appEnv } from '../../../config/env.js';
 const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 phút
 const CHALLENGE_HMAC_KEY = appEnv.JWT_ACCESS_SECRET; // reuse strong secret
 
+/** Khoá đã được thiết lập ở nơi khác — user phải khôi phục bằng 12 từ. */
+const DUPLICATE_KEY_MESSAGE =
+  'Khoá đã được thiết lập trên thiết bị khác — hãy khôi phục bằng 12 từ';
+
 /**
- * Service quản lý public key của counselor.
+ * Service quản lý public key E2E của người dùng.
+ *
+ * Bảng lưu trữ: `user_e2e_keys` — **dùng chung cho cả client và bác sĩ**.
+ * Trước đây chỉ có `counselor_keys` (chỉ therapist). Bảng mới có unique index
+ * lọc theo `deleted_at IS NULL` ⇒ xoay khoá (soft-delete row cũ) vẫn hợp lệ.
  *
  * BE-side nhiệm vụ:
- * 1. Phát challenge (signed nonce) cho FE khi counselor bắt đầu setup/recover.
+ * 1. Phát challenge (signed nonce) cho FE khi user bắt đầu setup/recover.
  * 2. Lưu public key + recovery hash khi setup/recover thành công.
  * 3. Lookup public key để FE mã hoá khi gửi message.
- * 4. Verify recovery hash khi counselor khôi phục trên device mới.
+ * 4. Verify recovery hash khi user khôi phục trên device mới.
  *
  * LƯU Ý: BE KHÔNG BAO GIỜ giữ private key. Argon2id + BIP39 derivation
  * chạy 100% trong browser (FE module `cryptoClient.js`).
  *
  * ## Ghi chú migrate TypeORM → Drizzle
  *
- * - `findOne({ where: { counselorId } })` → `.top(1)` + `and(eq, isNull(deletedAt))`.
- *   **Không** lọc `isNull(deletedAt)` trước đây (TypeORM tự thêm do
- *   `@DeleteDateColumn`) — giữ nguyên hành vi bằng cách thêm tường minh.
+ * - `findOne({ where: { userId } })` → `.top(1)` + `and(eq, isNull(deletedAt))`.
  * - `softDelete({ id })` → `UPDATE ... SET deleted_at = <now>` (không xoá hẳn,
  *   giữ audit trail).
  * - Cột `varbinary` trả `Buffer` từ driver `mssql` — không cần chuyển đổi.
@@ -46,16 +52,16 @@ export class CryptoKeyService {
    *
    * @returns challenge dạng hex (salt) + signature hex (HMAC).
    */
-  async issueChallenge(counselorId: string): Promise<{ challenge: string; expiresAt: string }> {
+  async issueChallenge(userId: string): Promise<{ challenge: string; expiresAt: string }> {
     const challenge = randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS);
 
     // Stash challenge in audit log (best-effort, no PHI).
     await this.audit.record({
-      actorId: counselorId,
+      actorId: userId,
       action: 'crypto_challenge_issued',
-      entity: 'counselor_key',
-      entityId: counselorId,
+      entity: 'user_e2e_key',
+      entityId: userId,
       metadata: { expiresAt: expiresAt.toISOString() },
     });
 
@@ -64,14 +70,12 @@ export class CryptoKeyService {
 
   /**
    * Verify HMAC signature của challenge (FE dùng để chắc chắn challenge từ BE).
-   * FE flow: counselorId → GET /challenge → { challenge, signature } →
+   * FE flow: userId → GET /challenge → { challenge, signature } →
    *          verify signature trước khi dùng.
    */
   static verifyChallenge(challenge: string, signature: string): boolean {
     try {
-      const expected = createHmac('sha256', CHALLENGE_HMAC_KEY)
-        .update(challenge)
-        .digest('hex');
+      const expected = createHmac('sha256', CHALLENGE_HMAC_KEY).update(challenge).digest('hex');
       const sigBuf = Buffer.from(signature, 'hex');
       const expBuf = Buffer.from(expected, 'hex');
       if (sigBuf.length !== expBuf.length) return false;
@@ -83,24 +87,24 @@ export class CryptoKeyService {
 
   /** Helper: ký challenge (dùng nội bộ cho endpoint phát hành). */
   static signChallenge(challenge: string): string {
-    return createHmac('sha256', CHALLENGE_HMAC_KEY)
-      .update(challenge)
-      .digest('hex');
+    return createHmac('sha256', CHALLENGE_HMAC_KEY).update(challenge).digest('hex');
   }
 
   // ─── Lookup ────────────────────────────────────────────────────────────
 
-  /** Public key của 1 counselor (cho FE mã hoá). */
-  async getPublicKey(counselorId: string): Promise<{
-    counselorId: string;
+  /** Public key đang active của 1 user (cho FE mã hoá). */
+  async getPublicKey(userId: string): Promise<{
+    userId: string;
+    keyId: string;
     publicKey: string; // base64
     signingPublicKey: string; // base64
     keyCreation: string;
   } | null> {
-    const row = await this.findActiveKey(counselorId);
+    const row = await this.findActiveKey(userId);
     if (!row) return null;
     return {
-      counselorId: row.counselorId,
+      userId: row.userId,
+      keyId: row.id,
       publicKey: Buffer.from(row.publicKey).toString('base64'),
       signingPublicKey: Buffer.from(row.signingPublicKey).toString('base64'),
       // `key_creation` là datetime2 → driver trả chuỗi ISO. Bản TypeORM trả
@@ -109,20 +113,68 @@ export class CryptoKeyService {
     };
   }
 
-  /** FE check xem counselor đã setup E2E chưa. */
-  async hasKey(counselorId: string): Promise<boolean> {
+  /** FE check xem user đã setup E2E chưa. */
+  async hasKey(userId: string): Promise<boolean> {
     const rows = await this.db
-      .select({ id: counselorKeys.id })
+      .select({ id: userE2eKeys.id })
       .top(1)
-      .from(counselorKeys)
-      .where(and(eq(counselorKeys.counselorId, counselorId), isNull(counselorKeys.deletedAt)));
+      .from(userE2eKeys)
+      .where(and(eq(userE2eKeys.userId, userId), isNull(userE2eKeys.deletedAt)));
     return rows.length > 0;
+  }
+
+  /**
+   * Row key **đang active** của user (chưa soft-delete).
+   *
+   * Dùng cho `KeyStatusService` và các nơi cần cả thông tin khoá của bên kia.
+   */
+  async getActiveKeyByUser(userId: string): Promise<UserKeyRow | null> {
+    const row = await this.findActiveKey(userId);
+    if (!row) return null;
+    return {
+      keyId: row.id,
+      userId: row.userId,
+      publicKey: Buffer.from(row.publicKey).toString('base64'),
+      signingPublicKey: Buffer.from(row.signingPublicKey).toString('base64'),
+      keyCreation: new Date(row.keyCreation).toISOString(),
+    };
+  }
+
+  /** Lấy khoá theo `keyId` (kể cả row đã soft-delete) — dùng cho tra cứu. */
+  async getKeyById(keyId: string): Promise<UserKeyRow | null> {
+    const rows = await this.db.select().top(1).from(userE2eKeys).where(eq(userE2eKeys.id, keyId));
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      keyId: row.id,
+      userId: row.userId,
+      publicKey: Buffer.from(row.publicKey).toString('base64'),
+      signingPublicKey: Buffer.from(row.signingPublicKey).toString('base64'),
+      keyCreation: new Date(row.keyCreation).toISOString(),
+    };
+  }
+
+  /**
+   * Kiểm tra `keyId` có thuộc về `userId` hay không.
+   *
+   * Ném `FORBIDDEN` nếu không — dùng để chặn IDOR (user A đọc khoá của
+   * user B bằng cách đoán `keyId`).
+   */
+  async assertKeyOwner(keyId: string, userId: string): Promise<UserKeyRow> {
+    const key = await this.getKeyById(keyId);
+    if (!key) {
+      throw new AppError(ERROR_CODES.NOT_FOUND, 'Không tìm thấy khoá');
+    }
+    if (key.userId !== userId) {
+      throw new AppError(ERROR_CODES.FORBIDDEN, 'Khoá không thuộc về người dùng này');
+    }
+    return key;
   }
 
   // ─── Setup ─────────────────────────────────────────────────────────────
 
   /**
-   * Setup key mới (counselor first login) HOẠC rotate (mất device).
+   * Setup key mới (first login) HOẠC rotate (mất device).
    *
    * @param input.publicKey X25519 public key 32 bytes
    * @param input.signingPublicKey Ed25519 public key 32 bytes
@@ -130,7 +182,7 @@ export class CryptoKeyService {
    * @param input.isRotation true nếu rotate (sẽ soft-delete row cũ)
    */
   async setupKey(input: {
-    counselorId: string;
+    userId: string;
     publicKey: Buffer;
     signingPublicKey: Buffer;
     recoveryHash: Buffer;
@@ -147,32 +199,42 @@ export class CryptoKeyService {
     }
 
     if (input.isRotation) {
-      // Soft-delete row cũ (giữ audit trail).
-      const existing = await this.findActiveKey(input.counselorId);
+      // Soft-delete row cũ (giữ audit trail). Unique index lọc theo
+      // `deleted_at IS NULL` ⇒ row cũ không còn chặn insert row mới.
+      const existing = await this.findActiveKey(input.userId);
       if (existing) {
         await this.softDeleteKey(existing.id, 'manual_rotate');
       }
     }
 
-    const id = `ck-${Date.now()}-${randomBytes(3).toString('hex')}`;
+    const id = `uek-${Date.now()}-${randomBytes(3).toString('hex')}`;
     const now = new Date().toISOString();
-    await this.db.insert(counselorKeys).values({
-      id,
-      counselorId: input.counselorId,
-      publicKey: input.publicKey,
-      signingPublicKey: input.signingPublicKey,
-      keyCreation: now,
-      recoveryHash: input.recoveryHash,
-      rotatedAt: null,
-      rotationReason: null,
-      createdAt: now,
-      updatedAt: now,
-    });
+    try {
+      await this.db.insert(userE2eKeys).values({
+        id,
+        userId: input.userId,
+        publicKey: input.publicKey,
+        signingPublicKey: input.signingPublicKey,
+        keyCreation: now,
+        recoveryHash: input.recoveryHash,
+        rotatedAt: null,
+        rotationReason: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (error) {
+      // Unique index `UX_user_e2e_keys_user_active` bị vi phạm ⇒ user đã có
+      // khoá active (thường là setup trên thiết bị khác) → yêu cầu khôi phục.
+      if (isUniqueViolation(error)) {
+        throw new AppError(ERROR_CODES.CONFLICT, DUPLICATE_KEY_MESSAGE, { cause: error });
+      }
+      throw error;
+    }
 
     await this.audit.record({
-      actorId: input.counselorId,
+      actorId: input.userId,
       action: input.isRotation ? 'crypto_key_rotated' : 'crypto_setup',
-      entity: 'counselor_key',
+      entity: 'user_e2e_key',
       entityId: id,
       metadata: { keyId: id, publicKeyFingerprint: fingerprint(input.publicKey) },
     });
@@ -183,26 +245,29 @@ export class CryptoKeyService {
   // ─── Recovery ──────────────────────────────────────────────────────────
 
   /**
-   * Verify recovery: counselor nhập 12 từ → FE derive lại keypair →
+   * Verify recovery: user nhập 12 từ → FE derive lại keypair →
    * gửi pubKey + recoveryHash → BE so sánh recoveryHash với stored hash.
    * Match → audit `crypto_recovery`, return keyId.
    */
   async verifyRecovery(input: {
-    counselorId: string;
+    userId: string;
     publicKey: Buffer;
     recoveryHash: Buffer;
   }): Promise<{ keyId: string }> {
-    const row = await this.findActiveKey(input.counselorId);
+    const row = await this.findActiveKey(input.userId);
     if (!row) {
-      throw new AppError(ERROR_CODES.NOT_FOUND, 'Counselor chưa setup E2E key');
+      throw new AppError(ERROR_CODES.NOT_FOUND, 'Người dùng chưa setup E2E key');
     }
     const stored = Buffer.from(row.recoveryHash);
-    if (stored.length !== input.recoveryHash.length || !timingSafeEqual(stored, input.recoveryHash)) {
+    if (
+      stored.length !== input.recoveryHash.length ||
+      !timingSafeEqual(stored, input.recoveryHash)
+    ) {
       // Audit failed attempt — quan trọng cho an ninh (phát hiện brute-force mnemonic).
       await this.audit.record({
-        actorId: input.counselorId,
+        actorId: input.userId,
         action: 'crypto_recovery_failed',
-        entity: 'counselor_key',
+        entity: 'user_e2e_key',
         entityId: row.id,
         metadata: { reason: 'recovery_hash_mismatch' },
       });
@@ -210,9 +275,9 @@ export class CryptoKeyService {
     }
 
     await this.audit.record({
-      actorId: input.counselorId,
+      actorId: input.userId,
       action: 'crypto_recovery',
-      entity: 'counselor_key',
+      entity: 'user_e2e_key',
       entityId: row.id,
       metadata: { keyId: row.id, publicKeyFingerprint: fingerprint(input.publicKey) },
     });
@@ -224,14 +289,13 @@ export class CryptoKeyService {
 
   /**
    * Admin reset (quên cả passphrase lẫn mnemonic) — soft-delete row cũ,
-   * tạo row mới chỉ với placeholder pubKey (counselor sẽ setup lại trên
-   * thiết bị).
+   * để user setup lại trên thiết bị.
    *
    * History chat cũ giữ ciphertext (không ai đọc được), audit
-   * `chat_history_re_encrypted` để đánh dấu.
+   * `crypto_admin_reset` để đánh dấu.
    */
-  async adminReset(counselorId: string, supervisorId: string): Promise<void> {
-    const existing = await this.findActiveKey(counselorId);
+  async adminReset(userId: string, supervisorId: string): Promise<void> {
+    const existing = await this.findActiveKey(userId);
     if (existing) {
       await this.softDeleteKey(existing.id, 'admin_reset');
     }
@@ -239,21 +303,21 @@ export class CryptoKeyService {
     await this.audit.record({
       actorId: supervisorId,
       action: 'crypto_admin_reset',
-      entity: 'counselor_key',
+      entity: 'user_e2e_key',
       entityId: existing?.id ?? 'none',
-      metadata: { targetCounselorId: counselorId, reason: 'forgot_passphrase_and_mnemonic' },
+      metadata: { targetUserId: userId, reason: 'forgot_passphrase_and_mnemonic' },
     });
   }
 
-  /** Row key đang active của counselor (chưa soft-delete). */
+  /** Row key đang active của user (chưa soft-delete). */
   private async findActiveKey(
-    counselorId: string,
-  ): Promise<typeof counselorKeys.$inferSelect | undefined> {
+    userId: string,
+  ): Promise<typeof userE2eKeys.$inferSelect | undefined> {
     const rows = await this.db
       .select()
       .top(1)
-      .from(counselorKeys)
-      .where(and(eq(counselorKeys.counselorId, counselorId), isNull(counselorKeys.deletedAt)));
+      .from(userE2eKeys)
+      .where(and(eq(userE2eKeys.userId, userId), isNull(userE2eKeys.deletedAt)));
     return rows[0];
   }
 
@@ -266,10 +330,34 @@ export class CryptoKeyService {
   private async softDeleteKey(id: string, reason: string): Promise<void> {
     const now = new Date().toISOString();
     await this.db
-      .update(counselorKeys)
+      .update(userE2eKeys)
       .set({ rotatedAt: now, rotationReason: reason, deletedAt: now, updatedAt: now })
-      .where(eq(counselorKeys.id, id));
+      .where(eq(userE2eKeys.id, id));
   }
+}
+
+/** Khoá E2E đã chuẩn hoá — key material ở dạng base64. */
+export interface UserKeyRow {
+  keyId: string;
+  userId: string;
+  publicKey: string;
+  signingPublicKey: string;
+  keyCreation: string;
+}
+
+/**
+ * Kiểm tra lỗi insert là vi phạm unique index.
+ *
+ * Driver `mssql` trả `RequestError` với `code`/`number`; Drizzle bọc trong
+ * `DrizzleQueryError` với `cause` gốc. Kiểm tra cả hai tầng để không phụ
+ * thuộc vào cách bọc lỗi của từng phiên bản driver.
+ */
+function isUniqueViolation(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const outer = error as { code?: unknown; number?: unknown; cause?: unknown };
+  if (outer.code === 'EREQUEST' && outer.number === 2601) return true;
+  if (outer.code === 'SQLITE_CONSTRAINT') return true;
+  return isUniqueViolation(outer.cause);
 }
 
 /**

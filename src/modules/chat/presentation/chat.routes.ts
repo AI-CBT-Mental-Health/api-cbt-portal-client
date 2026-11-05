@@ -453,6 +453,7 @@ interface SerializedMessage {
   /** Phase 8 (E2E) — null neu message plaintext Phase 7. */
   ciphertext: string | null;
   nonce: string | null;
+  signature: string | null;
   senderPubkeyId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -513,6 +514,7 @@ function serializeMessage(m: ChatMessageRecord): SerializedMessage {
     readAt: m.readAt,
     ciphertext: m.ciphertext ? Buffer.from(m.ciphertext).toString('base64') : null,
     nonce: m.nonce ? Buffer.from(m.nonce).toString('base64') : null,
+    signature: m.signature ? Buffer.from(m.signature).toString('base64') : null,
     senderPubkeyId: m.senderPubkeyId,
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,

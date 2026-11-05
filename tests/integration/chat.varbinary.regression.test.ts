@@ -139,10 +139,7 @@ describe('chat_messages — insert varbinary NULL (regression)', () => {
     expect(message.nonce).toBeNull();
 
     // Đọc lại từ DB để chắc row thật sự tồn tại.
-    const rows = await db
-      .select()
-      .from(chatMessages)
-      .where(eq(chatMessages.id, message.id));
+    const rows = await db.select().from(chatMessages).where(eq(chatMessages.id, message.id));
     expect(rows).toHaveLength(1);
     expect(rows[0]?.body).toBe('Xin chào bác sĩ');
     // Cột `varbinary` phải NULL (không phải chuỗi rỗng / 0 byte).
@@ -170,6 +167,7 @@ describe('chat_messages — insert varbinary NULL (regression)', () => {
         ciphertext: Buffer.alloc(64, 1),
         nonce: Buffer.alloc(24, 2),
         senderPubkeyId: 'pk-regr',
+        signature: Buffer.alloc(64, 3),
       },
       'cmi-regr-1',
     );
@@ -177,10 +175,7 @@ describe('chat_messages — insert varbinary NULL (regression)', () => {
     expect(message.ciphertext).toBeInstanceOf(Buffer);
     expect(message.nonce).toBeInstanceOf(Buffer);
 
-    const rows = await db
-      .select()
-      .from(chatMessages)
-      .where(eq(chatMessages.id, message.id));
+    const rows = await db.select().from(chatMessages).where(eq(chatMessages.id, message.id));
     expect(rows).toHaveLength(1);
     expect(Buffer.from(rows[0]!.ciphertext as Buffer)).toHaveLength(64);
     expect(Buffer.from(rows[0]!.nonce as Buffer)).toHaveLength(24);

@@ -18,6 +18,7 @@ export const ERROR_CODES = {
   DATABASE_ERROR: 'DATABASE_ERROR',
   CRITICAL_RISK: 'CRITICAL_RISK',
   INVALID_STATE_TRANSITION: 'INVALID_STATE_TRANSITION',
+  ENCRYPTION_REQUIRED: 'ENCRYPTION_REQUIRED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -38,6 +39,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   DATABASE_ERROR: 500,
   CRITICAL_RISK: 409,
   INVALID_STATE_TRANSITION: 409,
+  ENCRYPTION_REQUIRED: 409,
 };
 
 const DEFAULT_MESSAGE: Record<ErrorCode, string> = {
@@ -56,6 +58,7 @@ const DEFAULT_MESSAGE: Record<ErrorCode, string> = {
   DATABASE_ERROR: 'Loi truy van co so du lieu',
   CRITICAL_RISK: 'Phat hien nguy co tram cam nghiem trong, can xu ly khan cap',
   INVALID_STATE_TRANSITION: 'Trang thai hien tai khong cho phep thao tac nay',
+  ENCRYPTION_REQUIRED: 'Can ma hoa dau cuoi — hai ben da thiet lap khoa',
 };
 
 export interface AppErrorOptions {

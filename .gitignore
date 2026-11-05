@@ -28,3 +28,7 @@ Thumbs.db
 
 # --- Seed media (downloaded/generated) ---
 storage/media/
+
+# --- Cursor artifacts (throwaway scripts, MCP output) ---
+.cursor/tmp/
+.cursor/mcp-artifacts/

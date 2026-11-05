@@ -123,6 +123,8 @@ export interface ChatMessageRecord {
   ciphertext: Buffer | null;
   nonce: Buffer | null;
   senderPubkeyId: string | null;
+  /** Chu ky Ed25519 64 bytes cua nguoi gui — NULL voi tin nhan plaintext. */
+  signature: Buffer | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -348,8 +350,8 @@ export class ChatService {
       const preview = previews.get(t.id);
       // Nickname rỗng → `null` để FE fallback sang alias/chức danh.
       const clientName = nameById.get(t.clientId) || null;
-      const counselorName = t.counselorId ? (nameById.get(t.counselorId) || null) : null;
-      const supervisorName = t.supervisorId ? (nameById.get(t.supervisorId) || null) : null;
+      const counselorName = t.counselorId ? nameById.get(t.counselorId) || null : null;
+      const supervisorName = t.supervisorId ? nameById.get(t.supervisorId) || null : null;
       return {
         ...t,
         clientName,
@@ -445,6 +447,7 @@ export class ChatService {
       ciphertext: MSSQL_NULL,
       nonce: MSSQL_NULL,
       senderPubkeyId: null,
+      signature: MSSQL_NULL,
       createdAt: now,
       updatedAt: now,
     });
@@ -478,6 +481,7 @@ export class ChatService {
       ciphertext: null,
       nonce: null,
       senderPubkeyId: null,
+      signature: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -489,12 +493,18 @@ export class ChatService {
    *
    * @param envelope.ciphertext XChaCha20-Poly1305 ciphertext (max 8000 bytes)
    * @param envelope.nonce 24 bytes
-   * @param envelope.senderPubkeyId ID cua CounselorKey row ma sender su dung
+   * @param envelope.senderPubkeyId ID cua key row ma sender su dung
+   * @param envelope.signature Chu ky Ed25519 64 bytes cua sender
    */
   async saveEncryptedMessage(
     thread: ChatThreadRecord,
     senderId: string,
-    envelope: { ciphertext: Buffer; nonce: Buffer; senderPubkeyId: string },
+    envelope: {
+      ciphertext: Buffer;
+      nonce: Buffer;
+      senderPubkeyId: string;
+      signature: Buffer;
+    },
     clientMessageId?: string,
   ): Promise<ChatMessageRecord> {
     if (envelope.ciphertext.length > 8000) {
@@ -502,6 +512,9 @@ export class ChatService {
     }
     if (envelope.nonce.length !== 24) {
       throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Nonce phai dung 24 bytes');
+    }
+    if (envelope.signature.length !== 64) {
+      throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Chu ky phai dung 64 bytes');
     }
 
     const senderRole = resolveSenderRole(thread, senderId);
@@ -524,6 +537,7 @@ export class ChatService {
       ciphertext: envelope.ciphertext,
       nonce: envelope.nonce,
       senderPubkeyId: envelope.senderPubkeyId,
+      signature: envelope.signature,
       createdAt: now,
       updatedAt: now,
     });
@@ -555,6 +569,7 @@ export class ChatService {
       ciphertext: envelope.ciphertext,
       nonce: envelope.nonce,
       senderPubkeyId: envelope.senderPubkeyId,
+      signature: envelope.signature,
       createdAt: now,
       updatedAt: now,
     };
@@ -900,6 +915,7 @@ function mapMessage(row: typeof chatMessages.$inferSelect): ChatMessageRecord {
     ciphertext: row.ciphertext ?? null,
     nonce: row.nonce ?? null,
     senderPubkeyId: row.senderPubkeyId ?? null,
+    signature: row.signature ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
