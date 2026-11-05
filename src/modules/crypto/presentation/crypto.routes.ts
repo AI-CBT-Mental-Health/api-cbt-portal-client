@@ -9,7 +9,7 @@ import { CryptoKeyService } from '../domain/cryptoKeyService.js';
 import { KeyStatusService } from '../application/keyStatusService.js';
 import { MessageKeyService } from '../application/messageKeyService.js';
 
-const CLIENT_OR_THERAPIST = roleGuard('client', 'therapist');
+const CHAT_PARTICIPANT = roleGuard('client', 'therapist', 'supervisor');
 const SUPERVISOR_OR_ADMIN = roleGuard('supervisor', 'admin');
 
 const challengeResponseSchema = z.object({
@@ -70,7 +70,7 @@ export function createCryptoRouter(db: Db): Router {
   router.get(
     '/setup/challenge',
     requireAuth,
-    CLIENT_OR_THERAPIST,
+    CHAT_PARTICIPANT,
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
       const { challenge, expiresAt } = await service.issueChallenge(userId);
@@ -94,7 +94,7 @@ export function createCryptoRouter(db: Db): Router {
   router.post(
     '/setup',
     requireAuth,
-    CLIENT_OR_THERAPIST,
+    CHAT_PARTICIPANT,
     validate({ body: setupSchema }),
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
@@ -120,7 +120,7 @@ export function createCryptoRouter(db: Db): Router {
   router.get(
     '/recover/challenge',
     requireAuth,
-    CLIENT_OR_THERAPIST,
+    CHAT_PARTICIPANT,
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
       const { challenge, expiresAt } = await service.issueChallenge(userId);
@@ -137,7 +137,7 @@ export function createCryptoRouter(db: Db): Router {
   router.post(
     '/recover',
     requireAuth,
-    CLIENT_OR_THERAPIST,
+    CHAT_PARTICIPANT,
     validate({ body: recoverSchema }),
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
