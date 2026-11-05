@@ -7,6 +7,7 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { env as appEnv } from '../../../config/env.js';
 import { CryptoKeyService } from '../domain/cryptoKeyService.js';
 import { KeyStatusService } from '../application/keyStatusService.js';
+import { MessageKeyService } from '../application/messageKeyService.js';
 
 const CLIENT_OR_THERAPIST = roleGuard('client', 'therapist');
 const SUPERVISOR_OR_ADMIN = roleGuard('supervisor', 'admin');
@@ -60,6 +61,7 @@ export function createCryptoRouter(db: Db): Router {
   const router = Router();
   const service = new CryptoKeyService(db);
   const keyStatus = new KeyStatusService(db);
+  const messageKeys = new MessageKeyService(db);
 
   /**
    * GET /api/v1/crypto/setup/challenge
@@ -215,6 +217,51 @@ export function createCryptoRouter(db: Db): Router {
       const { threadId } = req.params as z.infer<typeof threadIdParam>;
       const status = await keyStatus.getThreadStatus(threadId, req.user!.id, req.user!.role);
       res.json(status);
+    }),
+  );
+
+  /**
+   * GET /api/v1/crypto/thread/:threadId/recipients
+   * Danh sách người nhận mà sender nên wrap content key (CK) cho.
+   *
+   * ## Nội dung trả về
+   *
+   * - Bạn kia trong thread (client ↔ bác sĩ, hoặc client ↔ giám sát viên).
+   * - Các supervisor **được phân công** cho client (lớp escrow/compliance) —
+   *   họ cần wrap để đọc được nội dung mã hoá khi giám sát.
+   *
+   * Admin KHÔNG bao giờ xuất hiện trong danh sách này.
+   *
+   * Chỉ thành viên của thread mới gọi được — supervisor/admin quan sát thread
+   * `care` (không phải thành viên) không cần danh sách này.
+   */
+  router.get(
+    '/thread/:threadId/recipients',
+    requireAuth,
+    validate({ params: threadIdParam }),
+    asyncHandler(async (req, res) => {
+      const { threadId } = req.params as z.infer<typeof threadIdParam>;
+      const userId = req.user!.id;
+
+      // Chỉ thành viên thread được hỏi danh sách người nhận.
+      const thread = await messageKeys.getThreadForMembers(threadId);
+      if (!thread || !MessageKeyService.isThreadMember(thread, userId)) {
+        throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không phải thành viên của thread này');
+      }
+
+      const result = await messageKeys.resolveRecipients(threadId, userId);
+      res.json({
+        threadId,
+        recipients: result.recipients,
+        /**
+         * User id được KỲ VỌNG có wrap (kể cả người chưa setup key).
+         *
+         * FE dùng danh sách này để biết: nếu 1 người nhận không có public key
+         * → chỉ có thể gửi plaintext cho họ (nhãn "Chưa mã hoá").
+         */
+        expectedUserIds: result.expectedUserIds,
+        droppedSupervisorCount: result.droppedSupervisorIds.length,
+      });
     }),
   );
 

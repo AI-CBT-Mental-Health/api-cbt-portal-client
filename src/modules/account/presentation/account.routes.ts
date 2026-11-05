@@ -18,6 +18,7 @@ import { DeletionService } from '../domain/deletionService.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { clientProfiles, users } from '../../../database/drizzle/schema.js';
 import { generalLimiter } from '../../../core/http/rateLimit.js';
+import { EscrowDisclosureService } from '../../crypto/application/escrowDisclosureService.js';
 
 const requestSchema = z.object({
   reason: z.string().max(1000).optional(),
@@ -43,6 +44,7 @@ const profilePatchSchema = z
 export function createAccountRouter(db: Db): Router {
   const router = Router();
   const service = new DeletionService(db);
+  const escrowDisclosure = new EscrowDisclosureService(db);
 
   router.get(
     '/profile',
@@ -149,6 +151,29 @@ export function createAccountRouter(db: Db): Router {
         clientProfile = rows[0] ?? null;
       }
       res.json({ profile: { ...user, ...(clientProfile ?? {}) } });
+    }),
+  );
+
+  // GET /escrow-disclosure
+  // Trạng thái chấp nhận công bố giám sát (escrow) của chính người gọi.
+  router.get(
+    '/escrow-disclosure',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const state = await escrowDisclosure.getState(req.user!.id);
+      res.json(state);
+    }),
+  );
+
+  // POST /escrow-disclosure
+  // Ghi nhận user chấp nhận công bố giám sát trước lần chat mã hoá đầu-cuối
+  // đầu tiên. Idempotent — chấp nhận 1 lần là đủ, không hỏi lại.
+  router.post(
+    '/escrow-disclosure',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const state = await escrowDisclosure.accept(req.user!.id);
+      res.json(state);
     }),
   );
 

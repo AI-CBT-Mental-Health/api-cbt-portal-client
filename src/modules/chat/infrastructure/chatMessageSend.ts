@@ -17,14 +17,52 @@ import type { ChatService, ChatMessageRecord } from '../domain/chatService.js';
 
 /** Envelope E2E gửi từ client. */
 export interface MessageEnvelopePayload {
-  /** XChaCha20-Poly1305 ciphertext, base64. */
-  ciphertext: string;
+  /**
+   * XChaCha20-Poly1305 ciphertext, base64.
+   *
+   * Bắt buộc với envelope **v1** (single-recipient). Với envelope **v2**
+   * dùng `contentCiphertext` (và `ciphertext` có thể bỏ trống).
+   */
+  ciphertext?: string;
   /** 24-byte nonce, base64. */
   nonce: string;
   /** ID cua key row ma sender su dung (de receiver lay pubKey verify). */
   senderPubkeyId: string;
   /** Chu ky Ed25519 cua sender, base64 — dung 64 bytes. */
   signature?: string;
+  /**
+   * Phiên bản envelope. `1` = single-recipient (legacy), `2` = multi-recipient.
+   *
+   * Mặc định `1` để không làm hỏng client cũ.
+   */
+  envelopeVersion?: 1 | 2;
+  /**
+   * Body ciphertext (v2). Nếu có thì được ưu tiên hơn `ciphertext`.
+   *
+   * V2 vẫn dùng chung cột `ciphertext` trong DB → không cần migration thêm.
+   */
+  contentCiphertext?: string;
+  /** Danh sách wrap CK cho từng người nhận (v2). */
+  wraps?: MessageWrapPayload[];
+}
+
+/**
+ * 1 wrap của content key (CK) cho 1 người nhận.
+ *
+ * CK được mã hoá bằng wrapping key = HKDF(X25519(myPriv, recipientPub),
+ * salt=threadId, info='cbt-chat/v1/wrap').
+ */
+export interface MessageWrapPayload {
+  /** User id của người nhận. */
+  recipientUserId: string;
+  /** Id của `user_e2e_keys` mà người nhận dùng để wrap. */
+  recipientPubkeyId: string;
+  /** Public key tạm (X25519) — 32 bytes, base64. */
+  ephemeralPubkey: string;
+  /** Nonce mã hoá CK — base64. */
+  nonce: string;
+  /** CK đã mã hoá — base64. */
+  wrappedKey: string;
 }
 
 export interface MessageSendPayload {
@@ -66,10 +104,24 @@ export interface SerializedMessage {
   senderPubkeyId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Wrap CK cua nguoi nhan (envelope v2) — null neu khong co. */
+  wrap: SerializedWrapPayload | null;
+}
+
+/** Wrap CK (da ma hoa) — wire format base64. */
+export interface SerializedWrapPayload {
+  recipientUserId: string;
+  recipientPubkeyId: string;
+  ephemeralPubkey: string;
+  nonce: string;
+  wrappedKey: string;
 }
 
 /** Serialize ChatMessage for socket emission. */
-export function serializeMessage(msg: ChatMessageRecord): SerializedMessage {
+export function serializeMessage(
+  msg: ChatMessageRecord,
+  wrap?: SerializedWrapPayload | null,
+): SerializedMessage {
   return {
     id: msg.id,
     threadId: msg.threadId,
@@ -84,6 +136,19 @@ export function serializeMessage(msg: ChatMessageRecord): SerializedMessage {
     senderPubkeyId: msg.senderPubkeyId,
     createdAt: msg.createdAt,
     updatedAt: msg.updatedAt,
+    wrap: wrap ?? null,
+  };
+}
+
+/** Chuyển wrap đã lưu (Buffer) sang wire format base64. */
+function serializeWrap(wrap: StoredWrapLike | null): SerializedWrapPayload | null {
+  if (!wrap) return null;
+  return {
+    recipientUserId: wrap.recipientUserId,
+    recipientPubkeyId: wrap.recipientPubkeyId,
+    ephemeralPubkey: wrap.ephemeralPubkey.toString('base64'),
+    nonce: wrap.nonce.toString('base64'),
+    wrappedKey: wrap.wrappedKey.toString('base64'),
   };
 }
 
@@ -93,9 +158,50 @@ export interface ChatKeyService {
   getKeyById(keyId: string): Promise<{ keyId: string; userId: string } | null>;
 }
 
+/**
+ * Phần `MessageKeyService` mà `chatMessageSend` cần.
+ *
+ * Không import class thật để giữ `chatMessageSend` không phụ thuộc DB layer
+ * (module này được unit test với service giả).
+ */
+export interface MessageKeyServiceLike {
+  saveWraps(messageId: string, wraps: MessageWrapPayload[]): Promise<number>;
+  findInvalidWrapTargets(wraps: MessageWrapPayload[]): Promise<MessageWrapPayload[]>;
+  /** Wrap của riêng `recipientUserId` — dùng để đính kèm vào message gửi đi. */
+  getWrapForRecipient(messageId: string, recipientUserId: string): Promise<StoredWrapLike | null>;
+  /**
+   * Danh sách user id được phép nhận wrap cho thread (2 thành viên +
+   * supervisor escrow). Wrap cho user ngoài danh sách bị từ chối.
+   */
+  resolveRecipients(
+    threadId: string,
+    senderId: string,
+  ): Promise<{
+    recipients: { userId: string }[];
+    droppedSupervisorIds: string[];
+    expectedUserIds: string[];
+  }>;
+}
+
+/** Wrap đã lưu (đã decode từ DB) — chỉ dùng để serialize. */
+export interface StoredWrapLike {
+  recipientUserId: string;
+  recipientPubkeyId: string;
+  ephemeralPubkey: Buffer;
+  nonce: Buffer;
+  wrappedKey: Buffer;
+}
+
 export interface MessageSendDeps {
   chatService: ChatService;
   cryptoKeyService: ChatKeyService;
+  /**
+   * Quản lý wrap CK (multi-recipient E2E) — `null` nếu tầng này chưa bật.
+   *
+   * Khi có envelope v2 (`wraps` + `contentCiphertext`), wraps được lưu kèm
+   * tin nhắn. Không có service ⇒ envelope v2 bị từ chối (fail-closed).
+   */
+  messageKeyService?: MessageKeyServiceLike;
   /** User da xac thuc qua JWT (socket.data.userId). */
   userId: string;
   payload: MessageSendPayload;
@@ -117,6 +223,7 @@ export interface MessageSendDeps {
 export async function handleMessageSend({
   chatService,
   cryptoKeyService,
+  messageKeyService,
   userId,
   payload,
   emit,
@@ -153,12 +260,36 @@ export async function handleMessageSend({
           });
         return;
       }
-      if (!envelope.ciphertext || !envelope.nonce || !envelope.senderPubkeyId) {
+      if (!envelope.ciphertext && !envelope.contentCiphertext) {
         if (ack)
           ack({
             ok: false,
             code: 'VALIDATION_ERROR',
-            error: 'Envelope thieu ciphertext/nonce/senderPubkeyId',
+            error: 'Envelope thieu ciphertext/contentCiphertext',
+          });
+        return;
+      }
+      if (!envelope.nonce || !envelope.senderPubkeyId) {
+        if (ack)
+          ack({
+            ok: false,
+            code: 'VALIDATION_ERROR',
+            error: 'Envelope thieu nonce/senderPubkeyId',
+          });
+        return;
+      }
+
+      // ── Envelope v2: multi-recipient (content key + per-recipient wrap) ────
+      const isV2 = envelope.envelopeVersion === 2 || Array.isArray(envelope.wraps);
+
+      // Body ciphertext: v2 dùng `contentCiphertext`, v1 dùng `ciphertext`.
+      const bodyCiphertextB64 = envelope.contentCiphertext ?? envelope.ciphertext;
+      if (!bodyCiphertextB64) {
+        if (ack)
+          ack({
+            ok: false,
+            code: 'VALIDATION_ERROR',
+            error: 'Envelope thieu ciphertext/contentCiphertext',
           });
         return;
       }
@@ -167,7 +298,7 @@ export async function handleMessageSend({
       let nonce: Buffer;
       let signature: Buffer;
       try {
-        ciphertext = Buffer.from(envelope.ciphertext, 'base64');
+        ciphertext = Buffer.from(bodyCiphertextB64, 'base64');
         nonce = Buffer.from(envelope.nonce, 'base64');
         signature = Buffer.from(envelope.signature ?? '', 'base64');
       } catch {
@@ -210,6 +341,61 @@ export async function handleMessageSend({
         return;
       }
 
+      // ── Envelope v2: validate + persist wraps ─────────────────────────────
+      let wrapsToSave: MessageWrapPayload[] = [];
+      if (isV2) {
+        const wraps = envelope.wraps ?? [];
+
+        if (!messageKeyService) {
+          if (ack)
+            ack({
+              ok: false,
+              code: 'ENCRYPTION_MODE_DISABLED',
+              error: 'Envelope v2 chua duoc ho tro',
+            });
+          return;
+        }
+
+        if (wraps.length === 0) {
+          if (ack)
+            ack({
+              ok: false,
+              code: 'VALIDATION_ERROR',
+              error: 'Envelope v2 phai co it nhat 1 wrap',
+            });
+          return;
+        }
+
+        // Wrap phai nhắm đúng user mà public key thuộc về.
+        const invalid = await messageKeyService.findInvalidWrapTargets(wraps);
+        if (invalid.length > 0) {
+          if (ack)
+            ack({
+              ok: false,
+              code: 'KEY_MISMATCH',
+              error: 'Wrap khong khop voi public key cua nguoi nhan',
+            });
+          return;
+        }
+
+        // Wrap chi duoc gui cho nguoi nhận hop le (2 thanh vien + supervisor
+        // escrow). Chan việc client tu them nguoi nhan la.
+        const allowed = await messageKeyService.resolveRecipients(threadId, userId);
+        const allowedIds = new Set(allowed.expectedUserIds);
+        const notAllowed = wraps.filter((w) => !allowedIds.has(w.recipientUserId));
+        if (notAllowed.length > 0) {
+          if (ack)
+            ack({
+              ok: false,
+              code: 'FORBIDDEN',
+              error: 'Co nguoi nhan khong duoc phep nhan wrap',
+            });
+          return;
+        }
+
+        wrapsToSave = wraps;
+      }
+
       const message = await chatService.saveEncryptedMessage(
         thread,
         userId,
@@ -217,11 +403,23 @@ export async function handleMessageSend({
         clientMessageId,
       );
 
+      // Luu wraps kem tin nhan (chi khi envelope v2).
+      if (wrapsToSave.length > 0 && messageKeyService) {
+        await messageKeyService.saveWraps(message.id, wrapsToSave);
+      }
+
+      // Wrap CỦA CHÍNH NGƯỜI GỬI — đính kèm vào message để sender giải mã
+      // được lịch sử của chính mình sau khi reload.
+      const senderWrap =
+        wrapsToSave.length > 0 && messageKeyService
+          ? await messageKeyService.getWrapForRecipient(message.id, userId)
+          : null;
+
       emit(`thread:${threadId}`, 'message:new', {
         thread: { id: thread.id, clientAlias: thread.clientAlias, kind: thread.kind },
-        message: serializeMessage(message),
+        message: serializeMessage(message, serializeWrap(senderWrap)),
       });
-      if (ack) ack({ ok: true, message: serializeMessage(message) });
+      if (ack) ack({ ok: true, message: serializeMessage(message, serializeWrap(senderWrap)) });
       return;
     }
 

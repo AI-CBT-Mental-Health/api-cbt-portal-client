@@ -37,6 +37,31 @@ interface TableRow {
 }
 
 /**
+ * Bảng ứng dụng mà `clearAllTables` / `assertDatabaseEmpty` cùng quan tâm.
+ *
+ * Cùng một nguồn danh sách cho cả clear và guard rỗng — nếu 2 nơi lệch
+ * nhau thì guard có thể báo "rỗng" trong khi clear vẫn còn bảng cần xoá.
+ *
+ * Bị loại trừ:
+ * - schema `sys`, `INFORMATION_SCHEMA` — bảng hệ thống của MSSQL.
+ * - schema `drizzle` — ledger `__drizzle_migrations` của drizzle-kit. Bảng
+ *   này GHI LẠI lịch sử migration, không phải dữ liệu ứng dụng: xoá nó
+ *   sẽ làm `drizzle-kit migrate` chạy lại toàn bộ migration. Guard rỗng
+ *   cũng loại nó để "DB rỗng" không bị hiểu sai là "chưa migrate".
+ */
+export async function listApplicationTables(db: Db): Promise<TableRow[]> {
+  const listed = await db.execute(sql`
+    SELECT TABLE_SCHEMA, TABLE_NAME
+      FROM information_schema.tables
+     WHERE TABLE_TYPE = 'BASE TABLE'
+       AND TABLE_SCHEMA NOT IN ('sys', 'INFORMATION_SCHEMA', 'drizzle')
+       AND TABLE_NAME NOT LIKE '%drizzle_migrations%'
+     ORDER BY TABLE_SCHEMA, TABLE_NAME
+  `);
+  return rawRows<TableRow>(listed);
+}
+
+/**
  * Xoá toàn bộ data trong các bảng. Hàm này KHÔNG đóng pool
  * để caller có thể dùng tiếng connection nếu muốn (vd: gọi seed ngay
  * sau đó). Caller CHỊU TRÁCH NHIỆM đóng pool khi xong.
@@ -55,15 +80,7 @@ export async function clearAllTables(db: Db): Promise<void> {
   // (TABLE_CATALOG / TABLE_SCHEMA / TABLE_NAME). Mặc dù table thật của
   // project dùng snake_case (qua SnakeNamingStrategy), schema INFORMATION_
   // SCHEMA vẫn giữ tên cột gốc của MSSQL.
-  const listed = await db.execute(sql`
-    SELECT TABLE_SCHEMA, TABLE_NAME
-      FROM information_schema.tables
-     WHERE TABLE_TYPE = 'BASE TABLE'
-       AND TABLE_SCHEMA NOT IN ('sys', 'INFORMATION_SCHEMA', 'drizzle')
-       AND TABLE_NAME NOT LIKE '%drizzle_migrations%'
-     ORDER BY TABLE_SCHEMA, TABLE_NAME
-  `);
-  const allTables: TableRow[] = rawRows<TableRow>(listed);
+  const allTables = await listApplicationTables(db);
 
   for (const { TABLE_SCHEMA, TABLE_NAME } of allTables) {
     await db.execute(
@@ -110,6 +127,161 @@ export async function clearAllTables(db: Db): Promise<void> {
  */
 function quoteIdent(name: string): string {
   return `[${name.replace(/]/g, ']]')}]`;
+}
+
+/** 1 bảng còn dữ liệu (dùng để báo lỗi cho dev). */
+export interface NonEmptyTable {
+  schema: string;
+  table: string;
+  rows: number;
+}
+
+/** Kết quả kiểm tra DB rỗng. */
+export interface DatabaseEmptinessReport {
+  /** `true` khi KHÔNG bảng ứng dụng nào còn dữ liệu. */
+  empty: boolean;
+  /** Danh sách bảng còn dữ liệu, sắp xếp ổn định theo schema → table. */
+  nonEmpty: NonEmptyTable[];
+  /** Tổng số dòng của tất cả bảng còn dữ liệu. */
+  totalRows: number;
+  /** Bảng không đếm được (vd: thiếu quyền) — KHÔNG làm hỏng cả lần kiểm tra. */
+  errors: Array<{ schema: string; table: string; message: string }>;
+}
+
+/**
+ * Kiểm tra DB ứng dụng có RỖNG hay không.
+ *
+ * Dùng làm chốt chặn cho `npm run seed`: seed KHÔNG được tự xoá dữ liệu,
+ * nên nếu DB còn dữ liệu thì phải báo lỗi và từ chối chạy.
+ *
+ * ## Vì sao đọc CHUNG connection với `clearAllTables`
+ *
+ * Helper này dùng đúng connection pool mà caller đang dùng → không cần
+ * DSN, không cần connection thứ hai.
+ *
+ * ## Vì sao dùng 1 query `UNION ALL` thay vì N query
+ *
+ * Mỗi `SELECT COUNT(*)` là 1 round-trip với DB. Với ~66 bảng ứng dụng thì
+ * 66 round-trip chậm hơn nhiều so với 1 query gộp. Tên bảng trong query
+ * đến từ `information_schema` (không phải input của user) và được quote
+ * bằng `quoteIdent` trước khi nội suy.
+ *
+ * Nếu query gộp lỗi (một bảng không đếm được → cả batch fail) thì fallback
+ * sang loop từng bảng để vẫn xác định được các bảng còn dữ liệu.
+ *
+ * @param db Connection Drizzle (caller chịu trách nhiệm đóng pool).
+ */
+export async function assertDatabaseEmpty(db: Db): Promise<DatabaseEmptinessReport> {
+  const tables = await listApplicationTables(db);
+  const errors: DatabaseEmptinessReport['errors'] = [];
+
+  if (tables.length === 0) {
+    return { empty: true, nonEmpty: [], totalRows: 0, errors };
+  }
+
+  let rows: Array<{ SCHEMA_NAME: string; TABLE_NAME: string; ROW_COUNT: number }> | undefined;
+
+  // ─── Cách 1: 1 query UNION ALL (nhanh) ──────────────────────────────
+  try {
+    const unionParts = tables.map(
+      ({ TABLE_SCHEMA, TABLE_NAME }) =>
+        `SELECT '${TABLE_SCHEMA.replace(/'/g, "''")}' AS SCHEMA_NAME, ` +
+        `'${TABLE_NAME.replace(/'/g, "''")}' AS TABLE_NAME, ` +
+        `COUNT_BIG(*) AS ROW_COUNT FROM ${quoteIdent(TABLE_SCHEMA)}.${quoteIdent(TABLE_NAME)}`,
+    );
+    const result = await db.execute(sql.raw(unionParts.join(' UNION ALL ')));
+    rows = rawRows<{ SCHEMA_NAME: string; TABLE_NAME: string; ROW_COUNT: number }>(result);
+  } catch (error) {
+    // Bảng nào đếm được sẽ được fallback tính ở vòng dưới.
+    logger.warn(
+      { err: error },
+      'Unified COUNT(*) query failed — falling back to per-table counting',
+    );
+  }
+
+  // ─── Cách 2: fallback — đếm từng bảng, bỏ qua bảng lỗi ────────────
+  if (!rows || rows.length === 0) {
+    rows = [];
+    for (const { TABLE_SCHEMA, TABLE_NAME } of tables) {
+      try {
+        const result = await db.execute(
+          sql.raw(
+            `SELECT COUNT_BIG(*) AS ROW_COUNT FROM ${quoteIdent(TABLE_SCHEMA)}.${quoteIdent(TABLE_NAME)}`,
+          ),
+        );
+        const [row] = rawRows<{ ROW_COUNT: number }>(result);
+        rows.push({
+          SCHEMA_NAME: TABLE_SCHEMA,
+          TABLE_NAME: TABLE_NAME,
+          ROW_COUNT: Number(row?.ROW_COUNT ?? 0),
+        });
+      } catch (error) {
+        errors.push({
+          schema: TABLE_SCHEMA,
+          table: TABLE_NAME,
+          message: (error as Error).message,
+        });
+      }
+    }
+  }
+
+  const nonEmpty: NonEmptyTable[] = rows
+    .filter((r) => Number(r.ROW_COUNT ?? 0) > 0)
+    .map((r) => ({
+      schema: String(r.SCHEMA_NAME),
+      table: String(r.TABLE_NAME),
+      rows: Number(r.ROW_COUNT ?? 0),
+    }))
+    // Sắp xếp ổn định: schema → table (tên), để message luôn giống nhau
+    // cho cùng 1 trạng thái DB.
+    .sort((a, b) => a.schema.localeCompare(b.schema) || a.table.localeCompare(b.table));
+
+  const totalRows = nonEmpty.reduce((sum, t) => sum + t.rows, 0);
+
+  return { empty: nonEmpty.length === 0, nonEmpty, totalRows, errors };
+}
+
+/** Số bảng tối đa liệt kê trong message lỗi (phần còn lại gom thành "... và N bảng khác"). */
+export const NON_EMPTY_TABLE_PREVIEW_LIMIT = 5;
+
+/**
+ * Dựng message lỗi tiếng Việt khi DB chưa rỗng.
+ *
+ * Hàm thuần (không đụng DB) → test được trực tiếp.
+ *
+ * Format:
+ * ```
+ * DB chưa rỗng — không seed. Còn 7 bảng có dữ liệu (tổng 42 dòng):
+ *   dbo.a (1 dòng), dbo.b (2 dòng), ... và 2 bảng khác.
+ * Chạy `npm run db:clear` trước rồi chạy lại `npm run seed`.
+ * ```
+ */
+export function buildNotEmptyDbMessage(input: {
+  nonEmpty: NonEmptyTable[];
+  totalRows: number;
+}): string {
+  const { totalRows } = input;
+
+  // Sắp xếp ổn định (schema → table) để message luôn giống nhau cho cùng
+  // 1 trạng thái DB, bất kể thứ tự caller truyền vào.
+  const sorted = [...input.nonEmpty].sort(
+    (a, b) => a.schema.localeCompare(b.schema) || a.table.localeCompare(b.table),
+  );
+  const tableCount = sorted.length;
+
+  const preview = sorted
+    .slice(0, NON_EMPTY_TABLE_PREVIEW_LIMIT)
+    .map((t) => `${t.schema}.${t.table} (${t.rows} dòng)`)
+    .join(', ');
+
+  const rest = tableCount - Math.min(tableCount, NON_EMPTY_TABLE_PREVIEW_LIMIT);
+  const tableList = rest > 0 ? `${preview}... và ${rest} bảng khác` : preview;
+
+  return (
+    `DB chưa rỗng — không seed. Còn ${tableCount} bảng có dữ liệu ` +
+    `(tổng ${totalRows} dòng): ${tableList}. ` +
+    'Chạy `npm run db:clear` trước rồi chạy lại `npm run seed`.'
+  );
 }
 
 async function main(): Promise<void> {

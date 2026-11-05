@@ -60,6 +60,10 @@ export const relations = defineRelations(schema, (r) => ({
     sender: r.one.users({ from: r.chatMessages.senderId, to: r.users.id }),
     thread: r.one.chatThreads({ from: r.chatMessages.threadId, to: r.chatThreads.id }),
   },
+  chatMessageKeys: {
+    message: r.one.chatMessages({ from: r.chatMessageKeys.messageId, to: r.chatMessages.id }),
+    recipient: r.one.users({ from: r.chatMessageKeys.recipientUserId, to: r.users.id }),
+  },
   chatSystemEvents: {
     thread: r.one.chatThreads({ from: r.chatSystemEvents.threadId, to: r.chatThreads.id }),
   },
@@ -240,6 +244,10 @@ export const relations = defineRelations(schema, (r) => ({
       to: r.behavioralActivations.clientId,
     }),
     chatMessages: r.many.chatMessages({ from: r.users.id, to: r.chatMessages.senderId }),
+    chatMessageKeys: r.many.chatMessageKeys({
+      from: r.users.id,
+      to: r.chatMessageKeys.recipientUserId,
+    }),
     clientCaseConceptualizations: r.many.caseConceptualizations({
       from: r.users.id,
       to: r.caseConceptualizations.clientId,

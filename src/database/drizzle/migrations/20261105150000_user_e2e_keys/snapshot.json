@@ -12,96 +12,6 @@
     },
     {
       "schema": "dbo",
-      "table": "admin_profiles",
-      "name": "UQ_a3d9676173d45095f26252902b1",
-      "nameExplicit": true,
-      "columns": [
-        "user_id"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "client_profiles",
-      "name": "UQ_32d8d3224fec89ec191c4617f8e",
-      "nameExplicit": true,
-      "columns": [
-        "anon_code"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "client_profiles",
-      "name": "UQ_542bfcd136b7ef76af7e4edf1d7",
-      "nameExplicit": true,
-      "columns": [
-        "user_id"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "counselor_profiles",
-      "name": "UQ_b9b371ffdc488d632a0f46f9f34",
-      "nameExplicit": true,
-      "columns": [
-        "user_id"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "refresh_tokens",
-      "name": "UQ_a7838d2ba25be1342091b6695f1",
-      "nameExplicit": true,
-      "columns": [
-        "token_hash"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "supervisor_profiles",
-      "name": "UQ_9645ff58ee9bdaf05817f850229",
-      "nameExplicit": true,
-      "columns": [
-        "user_id"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "users",
-      "name": "UQ_97672ac88f789774dd47f7c8be3",
-      "nameExplicit": true,
-      "columns": [
-        "email"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "data_retention_policies",
-      "name": "UQ_bb7c5d65763fd1ce173448cd0d1",
-      "nameExplicit": true,
-      "columns": [
-        "entity"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
-      "table": "deletion_requests",
-      "name": "UQ_5708ce3b5a2ae13fa5b5d2ac6f0",
-      "nameExplicit": true,
-      "columns": [
-        "confirm_token"
-      ],
-      "entityType": "uniques"
-    },
-    {
-      "schema": "dbo",
       "name": "admin_profiles",
       "entityType": "tables"
     },
@@ -143,6 +53,11 @@
     {
       "schema": "dbo",
       "name": "users",
+      "entityType": "tables"
+    },
+    {
+      "schema": "dbo",
+      "name": "user_e2e_keys",
       "entityType": "tables"
     },
     {
@@ -302,6 +217,11 @@
     },
     {
       "schema": "dbo",
+      "name": "chat_message_keys",
+      "entityType": "tables"
+    },
+    {
+      "schema": "dbo",
       "name": "chat_messages",
       "entityType": "tables"
     },
@@ -423,11 +343,6 @@
     {
       "schema": "archive",
       "name": "therapy_sessions",
-      "entityType": "tables"
-    },
-    {
-      "schema": "dbo",
-      "name": "user_e2e_keys",
       "entityType": "tables"
     },
     {
@@ -1503,6 +1418,16 @@
     {
       "schema": "dbo",
       "table": "users",
+      "name": "nickname",
+      "type": "nvarchar(100)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "users",
       "name": "phone",
       "type": "nvarchar(20)",
       "notNull": false,
@@ -1585,6 +1510,126 @@
       "table": "users",
       "name": "joined_at",
       "type": "datetime2(7)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "users",
+      "name": "escrow_disclosure_accepted_at",
+      "type": "datetime2(7)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "created_at",
+      "type": "datetime2(7)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "updated_at",
+      "type": "datetime2(7)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "deleted_at",
+      "type": "datetime2(7)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "user_id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "public_key",
+      "type": "varbinary(32)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "signing_public_key",
+      "type": "varbinary(32)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "key_creation",
+      "type": "datetime2(7)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "recovery_hash",
+      "type": "varbinary(32)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "rotated_at",
+      "type": "datetime2(7)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "rotation_reason",
+      "type": "nvarchar(64)",
       "notNull": false,
       "generated": null,
       "identity": null,
@@ -5812,6 +5857,86 @@
     },
     {
       "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "created_at",
+      "type": "datetime2(7)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "message_id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "recipient_user_id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "recipient_pubkey_id",
+      "type": "nvarchar(64)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "ephemeral_pubkey",
+      "type": "varbinary(32)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "nonce",
+      "type": "varbinary(24)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "wrapped_key",
+      "type": "varbinary(80)",
+      "notNull": true,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
       "table": "chat_messages",
       "name": "id",
       "type": "nvarchar(64)",
@@ -5935,6 +6060,16 @@
       "table": "chat_messages",
       "name": "sender_pubkey_id",
       "type": "nvarchar(64)",
+      "notNull": false,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_messages",
+      "name": "signature",
+      "type": "varbinary(64)",
       "notNull": false,
       "generated": null,
       "identity": null,
@@ -8612,136 +8747,6 @@
     },
     {
       "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "id",
-      "type": "nvarchar(64)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "created_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "updated_at",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "deleted_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "user_id",
-      "type": "nvarchar(64)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "public_key",
-      "type": "varbinary(32)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "signing_public_key",
-      "type": "varbinary(32)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "key_creation",
-      "type": "datetime2(7)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "recovery_hash",
-      "type": "varbinary(32)",
-      "notNull": true,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "rotated_at",
-      "type": "datetime2(7)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "rotation_reason",
-      "type": "nvarchar(64)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "users",
-      "name": "nickname",
-      "type": "nvarchar(100)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
-      "table": "chat_messages",
-      "name": "signature",
-      "type": "varbinary(64)",
-      "notNull": false,
-      "generated": null,
-      "identity": null,
-      "entityType": "columns"
-    },
-    {
-      "schema": "dbo",
       "table": "admin_profiles",
       "name": "PK_89c52edc2b9c2178f1acd127f3a",
       "nameExplicit": true,
@@ -8824,6 +8829,16 @@
       "schema": "dbo",
       "table": "users",
       "name": "PK_a3ffb1c0c8416b9fc6f907b7433",
+      "nameExplicit": true,
+      "columns": [
+        "id"
+      ],
+      "entityType": "pks"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "PK_1f0d6a4c8b7e5d3a2c9b0e4f1a6d",
       "nameExplicit": true,
       "columns": [
         "id"
@@ -9142,6 +9157,16 @@
     },
     {
       "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "PK_cmk_7a1f2b3c4d5e6f708192a3b4c",
+      "nameExplicit": true,
+      "columns": [
+        "id"
+      ],
+      "entityType": "pks"
+    },
+    {
+      "schema": "dbo",
       "table": "chat_messages",
       "name": "PK_40c55ee0e571e268b0d3cd37d10",
       "nameExplicit": true,
@@ -9400,16 +9425,6 @@
     },
     {
       "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "PK_1f0d6a4c8b7e5d3a2c9b0e4f1a6d",
-      "nameExplicit": true,
-      "columns": [
-        "id"
-      ],
-      "entityType": "pks"
-    },
-    {
-      "schema": "dbo",
       "table": "admin_profiles",
       "name": "FK_a3d9676173d45095f26252902b1",
       "columns": [
@@ -9599,6 +9614,23 @@
       "schema": "dbo",
       "table": "supervisor_profiles",
       "name": "FK_9645ff58ee9bdaf05817f850229",
+      "columns": [
+        "user_id"
+      ],
+      "nameExplicit": true,
+      "schemaTo": "dbo",
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "entityType": "fks"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "FK_3c7b9e5d1a2f4c6b8d0e3f5a7b9c",
       "columns": [
         "user_id"
       ],
@@ -10209,6 +10241,40 @@
     },
     {
       "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "FK_cmk_message",
+      "columns": [
+        "message_id"
+      ],
+      "nameExplicit": true,
+      "schemaTo": "dbo",
+      "tableTo": "chat_messages",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "entityType": "fks"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "FK_cmk_recipient",
+      "columns": [
+        "recipient_user_id"
+      ],
+      "nameExplicit": true,
+      "schemaTo": "dbo",
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "entityType": "fks"
+    },
+    {
+      "schema": "dbo",
       "table": "chat_messages",
       "name": "FK_0b7e57fe586503d477a8d5adaed",
       "columns": [
@@ -10313,23 +10379,6 @@
       "schema": "dbo",
       "table": "notification_preferences",
       "name": "FK_64c90edc7310c6be7c10c96f675",
-      "columns": [
-        "user_id"
-      ],
-      "nameExplicit": true,
-      "schemaTo": "dbo",
-      "tableTo": "users",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "NO ACTION",
-      "entityType": "fks"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "FK_3c7b9e5d1a2f4c6b8d0e3f5a7b9c",
       "columns": [
         "user_id"
       ],
@@ -10520,6 +10569,34 @@
         }
       ],
       "isUnique": true,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "UX_user_e2e_keys_user_active",
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "[deleted_at] IS NULL",
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "IDX_user_e2e_keys_user",
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
       "where": null,
       "entityType": "indexes"
     },
@@ -11101,6 +11178,52 @@
     },
     {
       "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "IDX_cmk_message",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "IDX_cmk_recipient",
+      "columns": [
+        {
+          "value": "recipient_user_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "UX_cmk_message_recipient",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "recipient_user_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "entityType": "indexes"
+    },
+    {
+      "schema": "dbo",
       "table": "chat_messages",
       "name": "IDX_fd2116a2c1e922ce20984b8e7e",
       "columns": [
@@ -11649,31 +11772,93 @@
     },
     {
       "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "UX_user_e2e_keys_user_active",
+      "table": "admin_profiles",
+      "name": "UQ_a3d9676173d45095f26252902b1",
+      "nameExplicit": true,
       "columns": [
-        {
-          "value": "user_id",
-          "isExpression": false
-        }
+        "user_id"
       ],
-      "isUnique": true,
-      "where": "([deleted_at] IS NULL)",
-      "entityType": "indexes"
+      "entityType": "uniques"
     },
     {
       "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "IDX_user_e2e_keys_user",
+      "table": "client_profiles",
+      "name": "UQ_32d8d3224fec89ec191c4617f8e",
+      "nameExplicit": true,
       "columns": [
-        {
-          "value": "user_id",
-          "isExpression": false
-        }
+        "anon_code"
       ],
-      "isUnique": false,
-      "where": null,
-      "entityType": "indexes"
+      "entityType": "uniques"
+    },
+    {
+      "schema": "dbo",
+      "table": "client_profiles",
+      "name": "UQ_542bfcd136b7ef76af7e4edf1d7",
+      "nameExplicit": true,
+      "columns": [
+        "user_id"
+      ],
+      "entityType": "uniques"
+    },
+    {
+      "schema": "dbo",
+      "table": "counselor_profiles",
+      "name": "UQ_b9b371ffdc488d632a0f46f9f34",
+      "nameExplicit": true,
+      "columns": [
+        "user_id"
+      ],
+      "entityType": "uniques"
+    },
+    {
+      "schema": "dbo",
+      "table": "refresh_tokens",
+      "name": "UQ_a7838d2ba25be1342091b6695f1",
+      "nameExplicit": true,
+      "columns": [
+        "token_hash"
+      ],
+      "entityType": "uniques"
+    },
+    {
+      "schema": "dbo",
+      "table": "supervisor_profiles",
+      "name": "UQ_9645ff58ee9bdaf05817f850229",
+      "nameExplicit": true,
+      "columns": [
+        "user_id"
+      ],
+      "entityType": "uniques"
+    },
+    {
+      "schema": "dbo",
+      "table": "users",
+      "name": "UQ_97672ac88f789774dd47f7c8be3",
+      "nameExplicit": true,
+      "columns": [
+        "email"
+      ],
+      "entityType": "uniques"
+    },
+    {
+      "schema": "dbo",
+      "table": "data_retention_policies",
+      "name": "UQ_bb7c5d65763fd1ce173448cd0d1",
+      "nameExplicit": true,
+      "columns": [
+        "entity"
+      ],
+      "entityType": "uniques"
+    },
+    {
+      "schema": "dbo",
+      "table": "deletion_requests",
+      "name": "UQ_5708ce3b5a2ae13fa5b5d2ac6f0",
+      "nameExplicit": true,
+      "columns": [
+        "confirm_token"
+      ],
+      "entityType": "uniques"
     },
     {
       "schema": "dbo",
@@ -12258,6 +12443,24 @@
       "column": "failed_login_attempts",
       "nameExplicit": false,
       "default": "((0))",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "user_e2e_keys_created_at_default",
+      "column": "created_at",
+      "nameExplicit": false,
+      "default": "(getdate())",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
+      "table": "user_e2e_keys",
+      "name": "user_e2e_keys_updated_at_default",
+      "column": "updated_at",
+      "nameExplicit": false,
+      "default": "(getdate())",
       "entityType": "defaults"
     },
     {
@@ -13324,6 +13527,15 @@
     },
     {
       "schema": "dbo",
+      "table": "chat_message_keys",
+      "name": "chat_message_keys_created_at_default",
+      "column": "created_at",
+      "nameExplicit": false,
+      "default": "(getdate())",
+      "entityType": "defaults"
+    },
+    {
+      "schema": "dbo",
       "table": "chat_messages",
       "name": "chat_messages_created_at_default",
       "column": "created_at",
@@ -13905,24 +14117,6 @@
       "column": "archived_at",
       "nameExplicit": false,
       "default": "(sysutcdatetime())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "user_e2e_keys_created_at_default",
-      "column": "created_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
-      "entityType": "defaults"
-    },
-    {
-      "schema": "dbo",
-      "table": "user_e2e_keys",
-      "name": "user_e2e_keys_updated_at_default",
-      "column": "updated_at",
-      "nameExplicit": false,
-      "default": "(getdate())",
       "entityType": "defaults"
     }
   ],

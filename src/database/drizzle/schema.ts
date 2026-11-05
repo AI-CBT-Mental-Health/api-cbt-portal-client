@@ -52,7 +52,7 @@ import {
 } from './tables/clinical.js';
 import { alerts } from './tables/alerts.js';
 import { exercises } from './tables/exercises.js';
-import { chatThreads, chatMessages, chatSystemEvents } from './tables/chat.js';
+import { chatThreads, chatMessages, chatMessageKeys, chatSystemEvents } from './tables/chat.js';
 import {
   articles,
   faq,
@@ -146,6 +146,7 @@ export const schema = {
   exercises,
   chatThreads,
   chatMessages,
+  chatMessageKeys,
   chatSystemEvents,
   articles,
   faq,

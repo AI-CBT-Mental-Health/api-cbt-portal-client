@@ -25,6 +25,7 @@ import type { ChatService } from '../domain/chatService.js';
 import { chatRateLimitMiddleware } from './chatRateLimit.js';
 import { logger } from '../../../core/logger/logger.js';
 import { CryptoKeyService } from '../../crypto/domain/cryptoKeyService.js';
+import { MessageKeyService } from '../../crypto/application/messageKeyService.js';
 import { callPeersOf } from '../domain/chatSupervision.js';
 import { getPresence, markOffline, markOnline } from './presenceStore.js';
 import { handleMessageSend, type AckResponse, type MessageSendPayload } from './chatMessageSend.js';
@@ -57,6 +58,8 @@ export function createChatSocket({
   corsOrigins,
 }: ChatSocketDeps): IOServer {
   const cryptoKeyService = new CryptoKeyService(db);
+  /** Quản lý wrap CK (multi-recipient E2E) — lưu wrap kèm tin nhắn. */
+  const messageKeyService = new MessageKeyService(db);
   const io = new IOServer(httpServer, {
     path: '/chat',
     // transports: [websocket, polling] — auto-fallback cho corporate proxy
@@ -181,6 +184,7 @@ export function createChatSocket({
         await handleMessageSend({
           chatService,
           cryptoKeyService,
+          messageKeyService,
           userId,
           payload: data,
           emit: (room, event, body) => {

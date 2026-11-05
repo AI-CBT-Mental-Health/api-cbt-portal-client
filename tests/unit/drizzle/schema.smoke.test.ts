@@ -30,6 +30,7 @@ const EXPECTED_TABLES = [
   'behavioralActivations',
   'caseConceptualizations',
   'chatMessages',
+  'chatMessageKeys',
   'chatSystemEvents',
   'chatThreads',
   'clientIntakes',
@@ -93,7 +94,7 @@ const EXPECTED_TABLES = [
 ];
 
 describe('drizzle/schema compile + shape', () => {
-  it('đủ 66 bảng đã introspect', () => {
+  it('đủ 67 bảng đã introspect', () => {
     expect(Object.keys(schema).sort()).toEqual([...EXPECTED_TABLES].sort());
   });
 

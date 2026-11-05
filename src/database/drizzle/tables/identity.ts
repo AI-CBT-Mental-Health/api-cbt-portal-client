@@ -56,6 +56,16 @@ export const users = mssqlTable(
     lockedUntil: datetime2('locked_until', { mode: 'string', precision: 7 }),
     lastLoginAt: datetime2('last_login_at', { mode: 'string', precision: 7 }),
     joinedAt: datetime2('joined_at', { mode: 'string', precision: 7 }),
+    /**
+     * Thời điểm user chấp nhận công bố giám sát/escrow (mảng E2E).
+     *
+     * NULL = chưa chấp nhận → FE hiện màn hình công bố trước lần chat
+     * mã hoá đầu-cuối đầu tiên. Chấp nhận 1 lần → không hiện lại.
+     */
+    escrowDisclosureAcceptedAt: datetime2('escrow_disclosure_accepted_at', {
+      mode: 'string',
+      precision: 7,
+    }),
   },
   (table) => [
     primaryKey({ columns: [table.id], name: 'PK_a3ffb1c0c8416b9fc6f907b7433' }),
@@ -290,7 +300,11 @@ export const counselorKeys = mssqlTable(
     uniqueIndex('REL_fe7f6ccdd60717b71349c8d3a2')
       .on(table.counselorId)
       .where(sql`([counselor_id] IS NOT NULL)`),
-    uniqueIndex('UX_counselor_keys_counselor_id').on(table.counselorId),
+    // Index này đã được đổi tên trong migration `20261105150000_user_e2e_keys`
+    // (xoay khoá cần unique lọc theo `deleted_at IS NULL`).
+    uniqueIndex('UX_counselor_keys_counselor_active')
+      .on(table.counselorId)
+      .where(sql`([deleted_at] IS NULL)`),
   ],
 );
 

@@ -17,6 +17,7 @@ import {
   primaryKey,
   foreignKey,
   index,
+  uniqueIndex,
   check,
 } from 'drizzle-orm/mssql-core';
 import { sql } from 'drizzle-orm';
@@ -118,6 +119,71 @@ export const chatMessages = mssqlTable(
       'CK_cm_sender_role',
       sql`([sender_role]='client' OR [sender_role]='counselor' OR [sender_role]='supervisor')`,
     ),
+  ],
+);
+
+/**
+ * Bảng wrap khoá nội dung theo người nhận (multi-recipient envelope).
+ *
+ * ## Vì sao cần
+ *
+ * Envelope E2E "1 người nhận" buộc phải mã hoá lại toàn bộ lịch sử khi
+ * thêm/bớt người đọc. Envelope "nhiều người nhận" (per-message content key
+ * CK + mỗi người nhận 1 wrap) đảo ngược: thêm/ bớt người đọc KHÔNG cần
+ * mã hoá lại body.
+ *
+ * ## Mô hình
+ *
+ * - Sender sinh CK (32 bytes) ngẫu nhiên cho MỖI tin nhắn, mã hoá plaintext
+ *   1 lần bằng CK.
+ * - Với mỗi người nhận, sender derive 1 wrapping key (X25519 ECDH + HKDF
+ *   `cbt-chat/v1/wrap`, salt = threadId) rồi mã hoá CK bằng wrapping key đó.
+ *   Kết quả = 1 row trong bảng này.
+ * - Người nhận tự unwrap bằng private key của mình → lấy CK → giải mã body.
+ *
+ * ## Bảo mật
+ *
+ * - Server KHÔNG có private key ⇒ KHÔNG derive được CK.
+ * - `GET /chat/messages/:id/wraps` chỉ trả wrap của chính người gọi
+ *   (`recipient_user_id = callerId`) — không bao giờ trả wrap của user khác.
+ * - Admin KHÔNG có quyền escrow ⇒ không được wrap.
+ */
+export const chatMessageKeys = mssqlTable(
+  'chat_message_keys',
+  {
+    id: nvarchar({ length: 64 }).notNull(),
+    createdAt: datetime2('created_at', { mode: 'string', precision: 7 })
+      .default(sql`getdate()`)
+      .notNull(),
+    /** Tin nhắn mà CK này thuộc về. */
+    messageId: nvarchar('message_id', { length: 64 }).notNull(),
+    /** Người nhận được phép unwrap CK này. */
+    recipientUserId: nvarchar('recipient_user_id', { length: 64 }).notNull(),
+    /** ID row `user_e2e_keys` của người nhận — khoá đã dùng để wrap. */
+    recipientPubkeyId: nvarchar('recipient_pubkey_id', { length: 64 }).notNull(),
+    /** Public key X25519 tạm (ephemeral) của sender — 32 bytes. */
+    ephemeralPubkey: varbinary('ephemeral_pubkey', { length: 32 }).notNull(),
+    /** Nonce 24 bytes dùng để mã hoá CK. */
+    nonce: varbinary('nonce', { length: 24 }).notNull(),
+    /** CK đã mã hoá (wrapped) — 32 bytes + 16 bytes tag = 48 bytes. */
+    wrappedKey: varbinary('wrapped_key', { length: 80 }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.id], name: 'PK_cmk_7a1f2b3c4d5e6f708192a3b4c' }),
+    foreignKey({
+      columns: [table.messageId],
+      foreignColumns: [chatMessages.id],
+      name: 'FK_cmk_message',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.recipientUserId],
+      foreignColumns: [users.id],
+      name: 'FK_cmk_recipient',
+    }),
+    index('IDX_cmk_message').on(table.messageId),
+    index('IDX_cmk_recipient').on(table.recipientUserId),
+    /** 1 người nhận chỉ có 1 wrap cho 1 tin nhắn. */
+    uniqueIndex('UX_cmk_message_recipient').on(table.messageId, table.recipientUserId),
   ],
 );
 

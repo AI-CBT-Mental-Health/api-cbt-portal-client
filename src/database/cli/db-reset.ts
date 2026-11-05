@@ -7,9 +7,17 @@
  * Script này gồm 2 bước:
  *  1. Clear toàn bộ bảng (logic nằm trong `db-clear.ts`, hàm
  *     `clearAllTables()`) — tận dụng lại để tránh duplicate code.
- *  2. Spawn `npm run seed` để nạp lại dữ liệu demo.
+ *  2. Spawn `npm run seed:run` để nạp lại dữ liệu demo.
  *
- * Nếu chỉ muốn clear KHÔNG reseed, dùng `npm run db:clear`.
+ * ## Vì sao spawn `seed:run` chứ không phải `seed`
+ *
+ * `npm run seed` giờ đã tự gọi `npm run db:clear` trước (yêu cầu "seed
+ * chỉ chạy khi DB đã rỗng"). Nếu `db:reset` spawn `npm run seed` thì sẽ
+ * clear 2 lần — vô hại cho dữ liệu nhưng tốn thời gian và log nhiễu.
+ * `seed:run` là script seed thuần (không clear), nên đây là đường sạch.
+ *
+ * Nếu chỉ muốn clear KHÔNG reseed, dùng `npm run db:clear` (hoặc alias
+ * `npm run db:clean`).
  */
 import 'dotenv/config';
 import { spawn } from 'node:child_process';
@@ -28,7 +36,7 @@ async function main(): Promise<void> {
 
   logger.info('Starting reseed...');
   await new Promise<void>((resolve, reject) => {
-    const seed = spawn('npm', ['run', 'seed'], { stdio: 'inherit', shell: true });
+    const seed = spawn('npm', ['run', 'seed:run'], { stdio: 'inherit', shell: true });
     seed.on('close', (code) => {
       if (code === 0) {
         logger.info('✅ db:reset completed!');

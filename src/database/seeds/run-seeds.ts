@@ -8,7 +8,26 @@
  *  - `demo.supervisor@cbt.vn` — giám sát viên, có hàng đợi duyệt + cảnh báo
  *  - `demo.admin@cbt.vn`      — quản trị viên
  *
- * Script chạy `clearAllTables` trước (full dev reset) rồi seed lại:
+ * ⚠ YÊU CẦU DB RỖNG — seed KHÔNG tự xoá dữ liệu
+ * ----------------------------------------------------
+ * Trước đây `runSeeds` gọi `clearAllTables()` ở đầu → chạy `npm run seed`
+ * âm thầm XOÁ SẠCH mọi dữ liệu dev đang có. Nay:
+ *
+ *  1. `npm run seed` chạy `npm run db:clear` TRƯỚC (xem `package.json`),
+ *     rồi mới gọi script seed này.
+ *  2. Script seed tự kiểm tra lại bằng `assertDatabaseEmpty()` và **TỪ CHỐI
+ *     chạy** nếu bảng ứng dụng nào còn dữ liệu (kể cả khi được gọi trực
+ *     tiếp qua `tsx`, bỏ qua bước (1)).
+ *
+ * Bảng được MIỄN trừ khỏi kiểm tra rỗng:
+ *  - schema `sys`, `INFORMATION_SCHEMA` — bảng hệ thống MSSQL.
+ *  - schema `drizzle` (`__drizzle_migrations`) — ledger lịch sử migration;
+ *    xoá nó sẽ khiến `drizzle-kit migrate` chạy lại toàn bộ migration.
+ *  KHÔNG có bảng ứng dụng nào khác được miễn trừ: `rate_limit_settings`,
+ *  `data_retention_policies`, `notification_preferences`… đều được seed
+ *  ghi thêm/giữ nguyên theo logic riêng nên vẫn phải rỗng trước khi seed.
+ *
+ * Nội dung seed:
  *  - 10 bảng content marketing (homepage + admin CMS): articles, faq,
  *    how_it_works, handouts, partners, testimonials, platform_stats,
  *    crisis_resources, treatment_curricula (kho chung + landing)
@@ -19,14 +38,15 @@
  *    connection_requests, intake, safety plan, ...
  *
  * Lệnh:
- *  - `npm run seed`           → full reset + seed lại (mặc định)
+ *  - `npm run seed`           → clear + seed (mặc định)
  *  - `npm run seed:users`     → chỉ 4 account demo (không xoá dữ liệu)
  *  - `npm run seed:accounts`  → đồng bộ 4 account demo, không đụng gì khác
  *  - `npm run db:clear`       → xoá trắng (KHÔNG reseed)
+ *  - `npm run db:clean`       → alias của `db:clear`
  *  - `npm run db:reset`       → clear + reseed
  *
- * ⚠ `npm run seed` XOÁ TOÀN BỘ bảng ứng dụng (xem `clearAllTables`), nên
- * không thể chạy trên DB có dữ liệu thật.
+ * ⚠ `npm run seed` XOÁ TOÀN BỘ bảng ứng dụng (qua `npm run db:clear`),
+ * nên không thể chạy trên DB có dữ liệu thật.
  *
  * ⚠ KHÔNG BAO GIỜ chạy ở production (env.NODE_ENV === 'production' → throw).
  */
@@ -60,7 +80,8 @@ import { ensureDemoUsers } from './seed-demo-users.js';
 import { seedCounselors } from './seed-counselors.js';
 import { seedOperational } from './seed-operational.js';
 import { generateAllMedia } from './media-generator.js';
-import { clearAllTables } from '../cli/db-clear.js';
+import { assertDatabaseEmpty, buildNotEmptyDbMessage } from '../cli/db-clear.js';
+import { runPendingMigrations } from '../cli/migrate.js';
 import { seedDomain } from './seed-domain.js';
 
 /* ─── Helpers ───────────────────────────────────────────────────────── */
@@ -142,13 +163,37 @@ const QUIZ_QUESTION_TYPES = new Set([
   'mcq',
 ]);
 
+/**
+ * Chốt chặn: DB ứng dụng phải RỖNG trước khi seed.
+ *
+ * Hàm này là statement ĐẦU TIÊN của `runSeeds` (sau guard production).
+ * Nó KHÔNG xoá gì — chỉ đọc và throw nếu còn dữ liệu.
+ *
+ * Tách riêng khỏi `runSeeds` để test được độc lập (không cần mock cả
+ * chuỗi seed: media generator, bcrypt, fixtures...).
+ *
+ * @throws Error với message tiếng Việt nếu DB còn dữ liệu.
+ */
+export async function assertReadyToSeed(db: Db = getDbSync()): Promise<void> {
+  const report = await assertDatabaseEmpty(db);
+  if (report.empty) return;
+
+  throw new Error(buildNotEmptyDbMessage(report));
+}
+
 export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   if (env.NODE_ENV === 'production') {
     throw new Error('Refusing to run seed in production');
   }
 
-  // Seed is a full development reset: every application table is cleared first.
-  await clearAllTables(db);
+  // Schema phải khớp với `drizzle/tables/*` trước khi seed, nếu không mọi
+  // `INSERT` sẽ chết với lỗi SQL 207 khi migration còn nằm trên đĩa.
+  await runPendingMigrations();
+
+  // Chốt chặn an toàn: seed KHÔNG tự xoá dữ liệu. Nếu DB còn dữ liệu
+  // (VD: operator gọi `tsx run-seeds.ts` trực tiếp, bỏ qua `npm run
+  // db:clear`) → từ chối chạy thay vì âm thầm xoá.
+  await assertReadyToSeed(db);
 
   const password = env.SEED_DEMO_PASSWORD;
   const passwordHash = await hash(password, env.BCRYPT_ROUNDS);
@@ -521,9 +566,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   // nào sai thay vì để SQL báo lỗi chung chung giữa lúc seed.
   const invalidQuestions = feQuestionBank.filter((q) => !QUIZ_QUESTION_TYPES.has(q.type));
   if (invalidQuestions.length > 0) {
-    const details = invalidQuestions
-      .map((q) => `${q.id} (type="${q.type}")`)
-      .join(', ');
+    const details = invalidQuestions.map((q) => `${q.id} (type="${q.type}")`).join(', ');
     throw new Error(
       `Invalid question type in fixture "question-bank": ${details}. ` +
         `Allowed values: ${[...QUIZ_QUESTION_TYPES].join(', ')}.`,
@@ -611,7 +654,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   console.log(
     `\n  Local media: portraits, banners, logos, documents, videos and audio generated in storage/media`,
   );
-  console.log(`  Users + profiles + audit_logs: PRESERVED (content tables cleared only)\n`);
+  console.log(`  Seed ran on an EMPTY database (verified before the first insert)\n`);
 }
 
 /** 6 giá trị mà `CK_cr_type` cho phép. */

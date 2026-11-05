@@ -39,10 +39,15 @@ import {
 } from '../domain/systemEventsStore.js';
 import { IntakeService } from '../../intake/application/IntakeService.js';
 import { resolveSupervisorForClient } from '../application/supervisorResolver.js';
+import { MessageKeyService, type StoredWrap } from '../../crypto/application/messageKeyService.js';
 const CLIENT_ONLY = roleGuard('client');
 const THREAD_MEMBER = roleGuard('client', 'therapist', 'supervisor', 'admin');
 
 const threadIdParam = z.object({
+  id: z.string().min(1).max(64),
+});
+
+const messageIdParam = z.object({
   id: z.string().min(1).max(64),
 });
 
@@ -79,6 +84,8 @@ const threadsQuery = z.object({
 export function createChatRouter(db: Db): Router {
   const router = Router();
   const chatService = new ChatService(db);
+  /** Quản lý wrap CK (multi-recipient E2E) — chỉ trả wrap của chính người gọi. */
+  const messageKeys = new MessageKeyService(db);
   /** Chỉ đọc intake của chính mình — dùng để chặn client chưa làm đánh giá. */
   const ownIntakeService = new IntakeService(db, { mode: 'own' });
 
@@ -233,6 +240,9 @@ export function createChatRouter(db: Db): Router {
   /**
    * GET /api/v1/chat/threads/:id/messages
    * Paginated message history (cursor-based).
+   *
+   * Mỗi tin nhắn mã hoá đi kèm `wrap` CỦA CHÍNH NGƯỜI GỌI (nếu có) để FE
+   * giải mã được ngay — không cần gọi thêm 1 request/tin nhắn.
    */
   router.get(
     '/threads/:id/messages',
@@ -248,9 +258,60 @@ export function createChatRouter(db: Db): Router {
 
       const result = await chatService.getMessages(id, userId, cursor, limit, req.user!.role);
 
+      // Wrap của riêng người gọi (1 query cho cả trang) → chỉ người nhận
+      // hợp lệ mới thấy.
+      const wrapsByMessageId = await messageKeys.getWrapsForCaller(
+        result.messages.map((m) => m.id),
+        userId,
+      );
+
+      // Đọc qua lớp escrow (supervisor không phải thành viên thread) → ghi
+      // audit `chat_escrow_read` cho từng tin nhắn.
+      await messageKeys.auditEscrowReads(
+        [...wrapsByMessageId.keys()],
+        userId,
+        req.user!.role ?? '',
+      );
+
       res.json({
-        messages: result.messages.map(serializeMessage),
+        messages: result.messages.map((m) => serializeMessage(m, wrapsByMessageId.get(m.id))),
         nextCursor: result.nextCursor ?? null,
+      });
+    }),
+  );
+
+  /**
+   * GET /api/v1/chat/messages/:id/wraps
+   * Wrap CK của tin nhắn dành riêng cho người gọi.
+   *
+   * ## Bảo mật
+   *
+   * - CHỈ trả wrap có `recipient_user_id = người gọi`. Không bao giờ trả wrap
+   *   của user khác (kể cả admin) → chặn IDOR.
+   * - 403 nếu người gọi không có wrap cho tin nhắn này (tức không được phép
+   *   đọc nội dung).
+   * - Nếu người gọi là supervisor KHÔNG phải thành viên thread → đây là lần
+   *   đọc qua lớp escrow ⇒ ghi audit `chat_escrow_read`.
+   */
+  router.get(
+    '/messages/:id/wraps',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: messageIdParam }),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as z.infer<typeof messageIdParam>;
+      const userId = req.user!.id;
+      const role = req.user!.role ?? '';
+
+      const wrap = await messageKeys.readWrapForCaller(id, userId, role);
+      res.json({
+        wrap: {
+          recipientUserId: wrap.recipientUserId,
+          recipientPubkeyId: wrap.recipientPubkeyId,
+          ephemeralPubkey: wrap.ephemeralPubkey.toString('base64'),
+          nonce: wrap.nonce.toString('base64'),
+          wrappedKey: wrap.wrappedKey.toString('base64'),
+        },
       });
     }),
   );
@@ -457,6 +518,21 @@ interface SerializedMessage {
   senderPubkeyId: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Wrap CK dành riêng cho người gọi (envelope v2) — `null` nếu không có.
+   *
+   * Chỉ wrap của chính người gọi được trả về — không có đường nào trả wrap
+   * của user khác.
+   */
+  wrap: SerializedWrap | null;
+}
+
+interface SerializedWrap {
+  recipientUserId: string;
+  recipientPubkeyId: string;
+  ephemeralPubkey: string;
+  nonce: string;
+  wrappedKey: string;
 }
 
 function serializeThreadFor(
@@ -503,7 +579,7 @@ function serializeThread(
   };
 }
 
-function serializeMessage(m: ChatMessageRecord): SerializedMessage {
+function serializeMessage(m: ChatMessageRecord, wrap?: StoredWrap | null): SerializedMessage {
   return {
     id: m.id,
     threadId: m.threadId,
@@ -518,5 +594,14 @@ function serializeMessage(m: ChatMessageRecord): SerializedMessage {
     senderPubkeyId: m.senderPubkeyId,
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
+    wrap: wrap
+      ? {
+          recipientUserId: wrap.recipientUserId,
+          recipientPubkeyId: wrap.recipientPubkeyId,
+          ephemeralPubkey: wrap.ephemeralPubkey.toString('base64'),
+          nonce: wrap.nonce.toString('base64'),
+          wrappedKey: wrap.wrappedKey.toString('base64'),
+        }
+      : null,
   };
 }
