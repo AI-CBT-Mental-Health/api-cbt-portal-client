@@ -62,6 +62,8 @@ export interface ClientListRow {
   id: string;
   email: string | null;
   fullName: string;
+  /** Biệt danh do bệnh nhân tự chọn — `null` nếu chưa đặt. */
+  nickname: string | null;
   status: string;
   anonCode: string;
   phq9Score: number | null;
@@ -567,6 +569,7 @@ export class ClientsService {
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        nickname: users.nickname,
       })
       // `limit + 1` → dòng thừa biết ngay còn trang sau hay không.
       .top(top + 1)
@@ -583,6 +586,7 @@ export class ClientsService {
         id: u.id,
         email: u.email,
         fullName: u.fullName,
+        nickname: u.nickname ?? null,
         status: profile?.status ?? 'active',
         anonCode: profile?.anonCode ?? '',
         phq9Score: profile?.phq9Score ?? null,

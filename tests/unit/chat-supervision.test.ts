@@ -19,6 +19,7 @@ import {
   resolveThreadAccess,
   resolveSenderRole,
   resolveUnreadBucket,
+  resolveReadBucket,
   type ThreadMembership,
 } from '../../src/modules/chat/domain/chatSupervision.js';
 
@@ -143,5 +144,27 @@ describe('resolveUnreadBucket — phía nhận unread', () => {
 
   it('counselor gửi trong thread chăm sóc → tăng unread của client', () => {
     expect(resolveUnreadBucket(careThread, 'counselor-1')).toBe('client');
+  });
+});
+
+describe('resolveReadBucket — phía reset unread khi ĐỌC', () => {
+  it('client đọc → reset client_unread_count', () => {
+    expect(resolveReadBucket(careThread, 'client-1')).toBe('client');
+  });
+
+  it('counselor đọc → reset counselor_unread_count', () => {
+    expect(resolveReadBucket(careThread, 'counselor-1')).toBe('counselor');
+  });
+
+  it('supervisor đọc thread GIÁM SÁT → reset counselor_unread_count (không reset client)', () => {
+    expect(resolveReadBucket(supervisionThread, 'supervisor-1')).toBe('counselor');
+  });
+
+  it('supervisor đọc thread CHĂM SÓC (chỉ quan sát) → null, không reset gì', () => {
+    expect(resolveReadBucket(careThread, 'supervisor-1')).toBeNull();
+  });
+
+  it('người lạ → null', () => {
+    expect(resolveReadBucket(careThread, 'stranger')).toBeNull();
   });
 });

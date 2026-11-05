@@ -27,6 +27,7 @@ import { logger } from '../../../core/logger/logger.js';
 import { env as appEnv } from '../../../config/env.js';
 import { CryptoKeyService } from '../../crypto/domain/cryptoKeyService.js';
 import { callPeersOf } from '../domain/chatSupervision.js';
+import { getPresence, markOffline, markOnline } from './presenceStore.js';
 
 export interface ChatSocketDeps {
   httpServer: HttpServer;
@@ -107,7 +108,13 @@ export function createChatSocket({
 
   // ─── Connection Handler ────────────────────────────────────────────────────
   io.on('connection', (socket: Socket) => {
-    const socketData = socket.data as { userId?: string; role?: string; fullName?: string };
+    const socketData = socket.data as {
+      userId?: string;
+      role?: string;
+      fullName?: string;
+      /** Thread ids mà socket này đã join — dùng để broadcast presence. */
+      joinedThreadIds?: string[];
+    };
     const userId = socketData.userId;
     const role = socketData.role;
 
@@ -123,6 +130,11 @@ export function createChatSocket({
     // chưa mở thread đó.
     void socket.join(userRoom(userId));
 
+    // Presence: user vừa online → báo cho các phòng thread đã join.
+    socketData.joinedThreadIds = [];
+    markOnline(userId);
+    broadcastPresence(io, socketData.joinedThreadIds, userId);
+
     // ── Join thread room ────────────────────────────────────────────────────
     // Supervisor/admin được join thread không phải của mình ở chế độ quan sát
     // (chỉ nhận tin live). Gửi tin vẫn qua `assertCanMessage` — chỉ thành viên.
@@ -133,6 +145,10 @@ export function createChatSocket({
           const { threadId } = data;
           const { thread, access } = await chatService.assertCanRead(threadId, userId, role);
           await socket.join(`thread:${threadId}`);
+          const joined = socketData.joinedThreadIds;
+          if (joined && !joined.includes(threadId)) joined.push(threadId);
+          // Báo presence của user này cho các peer đang ở trong phòng.
+          broadcastPresence(io, [threadId], userId);
           logger.debug({ socketId: socket.id, threadId, access }, 'WS joined thread');
 
           if (ack) {
@@ -264,8 +280,8 @@ export function createChatSocket({
       async (data: { threadId: string }, ack?: (res: AckResponse) => void) => {
         try {
           const { threadId } = data;
-          await chatService.markRead(threadId, userId, role);
-          io.to(`thread:${threadId}`).emit('read:ack', { threadId, readBy: userId });
+          const readAt = await chatService.markRead(threadId, userId, role);
+          io.to(`thread:${threadId}`).emit('read:ack', { threadId, readBy: userId, readAt });
           if (ack) ack({ ok: true });
         } catch (err) {
           const msg = (err as Error).message;
@@ -287,6 +303,11 @@ export function createChatSocket({
     // ── Leave thread ────────────────────────────────────────────────────────
     socket.on('thread:leave', ({ threadId }: { threadId: string }) => {
       void socket.leave(`thread:${threadId}`);
+      const joined = socketData.joinedThreadIds;
+      if (joined) {
+        const idx = joined.indexOf(threadId);
+        if (idx >= 0) joined.splice(idx, 1);
+      }
       logger.debug({ socketId: socket.id, threadId }, 'WS left thread');
     });
 
@@ -333,6 +354,9 @@ export function createChatSocket({
     // ── Disconnect ─────────────────────────────────────────────────────────
     socket.on('disconnect', (reason: string) => {
       logger.info({ socketId: socket.id, userId, reason }, 'WS client disconnected');
+      // Presence: user offline → báo cho các phòng thread socket này đã join.
+      markOffline(userId);
+      broadcastPresence(io, socketData.joinedThreadIds, userId);
     });
   });
 
@@ -341,6 +365,28 @@ export function createChatSocket({
 
 function userRoom(userId: string): string {
   return `user:${userId}`;
+}
+
+/**
+ * Broadcast trạng thái presence của 1 user tới các phòng `thread:<id>` mà
+ * socket đã join.
+ *
+ * Chỉ emit vào những phòng ĐÃ join — không rò sang thread user không mở.
+ */
+function broadcastPresence(
+  io: IOServer,
+  joinedThreadIds: string[] | undefined,
+  userId: string,
+): void {
+  if (!joinedThreadIds || joinedThreadIds.length === 0) return;
+  const snapshot = getPresence(userId);
+  for (const threadId of joinedThreadIds) {
+    io.to(`thread:${threadId}`).emit('presence:update', {
+      userId,
+      online: snapshot.online,
+      lastSeenAt: snapshot.lastSeenAt,
+    });
+  }
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────

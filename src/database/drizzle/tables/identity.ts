@@ -40,6 +40,13 @@ export const users = mssqlTable(
     email: nvarchar({ length: 255 }).notNull(),
     passwordHash: nvarchar('password_hash', { length: 255 }).notNull(),
     fullName: nvarchar('full_name', { length: 255 }).notNull(),
+    /**
+     * Biệt danh do người dùng tự chọn.
+     *
+     * NULL = chưa đặt → hiển thị tên thật (đã mask) hoặc alias tuỳ vai trò.
+     * Trong hộp chat, tên pháp lý KHÔNG bao giờ hiển thị — chỉ biệt danh.
+     */
+    nickname: nvarchar({ length: 100 }),
     phone: nvarchar({ length: 20 }),
     avatar: nvarchar({ length: 500 }),
     imagePublicId: nvarchar('image_public_id', { length: 200 }),

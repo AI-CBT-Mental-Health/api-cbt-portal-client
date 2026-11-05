@@ -64,6 +64,7 @@ export async function ensureDemoUsers(
       id: users.id,
       email: users.email,
       fullName: users.fullName,
+      nickname: users.nickname,
       role: users.role,
       status: users.status,
       avatar: users.avatar,
@@ -102,6 +103,7 @@ export async function ensureDemoUsers(
         email: account.email,
         passwordHash: hashValue,
         fullName: account.fullName,
+        nickname: account.nickname,
         role: account.role,
         status: 'active',
         joinedAt: now,
@@ -117,6 +119,7 @@ export async function ensureDemoUsers(
     const drifted =
       current.email !== account.email ||
       current.fullName !== account.fullName ||
+      current.nickname !== account.nickname ||
       current.role !== account.role ||
       current.status !== 'active' ||
       current.avatar !== account.avatar;
@@ -127,6 +130,7 @@ export async function ensureDemoUsers(
         .set({
           email: account.email,
           fullName: account.fullName,
+          nickname: account.nickname,
           role: account.role,
           status: 'active',
           avatar: account.avatar,

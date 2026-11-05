@@ -134,6 +134,39 @@ export function resolveUnreadBucket(
 }
 
 /**
+ * Phía NHẬN unread khi user ĐỌC thread — cột nào cần reset về 0.
+ *
+ * ## VÌ SAO KHÔNG DÙNG `resolveUnreadBucket`
+ *
+ * `resolveUnreadBucket(thread, senderId)` trả phía NHẬN của tin nhắn GỬI —
+ * dùng sai trong `markRead` sẽ xoá nhầm counter. Lỗi cũ: supervisor đọc
+ * thread giám sát → `resolveUnreadBucket` trả `'client'` → reset counter của
+ * client, đồng thời `counselor_unread_count` không bao giờ về 0 → badge của
+ * bác sĩ kẹt.
+ *
+ * ## QUY TẮC
+ *
+ * - client đọc → reset `client_unread_count`.
+ * - counselor đọc → reset `counselor_unread_count`.
+ * - supervisor đọc thread GIÁM SÁT → reset `counselor_unread_count`
+ *   (cột dùng chung cho phía đối diện client trong thread giám sát).
+ * - user không phải thành viên → `null` (không reset gì).
+ */
+export function resolveReadBucket(
+  thread: ThreadMembership,
+  readerId: string,
+): UnreadBucket | null {
+  if (thread.clientId === readerId) return 'client';
+  if (thread.counselorId != null && thread.counselorId === readerId) return 'counselor';
+  if (thread.supervisorId != null && thread.supervisorId === readerId) {
+    // Thread giám sát: supervisor đọc phía "đối diện client" → cột counselor.
+    // Thread chăm sóc: supervisor chỉ quan sát, không vào được nhánh này.
+    return thread.kind === 'supervision' ? 'counselor' : null;
+  }
+  return null;
+}
+
+/**
  * Thread giám sát có hợp lệ không — cặp `clientId` + `supervisorId` phải khác
  * nhau, và thread chăm sóc phải có `counselorId`.
  *

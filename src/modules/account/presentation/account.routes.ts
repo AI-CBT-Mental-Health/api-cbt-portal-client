@@ -30,6 +30,8 @@ const confirmSchema = z.object({
 const profilePatchSchema = z
   .object({
     fullName: z.string().trim().min(2).max(255).optional(),
+    /** Biệt danh hiển thị trong hộp chat — `null` để xoá. */
+    nickname: z.string().trim().max(100).nullable().optional(),
     phone: z.string().trim().max(20).nullable().optional(),
     age: z.number().int().min(1).max(120).nullable().optional(),
     gender: z.string().trim().max(20).nullable().optional(),
@@ -52,6 +54,7 @@ export function createAccountRouter(db: Db): Router {
           id: users.id,
           email: users.email,
           fullName: users.fullName,
+          nickname: users.nickname,
           phone: users.phone,
           role: users.role,
         })
@@ -87,9 +90,11 @@ export function createAccountRouter(db: Db): Router {
       const patch = req.body as z.infer<typeof profilePatchSchema>;
       const userId = req.user!.id;
       const userPatch = Object.fromEntries(
-        Object.entries({ fullName: patch.fullName, phone: patch.phone }).filter(
-          ([, value]) => value !== undefined,
-        ),
+        Object.entries({
+          fullName: patch.fullName,
+          nickname: patch.nickname,
+          phone: patch.phone,
+        }).filter(([, value]) => value !== undefined),
       );
       if (Object.keys(userPatch).length > 0) {
         await db
@@ -122,6 +127,7 @@ export function createAccountRouter(db: Db): Router {
           id: users.id,
           email: users.email,
           fullName: users.fullName,
+          nickname: users.nickname,
           phone: users.phone,
           role: users.role,
         })

@@ -21,13 +21,16 @@ import {
   type CursorPayload,
 } from '../../../core/http/cursor.js';
 import { AuditService } from '../../audit/application/AuditService.js';
+import { rawRows } from '../../../database/drizzle/mssqlResult.js';
 import { generateAlias, aliasSeedFor } from './alias.js';
+import { buildLastMessagePreview } from './chatPreview.js';
 import {
   assertCanMessageInThread,
   assertThreadShape,
   resolveSenderRole,
   resolveThreadAccess,
   resolveUnreadBucket,
+  resolveReadBucket,
   type ChatSenderRole,
   type ChatThreadKind,
   type ThreadAccess,
@@ -98,6 +101,14 @@ export interface ChatThreadWithNames extends ChatThreadRecord {
   clientName: string | null;
   counselorName: string | null;
   supervisorName: string | null;
+  /**
+   * Preview tin nhắn cuối (tối đa 80 ký tự) — `null` khi thread chưa có tin.
+   *
+   * Additive field: FE dùng để hiển thị dòng preview trong hộp thư.
+   */
+  lastMessagePreview: string | null;
+  /** Vai trò người gửi tin nhắn cuối — để FE biết có prefix "Bạn: " hay không. */
+  lastMessageSenderRole: ChatSenderRole | null;
 }
 
 /** Message chat — shape tương đương entity `ChatMessage` cũ. */
@@ -297,6 +308,16 @@ export class ChatService {
   /**
    * Gan ten that (client / bac si / giam sat vien) vao thread.
    *
+   * ## QUY TAC HIEN THI TEN TRONG CHAT
+   *
+   * Trong hộp chat KHONG bao giờ hiển thị tên phap lý:
+   *  - `clientName` = bien danh (nickname) cua client, fallback `null`.
+   *  - `counselorName` = bien danh cua bac si, fallback `null`.
+   *  - `supervisorName` = bien danh cua giam sat vien, fallback `null`.
+   *
+   * FE tu quyet dinh fallback theo vai tro (alias / chuc danh) — xem
+   * `features/chat/domain/threadParticipants.js`.
+   *
    * Query rieng bang `IN (...)` thay vi join — driver MSSQL cua Drizzle 1.0 RC
    * khong cho `.top()` sau join, ma `listThreads` can `.top()` de phan trang.
    */
@@ -310,17 +331,82 @@ export class ChatService {
     const nameById = new Map<string, string>();
     if (ids.size > 0) {
       const rows = await this.db
-        .select({ id: users.id, fullName: users.fullName })
+        .select({ id: users.id, nickname: users.nickname })
         .from(users)
         .where(inArray(users.id, [...ids]));
-      for (const r of rows) nameById.set(r.id, r.fullName);
+      for (const r of rows) {
+        // Chat chi dung BIET DANH — tên phap ly KHONG duoc lo ra.
+        // Khong co nickname → `null` → FE fallback sang alias/chuc danh.
+        nameById.set(r.id, r.nickname ?? '');
+      }
     }
-    return threads.map((t) => ({
-      ...t,
-      clientName: nameById.get(t.clientId) ?? null,
-      counselorName: t.counselorId ? (nameById.get(t.counselorId) ?? null) : null,
-      supervisorName: t.supervisorId ? (nameById.get(t.supervisorId) ?? null) : null,
-    }));
+
+    // Preview tin nhắn cuoi — 1 query cho TAT CA thread ids (khong N+1).
+    const previews = await this.lastMessagePreviews(threads.map((t) => t.id));
+
+    return threads.map((t) => {
+      const preview = previews.get(t.id);
+      // Nickname rỗng → `null` để FE fallback sang alias/chức danh.
+      const clientName = nameById.get(t.clientId) || null;
+      const counselorName = t.counselorId ? (nameById.get(t.counselorId) || null) : null;
+      const supervisorName = t.supervisorId ? (nameById.get(t.supervisorId) || null) : null;
+      return {
+        ...t,
+        clientName,
+        counselorName,
+        supervisorName,
+        lastMessagePreview: preview?.preview ?? null,
+        lastMessageSenderRole: preview?.senderRole ?? null,
+      };
+    });
+  }
+
+  /**
+   * Preview tin nhan cuoi cho nhieu thread — 1 query duy nhat.
+   *
+   * Dung `ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY created_at DESC)`
+   * de lay tin moi nhat cua moi thread trong 1 lan quet bang.
+   *
+   * @param threadIds
+   * @returns Map<threadId, { preview: string|null, senderRole: ChatSenderRole|null }>
+   */
+  private async lastMessagePreviews(
+    threadIds: string[],
+  ): Promise<Map<string, { preview: string | null; senderRole: ChatSenderRole | null }>> {
+    const resultMap = new Map<
+      string,
+      { preview: string | null; senderRole: ChatSenderRole | null }
+    >();
+    if (threadIds.length === 0) return resultMap;
+
+    const ids = threadIds.map((id) => sql`${id}`);
+    const result = await this.db.execute(sql`
+      SELECT thread_id, body, ciphertext, sender_role
+      FROM (
+        SELECT
+          thread_id,
+          body,
+          ciphertext,
+          sender_role,
+          ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY created_at DESC, id DESC) AS rn
+        FROM chat_messages
+        WHERE deleted_at IS NULL AND thread_id IN (${sql.join(ids, sql`, `)})
+      ) ranked
+      WHERE rn = 1
+    `);
+
+    for (const row of rawRows<{
+      thread_id: string;
+      body: string | null;
+      ciphertext: Buffer | null;
+      sender_role: string;
+    }>(result)) {
+      resultMap.set(row.thread_id, {
+        preview: buildLastMessagePreview({ body: row.body, ciphertext: row.ciphertext }),
+        senderRole: (row.sender_role as ChatSenderRole) ?? null,
+      });
+    }
+    return resultMap;
   }
 
   /**
@@ -478,8 +564,10 @@ export class ChatService {
    * Danh dau thread la da doc boi user.
    * - Reset unread count ve 0.
    * - Set read_at cho cac message chua doc.
+   *
+   * @returns ISO string — thoi diem da doc, de FE bo tick "da xem" ngay.
    */
-  async markRead(threadId: string, userId: string, role?: string): Promise<void> {
+  async markRead(threadId: string, userId: string, role?: string): Promise<string> {
     const thread = await this.findThreadById(threadId);
     if (!thread) {
       throw new AppError(ERROR_CODES.NOT_FOUND, 'Thread không tồn tại');
@@ -488,12 +576,16 @@ export class ChatService {
     if (!access) {
       throw new AppError(ERROR_CODES.FORBIDDEN, 'Bạn không phải thành viên của thread này');
     }
-    // Nguoi quan sat doc KHONG duoc danh dau "da doc" thay thanh vien that.
-    if (access === 'observer') return;
     const now = new Date().toISOString();
 
-    // Reset unread count cua phia doc
-    const bucket = resolveUnreadBucket(thread, userId);
+    // Nguoi quan sat doc KHONG duoc danh dau "da doc" thay thanh vien that.
+    if (access === 'observer') return now;
+
+    // Reset unread count cua phia doc — dung bucket THEO VAI TRO NGUOI DOC.
+    // Bug cu: `resolveUnreadBucket` tra 'client' cho moi reader khac client →
+    // supervisor doc lai xoá counter cua client va KHONG bao gio xoá
+    // `counselor_unread_count` → badge cua bac si ket.
+    const bucket = resolveReadBucket(thread, userId);
     if (bucket === 'client') {
       await this.db
         .update(chatThreads)
@@ -518,6 +610,8 @@ export class ChatService {
           isNull(chatMessages.deletedAt),
         ),
       );
+
+    return now;
   }
 
   /**

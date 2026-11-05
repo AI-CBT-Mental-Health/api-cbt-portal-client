@@ -31,6 +31,7 @@ import {
   type ChatViewerRole,
 } from '../domain/chatService.js';
 import { resolveThreadAccess } from '../domain/chatSupervision.js';
+import { getPresence } from '../infrastructure/presenceStore.js';
 import {
   addSystemEvent,
   getSystemEvents,
@@ -255,6 +256,45 @@ export function createChatRouter(db: Db): Router {
   );
 
   /**
+   * GET /api/v1/chat/threads/:id/presence
+   * Trạng thái online của các thành viên thread (trừ người đang xem).
+   */
+  router.get(
+    '/threads/:id/presence',
+    requireAuth,
+    THREAD_MEMBER,
+    validate({ params: threadIdParam }),
+    asyncHandler(async (req, res) => {
+      const { id: userId, role } = req.user!;
+      const { id } = req.params as z.infer<typeof threadIdParam>;
+
+      const { thread } = await chatService.assertCanRead(id, userId, role);
+
+      // Thành viên thread (bỏ qua null id) — loại trừ người đang xem.
+      const peers: { userId: string; role: string; online: boolean; lastSeenAt: string | null }[] =
+        [];
+      const members: { userId: string; role: string }[] = [
+        { userId: thread.clientId, role: 'client' },
+      ];
+      if (thread.counselorId) members.push({ userId: thread.counselorId, role: 'counselor' });
+      if (thread.supervisorId) members.push({ userId: thread.supervisorId, role: 'supervisor' });
+
+      for (const member of members) {
+        if (!member.userId || member.userId === userId) continue;
+        const snapshot = getPresence(member.userId);
+        peers.push({
+          userId: member.userId,
+          role: member.role,
+          online: snapshot.online,
+          lastSeenAt: snapshot.lastSeenAt,
+        });
+      }
+
+      res.json({ peers });
+    }),
+  );
+
+  /**
    * POST /api/v1/chat/threads/:id/read
    * Danh dau thread la da doc.
    */
@@ -386,14 +426,20 @@ interface SerializedThread {
   createdAt: string;
   updatedAt: string;
   /**
-   * Tên thật của client — CHỈ trả cho nhân viên (bác sĩ/giám sát/admin).
-   * Client không cần (là chính họ). NULL với client.
+   * Tên hiển thị của các bên trong chat — LUÔN LÀ BIỆT DANH (nickname).
+   *
+   * Tên pháp lý KHÔNG bao giờ được trả cho hộp chat (mọi vai trò). Khi user
+   * chưa đặt biệt danh → `null` và FE fallback sang alias/chức danh.
    */
   clientName: string | null;
   counselorName: string | null;
   supervisorName: string | null;
   /** `member` = được gửi tin; `observer` = supervisor/admin chỉ đọc. */
   access: 'member' | 'observer';
+  /** Preview tin nhắn cuối (≤ 80 ký tự) — `null` khi thread chưa có tin. */
+  lastMessagePreview: string | null;
+  /** Vai trò người gửi tin nhắn cuối — FE dùng để prefix "Bạn: ". */
+  lastMessageSenderRole: 'client' | 'counselor' | 'supervisor' | null;
 }
 
 interface SerializedMessage {
@@ -424,12 +470,22 @@ function serializeThreadFor(
     counselorName: t.counselorName,
     supervisorName: t.supervisorName,
     access: resolveThreadAccess(t, viewerId, viewerRole) ?? 'observer',
+    lastMessagePreview: t.lastMessagePreview,
+    lastMessageSenderRole: t.lastMessageSenderRole,
   };
 }
 
 function serializeThread(
   t: ChatThreadRecord,
-): Omit<SerializedThread, 'clientName' | 'counselorName' | 'supervisorName' | 'access'> {
+): Omit<
+  SerializedThread,
+  | 'clientName'
+  | 'counselorName'
+  | 'supervisorName'
+  | 'access'
+  | 'lastMessagePreview'
+  | 'lastMessageSenderRole'
+> {
   return {
     id: t.id,
     clientId: t.clientId,
