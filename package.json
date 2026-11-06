@@ -22,7 +22,6 @@
     "seed:accounts": "tsx --env-file=.env.development src/database/seeds/seed-demo-users.ts",
     "seed:counselors": "tsx --env-file=.env.development src/database/seeds/seed-counselors.ts",
     "db:clear": "tsx --env-file=.env.development src/database/cli/db-clear.ts",
-    "db:clean": "npm run db:clear",
     "chat:wipe-plaintext": "tsx --env-file=.env.development src/database/cli/wipe-legacy-plaintext-chat.ts",
     "db:reset": "tsx --env-file=.env.development src/database/cli/db-reset.ts",
     "db:pull": "drizzle-kit pull",
