@@ -42,7 +42,7 @@ import {
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
-import { maskFullName } from '../../../core/format/identityMask.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import {
   assertCanCancel,
@@ -190,14 +190,31 @@ export function createConnectionRequestsRouter(db: Db): Router {
     };
   };
 
-  /** Tên counselor (nếu còn). */
-  const findUserFullName = async (userId: string): Promise<string | null> => {
+  /**
+   * Tên hiển thị của user theo góc nhìn client.
+   *
+   * Client KHÔNG BAO GIỜ được thấy tên pháp lý của therapist — chỉ thấy
+   * `Biệt danh (@mã định danh)`. `Họ + ***` không phân biệt được hai người
+   * trùng họ nên đã bị thay bằng format có mã định danh.
+   */
+  const findUserDisplayIdentity = async (userId: string): Promise<string | null> => {
     const rows = await db
-      .select({ fullName: users.fullName })
+      .select({ nickname: users.nickname, uniqueCode: users.uniqueCode })
       .top(1)
       .from(users)
       .where(and(eq(users.id, userId), isNull(users.deletedAt)));
-    return rows[0]?.fullName ?? null;
+    const found = rows[0];
+    if (!found) return null;
+    return formatDisplayIdentity(found.nickname, found.uniqueCode);
+  };
+
+  /**
+   * Tên hiển thị của chính người gọi (dùng khi tạo alert/nội dung gửi cho
+   * bên đối diện). Không dùng `req.user.fullName` vì đó là tên pháp lý —
+   * client không được thấy tên thật của bác sĩ.
+   */
+  const findCallerDisplayIdentity = async (userId: string): Promise<string | null> => {
+    return findUserDisplayIdentity(userId);
   };
 
   /**
@@ -306,13 +323,16 @@ export function createConnectionRequestsRouter(db: Db): Router {
       });
 
       // Alert cho counselor biet co yeu cau moi.
+      // Tên người gọi phải là BIỆT DANH + mã định danh — therapist không
+      // được thấy tên pháp lý của client.
+      const clientDisplayName = (await findCallerDisplayIdentity(req.user!.id)) ?? 'Bệnh nhân';
       await db.insert(alerts).values({
         id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         clientId,
         counselorId: body.counselorId,
         severity: 'medium',
         type: 'connection_request',
-        title: `${req.user!.fullName} muon ket noi`,
+        title: `${clientDisplayName} muon ket noi`,
         description: body.message ?? null,
         triggeredAt: now,
         status: 'pending',
@@ -349,6 +369,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
         .select({
           request: connectionRequests,
           counselorName: users.fullName,
+          counselorNickname: users.nickname,
+          counselorUniqueCode: users.uniqueCode,
         })
         .from(connectionRequests)
         .innerJoin(users, eq(users.id, connectionRequests.counselorId))
@@ -358,12 +380,12 @@ export function createConnectionRequestsRouter(db: Db): Router {
         .orderBy(desc(connectionRequests.createdAt));
 
       // Map ra shape gon cho FE.
-      // Client xem request cua minh: counselor name phai duoc mask, khong
-      // tra email/phone/avatar vi client chi duoc lien lac qua chat noi bo.
+      // Client xem request cua minh: ten hien thi la `Bien danh (@ma)` — KHONG
+      // phai ten phap ly (dau cho client lien lac ngoai he thong qua kenh nay).
       const items = rows.map((row) => ({
         id: row.request.id,
         counselorId: row.request.counselorId,
-        counselorName: maskFullName(row.counselorName ?? null),
+        counselorName: formatDisplayIdentity(row.counselorNickname, row.counselorUniqueCode),
         status: row.request.status,
         origin: row.request.origin ?? 'client',
         message: row.request.message ?? null,
@@ -420,6 +442,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
           request: connectionRequests,
           clientName: users.fullName,
           clientEmail: users.email,
+          clientNickname: users.nickname,
+          clientUniqueCode: users.uniqueCode,
           // Sort key dạng text thô — cursor mang chuỗi này để so sánh
           // chính xác tới 100ns (xem `core/http/cursor.ts`).
           sortKey: datetimeSortKey(connectionRequests.createdAt),
@@ -434,7 +458,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const hasMore = rows.length > q.limit;
       const pageRows = hasMore ? rows.slice(0, q.limit) : rows;
 
-      // Therapist chi nen thay ten client da mask; supervisor/admin thay full
+      // Therapist chi thay `Bien danh (@ma)`; supervisor/admin thay full
       // vi ho can de quan ly/triage.
       const viewerRole = req.user!.role;
       const isStaff = viewerRole === 'admin' || viewerRole === 'supervisor';
@@ -459,10 +483,10 @@ export function createConnectionRequestsRouter(db: Db): Router {
           terminatedBy: row.request.terminatedBy ?? null,
         };
         if (isStaff) return base;
-        // Therapist xem inbox: chi thay ten mask + khong co email.
+        // Therapist xem inbox: chi thay `Bien danh (@ma)` + khong co email.
         return {
           ...base,
-          clientName: maskFullName(row.clientName ?? null),
+          clientName: formatDisplayIdentity(row.clientNickname, row.clientUniqueCode),
           clientEmail: null,
         };
       });
@@ -723,7 +747,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       }
 
       // 5. Alert cho client biet da duyet.
-      const counselorName = (await findUserFullName(request.counselorId)) ?? 'Tham vấn viên';
+      const counselorName = (await findUserDisplayIdentity(request.counselorId)) ?? 'Tham vấn viên';
       await db.insert(alerts).values({
         id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         clientId: request.clientId,
@@ -998,7 +1022,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       }
 
       // 5. Alert cho client.
-      const counselorName = (await findUserFullName(request.counselorId)) ?? 'Tham vấn viên';
+      const counselorName = (await findUserDisplayIdentity(request.counselorId)) ?? 'Tham vấn viên';
       await db.insert(alerts).values({
         id: `al-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         clientId: request.clientId,
@@ -1146,7 +1170,9 @@ export function createConnectionRequestsRouter(db: Db): Router {
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
 
       const nowIso = new Date().toISOString();
-      const counselorName = (await findUserFullName(request.counselorId)) ?? req.user!.fullName;
+      // Tên counselor đưa vào response/alert cho client — phải là biệt danh
+      // + mã định danh, không phải tên pháp lý.
+      const counselorName = (await findUserDisplayIdentity(request.counselorId)) ?? 'Tham vấn viên';
 
       // 1. Request -> accepted.
       await db
@@ -1277,7 +1303,9 @@ export function createConnectionRequestsRouter(db: Db): Router {
             counselorId: request.counselorId,
             counselorName,
             clientId: request.clientId,
-            clientName: req.user!.fullName, // tên người gọi accept (counselor), dùng làm fallback
+            // Tên người gọi accept là counselor; tên client dùng cho lịch là
+            // biệt danh + mã định danh của chính client đó.
+            clientName: (await findUserDisplayIdentity(request.clientId)) ?? 'Bệnh nhân',
             proposedAt: request.proposedAt ? new Date(request.proposedAt) : null,
             horizonDays: 14,
             notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
@@ -1391,7 +1419,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
+          counselorName: (await findUserDisplayIdentity(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           sessionId: updated!.sessionId,
@@ -1441,7 +1469,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
       // nữa trong danh sách gợi ý (§6.2). Xoá cache ranking tương ứng.
       await invalidateMatchCache(request.clientId);
 
-      const counselorName = (await findUserFullName(request.counselorId)) ?? req.user!.fullName;
+      // Tên counselor đưa vào alert cho client — biệt danh + mã định danh.
+      const counselorName = (await findUserDisplayIdentity(request.counselorId)) ?? 'Tham vấn viên';
 
       // Alert cho client biet bi tu choi + ly do.
       await db.insert(alerts).values({
@@ -1478,7 +1507,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
+          counselorName: (await findUserDisplayIdentity(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           declineReason: updated!.declineReason,
@@ -1530,7 +1559,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
+          counselorName: (await findUserDisplayIdentity(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           terminateReason: updated!.terminateReason,
@@ -1629,7 +1658,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
         request: {
           id: updated!.id,
           counselorId: updated!.counselorId,
-          counselorName: (await findUserFullName(updated!.counselorId)) ?? null,
+          counselorName: (await findUserDisplayIdentity(updated!.counselorId)) ?? null,
           status: updated!.status,
           respondedAt: updated!.respondedAt,
           terminateReason: updated!.terminateReason,

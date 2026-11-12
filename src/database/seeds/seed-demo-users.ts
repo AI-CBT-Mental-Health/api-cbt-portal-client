@@ -65,6 +65,7 @@ export async function ensureDemoUsers(
       email: users.email,
       fullName: users.fullName,
       nickname: users.nickname,
+      uniqueCode: users.uniqueCode,
       role: users.role,
       status: users.status,
       avatar: users.avatar,
@@ -104,6 +105,7 @@ export async function ensureDemoUsers(
         passwordHash: hashValue,
         fullName: account.fullName,
         nickname: account.nickname,
+        uniqueCode: account.uniqueCode,
         role: account.role,
         status: 'active',
         joinedAt: now,
@@ -120,6 +122,7 @@ export async function ensureDemoUsers(
       current.email !== account.email ||
       current.fullName !== account.fullName ||
       current.nickname !== account.nickname ||
+      current.uniqueCode !== account.uniqueCode ||
       current.role !== account.role ||
       current.status !== 'active' ||
       current.avatar !== account.avatar;
@@ -131,6 +134,7 @@ export async function ensureDemoUsers(
           email: account.email,
           fullName: account.fullName,
           nickname: account.nickname,
+          uniqueCode: account.uniqueCode,
           role: account.role,
           status: 'active',
           avatar: account.avatar,

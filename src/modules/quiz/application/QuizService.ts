@@ -37,6 +37,7 @@ import {
 } from '../../../database/drizzle/schema.js';
 import { gradeQuiz } from '../domain/grader.js';
 import { FE_COURSE_ID_ALIASES } from '../domain/quizCourseAliases.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 
 /** Row `quizzes` đọc từ DB. */
 export type QuizRow = typeof quizzes.$inferSelect;
@@ -212,12 +213,39 @@ export class QuizService {
         : [];
     const titleById = new Map(titleRows.map((t) => [t.id, t.title]));
 
+    // `quiz_assignments.client_name` là cột denormalized, ghi lúc giao bài.
+    // Có thể chứa tên pháp lý (dữ liệu cũ) — luôn tra lại tên hiển thị
+    // `Biệt danh (@mã định danh)` từ `users` để không lộ tên thật.
+    const clientIds = [
+      ...new Set(assignmentRows.map((a: QuizAssignmentRow) => a.clientId).filter(Boolean)),
+    ];
+    const displayNameByClientId = await this.displayNamesByUserId(clientIds);
+
     return assignmentRows.map((assignment: QuizAssignmentRow) => ({
       ...assignment,
+      clientName: displayNameByClientId.get(assignment.clientId) ?? assignment.clientName,
       // Dịch slug ngắn của FE sang id curriculum đầy đủ.
       courseId: FE_COURSE_ID_ALIASES[assignment.courseId ?? ''] ?? assignment.courseId,
       quizTitle: titleById.get(assignment.quizId) ?? null,
     }));
+  }
+
+  /**
+   * Map `userId` → tên hiển thị `Biệt danh (@mã định danh)`.
+   *
+   * Dùng cho mọi nơi hiển thị tên bệnh nhân — bác sĩ không được thấy tên
+   * pháp lý, chỉ thấy biệt danh kèm mã định danh để phân biệt người trùng
+   * biệt danh.
+   */
+  private async displayNamesByUserId(userIds: string[]): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db
+      .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
+      .from(users)
+      .where(and(inArray(users.id, userIds), isNull(users.deletedAt)));
+    return new Map(
+      rows.map((row) => [row.id, formatDisplayIdentity(row.nickname, row.uniqueCode)]),
+    );
   }
 
   /** Chi tiết 1 bài đã gán (kèm quiz + các lần làm). */
@@ -247,7 +275,13 @@ export class QuizService {
     const quiz = await this.findQuiz(assignment.quizId);
 
     const attempts = await this.listAttempts(id);
-    return { assignment, quiz, attempts };
+
+    // `client_name` denormalized có thể chứa tên pháp lý (dữ liệu cũ) —
+    // thay bằng tên hiển thị `Biệt danh (@mã định danh)`.
+    const displayNameByClientId = await this.displayNamesByUserId([assignment.clientId]);
+    const clientName = displayNameByClientId.get(assignment.clientId) ?? assignment.clientName;
+
+    return { assignment: { ...assignment, clientName }, quiz, attempts };
   }
 
   /**
@@ -290,8 +324,7 @@ export class QuizService {
     const maxScore = questions.reduce((sum, q) => sum + q.points, 0);
 
     const now = Date.now();
-    const courseId =
-      FE_COURSE_ID_ALIASES[params.courseId ?? ''] ?? params.courseId ?? null;
+    const courseId = FE_COURSE_ID_ALIASES[params.courseId ?? ''] ?? params.courseId ?? null;
 
     return withTx(async (tx) => {
       const rows = await tx
@@ -348,11 +381,9 @@ export class QuizService {
 
     const quiz = await this.findQuiz(assignment.quizId);
     const questions = await this.listQuestions(assignment.quizId);
-    const result = gradeQuiz(
-      questions.map(toGraderQuestion),
-      params.answers,
-      { passingScore: quiz?.passingScore ?? 70 },
-    );
+    const result = gradeQuiz(questions.map(toGraderQuestion), params.answers, {
+      passingScore: quiz?.passingScore ?? 70,
+    });
 
     const now = new Date().toISOString();
     const attemptId = `qat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -374,7 +405,13 @@ export class QuizService {
     // Assignment giữ điểm % để danh sách bài nhanh.
     await this.db
       .update(quizAssignments)
-      .set({ status: 'completed', score: result.percent, maxScore: 100, completedAt: now, updatedAt: now })
+      .set({
+        status: 'completed',
+        score: result.percent,
+        maxScore: 100,
+        completedAt: now,
+        updatedAt: now,
+      })
       .where(eq(quizAssignments.id, assignment.id));
 
     const reveal = quiz?.showFeedback !== 'never';
@@ -410,8 +447,7 @@ export class QuizService {
   ): Promise<GradedAttemptView | { result: null; attemptCount: 0 }> {
     const detail = await this.getAssignment(assignmentId, actor);
     const attempts = [...detail.attempts].sort(
-      (a, b) =>
-        new Date(b.submittedAt ?? 0).getTime() - new Date(a.submittedAt ?? 0).getTime(),
+      (a, b) => new Date(b.submittedAt ?? 0).getTime() - new Date(a.submittedAt ?? 0).getTime(),
     );
     const latest = attempts[0] ?? null;
 
@@ -421,11 +457,9 @@ export class QuizService {
     }
 
     const questions = await this.listQuestions(detail.assignment.quizId);
-    const graded = gradeQuiz(
-      questions.map(toGraderQuestion),
-      parseJsonObject(latest.responses),
-      { passingScore: detail.quiz?.passingScore ?? 70 },
-    );
+    const graded = gradeQuiz(questions.map(toGraderQuestion), parseJsonObject(latest.responses), {
+      passingScore: detail.quiz?.passingScore ?? 70,
+    });
     const reveal = detail.quiz?.showFeedback !== 'never';
 
     return {

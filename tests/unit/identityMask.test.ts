@@ -94,6 +94,9 @@ describe('maskCounselorForAudience', () => {
   const counselor = {
     id: 'u-2',
     fullName: 'Phạm Hoàng Sơn',
+    nickname: 'Cô Linh',
+    uniqueCode: '@co-linh-2m8q',
+    displayName: 'Cô Linh (@co-linh-2m8q)',
     email: 'son@example.com',
     phone: '0901234567',
     avatar: 'avatars/abc',
@@ -108,14 +111,27 @@ describe('maskCounselorForAudience', () => {
     }
   });
 
-  it('client thấy masked', () => {
+  it('client thấy `Biệt danh (@mã)` — không phải tên pháp lý đã mask', () => {
     const out = maskCounselorForAudience(counselor, 'client');
-    expect(out.fullName).toBe('Phạm H**** S**');
+    // `Họ + ***` không phân biệt được hai người trùng họ → dùng biệt danh
+    // kèm mã định danh unique.
+    expect(out.fullName).toBe('Cô Linh (@co-linh-2m8q)');
     expect(out.email).toBeNull();
     expect(out.phone).toBeNull();
     expect(out.avatar).toBeNull();
     expect(out.responseTime).toBeNull();
     expect(out.location).toBe('TP. HCM');
+  });
+
+  it('client không thấy tên pháp lý ở bất kỳ field nào', () => {
+    const out = maskCounselorForAudience(counselor, 'client');
+    expect(JSON.stringify(out)).not.toContain('Phạm Hoàng Sơn');
+  });
+
+  it('thiếu `displayName` thì fallback sang biệt danh', () => {
+    const { displayName: _drop, ...withoutDisplayName } = counselor;
+    const out = maskCounselorForAudience(withoutDisplayName, 'client');
+    expect(out.fullName).toBe('Cô Linh');
   });
 
   it('therapist xem hồ sơ counselor khác vẫn thấy đầy đủ', () => {

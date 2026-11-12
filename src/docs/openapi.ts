@@ -44,17 +44,19 @@ const arrayOf = (ref: string) => ({
   properties: { items: { type: 'array', items: { $ref: ref } } },
 });
 
-const clinicalResource = (
-  name: string,
-  entityRef: string,
-  writeRoles: string[],
-) => ({
+const clinicalResource = (name: string, entityRef: string, writeRoles: string[]) => ({
   get: {
     tags: ['Clinical'],
     summary: `Danh sach ${name} cua client`,
     security: [{ bearerAuth: [] }],
     parameters: [
-      { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Client id' },
+      {
+        name: 'id',
+        in: 'path',
+        required: true,
+        schema: { type: 'string' },
+        description: 'Client id',
+      },
     ],
     responses: { 200: okJson(arrayOf(entityRef)), 401: errorResponse, 404: errorResponse },
   },
@@ -64,10 +66,20 @@ const clinicalResource = (
     description: `Chi role ${writeRoles.join(', ')} duoc ghi du lieu lam sang nay.`,
     security: [{ bearerAuth: [] }],
     parameters: [
-      { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Client id' },
+      {
+        name: 'id',
+        in: 'path',
+        required: true,
+        schema: { type: 'string' },
+        description: 'Client id',
+      },
     ],
     requestBody: jsonBody({ type: 'object', additionalProperties: true }),
-    responses: { 201: okJson({ $ref: entityRef }, 'Da tao'), 403: errorResponse, 422: errorResponse },
+    responses: {
+      201: okJson({ $ref: entityRef }, 'Da tao'),
+      403: errorResponse,
+      422: errorResponse,
+    },
   },
 });
 
@@ -199,7 +211,8 @@ export const openApiSpec: OpenApiSpec = {
           severity: { $ref: '#/components/schemas/Severity' },
           crisis: {
             type: 'boolean',
-            description: 'true khi cau 9 > 0. Provider Guide: bat buoc can thi\u1ec7p khu ng hoang.',
+            description:
+              'true khi cau 9 > 0. Provider Guide: bat buoc can thi\u1ec7p khu ng hoang.',
           },
           responseRate: { type: 'number' },
           items: { type: 'array', items: { type: 'object' } },
@@ -282,11 +295,26 @@ export const openApiSpec: OpenApiSpec = {
       ProblemListItem: { type: 'object', additionalProperties: true },
     },
     responses: {
-      BadRequest: { description: 'Yeu cau khong hop le', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      Unauthorized: { description: 'Chua xac thuc hoac token het han', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      Forbidden: { description: 'Khong du quyen cho role hien tai', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      NotFound: { description: 'Khong tim thay tai nguyen', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
-      Conflict: { description: 'Xung dot du lieu', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+      BadRequest: {
+        description: 'Yeu cau khong hop le',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      Unauthorized: {
+        description: 'Chua xac thuc hoac token het han',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      Forbidden: {
+        description: 'Khong du quyen cho role hien tai',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      NotFound: {
+        description: 'Khong tim thay tai nguyen',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      Conflict: {
+        description: 'Xung dot du lieu',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
     },
   },
   paths: {
@@ -295,7 +323,8 @@ export const openApiSpec: OpenApiSpec = {
       post: {
         tags: ['Auth'],
         summary: 'Dang ky tai khoan moi',
-        description: 'Chi cho phep `client` hoac `therapist`. Supervisor/admin chi duoc tao qua seed.',
+        description:
+          'Chi cho phep `client` hoac `therapist`. Supervisor/admin chi duoc tao qua seed.',
         requestBody: jsonBody({ $ref: '#/components/schemas/RegisterRequest' }),
         responses: {
           201: okJson({ $ref: '#/components/schemas/AuthResult' }, 'Da tao'),
@@ -352,7 +381,11 @@ export const openApiSpec: OpenApiSpec = {
 
     // ─── Health ──────────────────────────────────────────────────────
     '/health': {
-      get: { tags: ['Health'], summary: 'Liveness', responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Health'],
+        summary: 'Liveness',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
     '/health/ready': {
       get: {
@@ -364,7 +397,11 @@ export const openApiSpec: OpenApiSpec = {
 
     // ─── Content (20 resource) ───────────────────────────────────────
     '/articles': {
-      get: { tags: ['Content'], summary: 'Danh sach bai viet', responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Content'],
+        summary: 'Danh sach bai viet',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
     '/courses': {
       get: {
@@ -402,15 +439,32 @@ export const openApiSpec: OpenApiSpec = {
             originalPrice: { type: 'string', nullable: true },
             category: { type: 'string', nullable: true },
             level: { type: 'string', nullable: true },
-            duration: { type: 'string', nullable: true, description: 'Ghi vao cot `duration_label`' },
-            sessions: { type: 'integer', nullable: true, description: 'Ghi vao cot `session_count`' },
+            duration: {
+              type: 'string',
+              nullable: true,
+              description: 'Ghi vao cot `duration_label`',
+            },
+            sessions: {
+              type: 'integer',
+              nullable: true,
+              description: 'Ghi vao cot `session_count`',
+            },
             outcomes: { type: 'array', items: { type: 'string' }, nullable: true },
             certificate: { type: 'boolean', default: false },
             featured: { type: 'boolean', default: false },
-            counselorId: { type: 'string', nullable: true, description: 'Ghi vao cot `marketing_counselor_id`' },
+            counselorId: {
+              type: 'string',
+              nullable: true,
+              description: 'Ghi vao cot `marketing_counselor_id`',
+            },
           },
         }),
-        responses: { 201: okJson({ type: 'object' }, 'Da tao'), 401: errorResponse, 403: errorResponse, 422: errorResponse },
+        responses: {
+          201: okJson({ type: 'object' }, 'Da tao'),
+          401: errorResponse,
+          403: errorResponse,
+          422: errorResponse,
+        },
       },
     },
     '/content-admin/courses/{id}': {
@@ -424,7 +478,13 @@ export const openApiSpec: OpenApiSpec = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: jsonBody({ type: 'object', additionalProperties: true }),
-        responses: { 200: okJson({ type: 'object' }), 401: errorResponse, 403: errorResponse, 404: errorResponse, 422: errorResponse },
+        responses: {
+          200: okJson({ type: 'object' }),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          422: errorResponse,
+        },
       },
       delete: {
         tags: ['Content'],
@@ -432,28 +492,117 @@ export const openApiSpec: OpenApiSpec = {
         description: 'Soft delete — dat `deleted_at`. Khoa da enroll van giu du lieu.',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 204: { description: 'Da xoa' }, 401: errorResponse, 403: errorResponse, 404: errorResponse },
+        responses: {
+          204: { description: 'Da xoa' },
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+        },
+      },
+    },
+    '/content-admin/courses/bulk-delete': {
+      post: {
+        tags: ['Content'],
+        summary: 'Xoa mem hang loat khoa hoc landing',
+        description: [
+          'Soft delete nhieu khoa hoc landing trong MOT request.',
+          'Dung 1 request thay vi N request `DELETE /{id}`: `clinicalLimiter` cho phep 30 req / 15 phut,',
+          'goi N lan se cham tran va bi 429 giua chung, de lai trang thai nua doi.',
+          'Ghi MOT audit record cho ca batch (`entity_id = "bulk:<count>"`, danh sach id trong `metadata`).',
+          'Chi doc va xoa row `is_listing = 1`. Id da xoa truoc do bi bo qua (idempotent).',
+        ].join('\n'),
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['ids'],
+          properties: {
+            ids: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 200,
+              items: { type: 'string', minLength: 1 },
+            },
+          },
+        }),
+        responses: {
+          204: { description: 'Da xoa' },
+          401: errorResponse,
+          403: errorResponse,
+          422: errorResponse,
+        },
       },
     },
     '/crisis-resources': {
-      get: { tags: ['Content'], summary: 'Duong day khan cap', responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Content'],
+        summary: 'Duong day khan cap',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
     '/handouts': {
-      get: { tags: ['Content'], summary: '18 worksheet/form tu Provider Guide', responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Content'],
+        summary: '18 worksheet/form tu Provider Guide',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
     '/question-bank': {
-      get: { tags: ['Content'], summary: 'Ngan hang cau hoi global', responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Content'],
+        summary: 'Ngan hang cau hoi global',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
-    '/faq': { get: { tags: ['Content'], summary: 'Cau hoi thuong gap', responses: { 200: okJson({ type: 'object' }) } } },
-    '/how-it-works': { get: { tags: ['Content'], summary: 'Quy trinh 4 buoc', responses: { 200: okJson({ type: 'object' }) } } },
-    '/partners': { get: { tags: ['Content'], summary: 'Doi tac', responses: { 200: okJson({ type: 'object' }) } } },
-    '/stats': { get: { tags: ['Content'], summary: 'Chi so nen tang', responses: { 200: okJson({ type: 'object' }) } } },
-    '/testimonials': { get: { tags: ['Content'], summary: 'Cam nhan benh nhan', responses: { 200: okJson({ type: 'object' }) } } },
-    '/admins': { get: { tags: ['Content'], summary: 'Danh sach admin', responses: { 200: okJson({ type: 'object' }) } } },
+    '/faq': {
+      get: {
+        tags: ['Content'],
+        summary: 'Cau hoi thuong gap',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/how-it-works': {
+      get: {
+        tags: ['Content'],
+        summary: 'Quy trinh 4 buoc',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/partners': {
+      get: {
+        tags: ['Content'],
+        summary: 'Doi tac',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/stats': {
+      get: {
+        tags: ['Content'],
+        summary: 'Chi so nen tang',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/testimonials': {
+      get: {
+        tags: ['Content'],
+        summary: 'Cam nhan benh nhan',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/admins': {
+      get: {
+        tags: ['Content'],
+        summary: 'Danh sach admin',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
 
     // ─── Counselors ──────────────────────────────────────────────────
     '/counselors': {
-      get: { tags: ['Counselors'], summary: 'Danh sach chuyen vien', responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Counselors'],
+        summary: 'Danh sach chuyen vien',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
     '/counselors/match/ranked': {
       get: {
@@ -485,17 +634,63 @@ export const openApiSpec: OpenApiSpec = {
     },
 
     // ─── Clinical ────────────────────────────────────────────────────
-    '/clients/{id}/phq9': clinicalResource('PHQ-9 assessments', '#/components/schemas/Phq9Assessment', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/gad7': clinicalResource('GAD-7 assessments', '#/components/schemas/Gad7Assessment', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/suicide-risk': clinicalResource('C-SSRS assessments', '#/components/schemas/SuicideRiskAssessment', ['therapist', 'supervisor', 'admin']),
-    '/clients/{id}/thought-records': clinicalResource('Thought records', '#/components/schemas/ThoughtRecord', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/abc-records': clinicalResource('ABC records', '#/components/schemas/AbcRecord', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/behavioral-activations': clinicalResource('Behavioral activation', '#/components/schemas/BehavioralActivation', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/mood-logs': clinicalResource('Mood logs', '#/components/schemas/MoodLog', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/problem-solving': clinicalResource('SOLVED records', '#/components/schemas/ProblemSolvingRecord', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/relaxation': clinicalResource('Relaxation logs', '#/components/schemas/RelaxationPracticeLog', ['client', 'therapist', 'supervisor', 'admin']),
-    '/clients/{id}/case-conceptualization': clinicalResource('Case conceptualization', '#/components/schemas/CaseConceptualization', ['therapist', 'supervisor', 'admin']),
-    '/clients/{id}/problem-list': clinicalResource('Problem list', '#/components/schemas/ProblemListItem', ['therapist', 'supervisor', 'admin']),
+    '/clients/{id}/phq9': clinicalResource(
+      'PHQ-9 assessments',
+      '#/components/schemas/Phq9Assessment',
+      ['client', 'therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/gad7': clinicalResource(
+      'GAD-7 assessments',
+      '#/components/schemas/Gad7Assessment',
+      ['client', 'therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/suicide-risk': clinicalResource(
+      'C-SSRS assessments',
+      '#/components/schemas/SuicideRiskAssessment',
+      ['therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/thought-records': clinicalResource(
+      'Thought records',
+      '#/components/schemas/ThoughtRecord',
+      ['client', 'therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/abc-records': clinicalResource('ABC records', '#/components/schemas/AbcRecord', [
+      'client',
+      'therapist',
+      'supervisor',
+      'admin',
+    ]),
+    '/clients/{id}/behavioral-activations': clinicalResource(
+      'Behavioral activation',
+      '#/components/schemas/BehavioralActivation',
+      ['client', 'therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/mood-logs': clinicalResource('Mood logs', '#/components/schemas/MoodLog', [
+      'client',
+      'therapist',
+      'supervisor',
+      'admin',
+    ]),
+    '/clients/{id}/problem-solving': clinicalResource(
+      'SOLVED records',
+      '#/components/schemas/ProblemSolvingRecord',
+      ['client', 'therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/relaxation': clinicalResource(
+      'Relaxation logs',
+      '#/components/schemas/RelaxationPracticeLog',
+      ['client', 'therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/case-conceptualization': clinicalResource(
+      'Case conceptualization',
+      '#/components/schemas/CaseConceptualization',
+      ['therapist', 'supervisor', 'admin'],
+    ),
+    '/clients/{id}/problem-list': clinicalResource(
+      'Problem list',
+      '#/components/schemas/ProblemListItem',
+      ['therapist', 'supervisor', 'admin'],
+    ),
 
     '/clients/{id}/phq9/score': {
       post: {
@@ -503,9 +698,7 @@ export const openApiSpec: OpenApiSpec = {
         summary: 'Cham diem PHQ-9',
         description: 'Tra ve score, severity, va `crisis=true` khi cau 9 > 0.',
         security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
-        ],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: jsonBody({
           type: 'object',
           required: ['answers'],
@@ -588,7 +781,12 @@ export const openApiSpec: OpenApiSpec = {
 
     // ─── Treatment ───────────────────────────────────────────────────
     '/curricula': {
-      get: { tags: ['Treatment'], summary: 'Danh sach curriculum', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Treatment'],
+        summary: 'Danh sach curriculum',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
       post: {
         tags: ['Treatment'],
         summary: 'Tao curriculum rieng (counselor)',
@@ -597,11 +795,30 @@ export const openApiSpec: OpenApiSpec = {
         responses: { 201: okJson({ type: 'object' }), 403: errorResponse },
       },
     },
-    '/curricula/templates': { get: { tags: ['Treatment'], summary: 'Curriculum mau', responses: { 200: okJson({ type: 'object' }) } } },
-    '/curricula/recommended': {
-      get: { tags: ['Treatment'], summary: 'Goi y curriculum (diem severity 40 + specialty 30 + pop 20 + format 10)', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } },
+    '/curricula/templates': {
+      get: {
+        tags: ['Treatment'],
+        summary: 'Curriculum mau',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
-    '/curricula/{id}': { get: { tags: ['Treatment'], summary: 'Chi tiet curriculum', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: okJson({ type: 'object' }), 404: errorResponse } } },
+    '/curricula/recommended': {
+      get: {
+        tags: ['Treatment'],
+        summary: 'Goi y curriculum (diem severity 40 + specialty 30 + pop 20 + format 10)',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/curricula/{id}': {
+      get: {
+        tags: ['Treatment'],
+        summary: 'Chi tiet curriculum',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: okJson({ type: 'object' }), 404: errorResponse },
+      },
+    },
     '/curricula/{id}/next': {
       get: {
         tags: ['Treatment'],
@@ -616,27 +833,115 @@ export const openApiSpec: OpenApiSpec = {
       },
     },
     '/curricula/enroll': {
-      post: { tags: ['Treatment'], summary: 'Keo lai benh nhan vao curriculum', security: [{ bearerAuth: [] }], requestBody: jsonBody({ type: 'object', required: ['curriculumId', 'clientId'], properties: { curriculumId: { type: 'string' }, clientId: { type: 'string' }, counselorId: { type: 'string' } } }), responses: { 201: okJson({ type: 'object' }) } },
+      post: {
+        tags: ['Treatment'],
+        summary: 'Keo lai benh nhan vao curriculum',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['curriculumId', 'clientId'],
+          properties: {
+            curriculumId: { type: 'string' },
+            clientId: { type: 'string' },
+            counselorId: { type: 'string' },
+          },
+        }),
+        responses: { 201: okJson({ type: 'object' }) },
+      },
     },
 
     // ─── Schedule ────────────────────────────────────────────────────
     '/schedule/sessions': {
-      get: { tags: ['Schedule'], summary: 'Lich buoi hen', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } },
-      post: { tags: ['Schedule'], summary: 'Dat lich moi (ho tro lap lai)', security: [{ bearerAuth: [] }], requestBody: jsonBody({ type: 'object', required: ['scheduledAt'], properties: { scheduledAt: { type: 'string', format: 'date-time' }, clientId: { type: 'string' }, counselorId: { type: 'string' }, recurringRuleId: { type: 'string' } } }), responses: { 201: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Schedule'],
+        summary: 'Lich buoi hen',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+      post: {
+        tags: ['Schedule'],
+        summary: 'Dat lich moi (ho tro lap lai)',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['scheduledAt'],
+          properties: {
+            scheduledAt: { type: 'string', format: 'date-time' },
+            clientId: { type: 'string' },
+            counselorId: { type: 'string' },
+            recurringRuleId: { type: 'string' },
+          },
+        }),
+        responses: { 201: okJson({ type: 'object' }) },
+      },
     },
     '/schedule/sessions/{id}': {
-      patch: { tags: ['Schedule'], summary: 'Chinh lich', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: jsonBody({ type: 'object', additionalProperties: true }), responses: { 200: okJson({ type: 'object' }), 404: errorResponse } },
-      delete: { tags: ['Schedule'], summary: 'Huy lich (soft delete)', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 204: { description: 'Da huy' } } },
+      patch: {
+        tags: ['Schedule'],
+        summary: 'Chinh lich',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: jsonBody({ type: 'object', additionalProperties: true }),
+        responses: { 200: okJson({ type: 'object' }), 404: errorResponse },
+      },
+      delete: {
+        tags: ['Schedule'],
+        summary: 'Huy lich (soft delete)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 204: { description: 'Da huy' } },
+      },
     },
-    '/schedule/recurring-rules': { get: { tags: ['Schedule'], summary: 'Quy tac lap lai', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
+    '/schedule/recurring-rules': {
+      get: {
+        tags: ['Schedule'],
+        summary: 'Quy tac lap lai',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
 
     // ─── Quiz ────────────────────────────────────────────────────────
     '/quizzes': {
-      get: { tags: ['Quiz'], summary: 'Danh sach quiz', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } },
-      post: { tags: ['Quiz'], summary: 'Tao quiz kem 14 loai cau', security: [{ bearerAuth: [] }], requestBody: jsonBody({ type: 'object', additionalProperties: true }), responses: { 201: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Quiz'],
+        summary: 'Danh sach quiz',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+      post: {
+        tags: ['Quiz'],
+        summary: 'Tao quiz kem 14 loai cau',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ type: 'object', additionalProperties: true }),
+        responses: { 201: okJson({ type: 'object' }) },
+      },
     },
-    '/quizzes/assignments': { get: { tags: ['Quiz'], summary: 'Bai duoc gan', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
-    '/quizzes/assign': { post: { tags: ['Quiz'], summary: 'Gan bai cho client', security: [{ bearerAuth: [] }], requestBody: jsonBody({ type: 'object', required: ['quizId', 'clientId'], properties: { quizId: { type: 'string' }, clientId: { type: 'string' }, dueDate: { type: 'string', format: 'date-time' } } }), responses: { 201: okJson({ type: 'object' }) } } },
+    '/quizzes/assignments': {
+      get: {
+        tags: ['Quiz'],
+        summary: 'Bai duoc gan',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/quizzes/assign': {
+      post: {
+        tags: ['Quiz'],
+        summary: 'Gan bai cho client',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['quizId', 'clientId'],
+          properties: {
+            quizId: { type: 'string' },
+            clientId: { type: 'string' },
+            dueDate: { type: 'string', format: 'date-time' },
+          },
+        }),
+        responses: { 201: okJson({ type: 'object' }) },
+      },
+    },
     '/quizzes/{id}': {
       get: {
         tags: ['Quiz'],
@@ -664,55 +969,183 @@ export const openApiSpec: OpenApiSpec = {
     },
 
     // ─── Crisis ──────────────────────────────────────────────────────
-    '/crisis/hotlines': { get: { tags: ['Crisis'], summary: 'Duong day khan cap (public)', responses: { 200: okJson({ type: 'object' }) } } },
-    '/crisis/note': { get: { tags: ['Crisis'], summary: 'Canh bao: Brief CBT khong phai can thi\u1ec7p khu ng hoang', responses: { 200: okJson({ type: 'object' }) } } },
+    '/crisis/hotlines': {
+      get: {
+        tags: ['Crisis'],
+        summary: 'Duong day khan cap (public)',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/crisis/note': {
+      get: {
+        tags: ['Crisis'],
+        summary: 'Canh bao: Brief CBT khong phai can thi\u1ec7p khu ng hoang',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
     '/crisis/detect': {
       post: {
         tags: ['Crisis'],
         summary: 'Quet noi dung de phat hien khung hoang',
         description: 'Quet keyword co dau tieng Viet. Severity `high` -> `hardBlock=true`.',
         security: [{ bearerAuth: [] }],
-        requestBody: jsonBody({ type: 'object', required: ['text'], properties: { text: { type: 'string' }, location: { type: 'string' } } }),
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['text'],
+          properties: { text: { type: 'string' }, location: { type: 'string' } },
+        }),
         responses: { 200: okJson({ $ref: '#/components/schemas/CrisisDetection' }) },
       },
     },
     '/crisis/safety-plan': {
-      post: { tags: ['Crisis'], summary: 'Tao Safety Plan', security: [{ bearerAuth: [] }], requestBody: jsonBody({ $ref: '#/components/schemas/SafetyPlan' }), responses: { 201: okJson({ type: 'object' }) } },
+      post: {
+        tags: ['Crisis'],
+        summary: 'Tao Safety Plan',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({ $ref: '#/components/schemas/SafetyPlan' }),
+        responses: { 201: okJson({ type: 'object' }) },
+      },
     },
     '/crisis/safety-plan/{id}': {
-      put: { tags: ['Crisis'], summary: 'Chinh sua Safety Plan', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: jsonBody({ type: 'object', additionalProperties: true }), responses: { 200: okJson({ type: 'object' }) } },
+      put: {
+        tags: ['Crisis'],
+        summary: 'Chinh sua Safety Plan',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: jsonBody({ type: 'object', additionalProperties: true }),
+        responses: { 200: okJson({ type: 'object' }) },
+      },
     },
 
     // ─── Alerts ──────────────────────────────────────────────────────
     '/alerts': {
-      get: { tags: ['Alerts'], summary: 'Danh sach canh bao', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } },
-      post: { tags: ['Alerts'], summary: 'Tao canh bao thu cong', security: [{ bearerAuth: [] }], requestBody: jsonBody({ type: 'object', required: ['title'], properties: { title: { type: 'string' }, severity: { type: 'string', enum: ['low', 'medium', 'high'] }, clientId: { type: 'string' } } }), responses: { 201: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Alerts'],
+        summary: 'Danh sach canh bao',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+      post: {
+        tags: ['Alerts'],
+        summary: 'Tao canh bao thu cong',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['title'],
+          properties: {
+            title: { type: 'string' },
+            severity: { type: 'string', enum: ['low', 'medium', 'high'] },
+            clientId: { type: 'string' },
+          },
+        }),
+        responses: { 201: okJson({ type: 'object' }) },
+      },
     },
     '/alerts/{id}': {
-      get: { tags: ['Alerts'], summary: 'Chi tiet canh bao', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: okJson({ type: 'object' }) } },
+      get: {
+        tags: ['Alerts'],
+        summary: 'Chi tiet canh bao',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
       patch: {
         tags: ['Alerts'],
         summary: 'Triage canh bao (chi supervisor + admin)',
         description: 'Dong alert bat buoc co `resolutionNotes`.',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        requestBody: jsonBody({ type: 'object', required: ['status'], properties: { status: { type: 'string', enum: ['pending', 'acknowledged', 'resolved', 'dismissed'] }, resolutionNotes: { type: 'string' } } }),
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['status'],
+          properties: {
+            status: { type: 'string', enum: ['pending', 'acknowledged', 'resolved', 'dismissed'] },
+            resolutionNotes: { type: 'string' },
+          },
+        }),
         responses: { 200: okJson({ type: 'object' }), 422: errorResponse },
       },
     },
-    '/alerts/stats/triage': { get: { tags: ['Alerts'], summary: 'Thong ke triage', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
+    '/alerts/stats/triage': {
+      get: {
+        tags: ['Alerts'],
+        summary: 'Thong ke triage',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
 
     // ─── Audit ───────────────────────────────────────────────────────
-    '/audit': { get: { tags: ['Audit'], summary: 'Doc audit trail', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
-    '/audit/entities/{entity}/{entityId}': { get: { tags: ['Audit'], summary: 'Lich su mot record', security: [{ bearerAuth: [] }], parameters: [{ name: 'entity', in: 'path', required: true, schema: { type: 'string' } }, { name: 'entityId', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: okJson({ type: 'object' }) } } },
+    '/audit': {
+      get: {
+        tags: ['Audit'],
+        summary: 'Doc audit trail',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/audit/entities/{entity}/{entityId}': {
+      get: {
+        tags: ['Audit'],
+        summary: 'Lich su mot record',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'entity', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'entityId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
 
     // ─── Dashboard ───────────────────────────────────────────────────
-    '/dashboard/stats': { get: { tags: ['Dashboard'], summary: 'Chi so public', responses: { 200: okJson({ type: 'object' }) } } },
-    '/dashboard/client': { get: { tags: ['Dashboard'], summary: 'Chi so cua client hien tai', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
-    '/dashboard/therapist': { get: { tags: ['Dashboard'], summary: 'Danh sach client duoc giao', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
-    '/dashboard/supervisor': { get: { tags: ['Dashboard'], summary: 'Tong quan toan he thong', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
-    '/dashboard/client/{id}': { get: { tags: ['Dashboard'], summary: 'Chi tiet client + xu huong PHQ-9', security: [{ bearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: okJson({ type: 'object' }) } } },
-    '/dashboard/cohorts': { get: { tags: ['Dashboard'], summary: 'Phan bo muc do + thong ke quiz', security: [{ bearerAuth: [] }], responses: { 200: okJson({ type: 'object' }) } } },
+    '/dashboard/stats': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Chi so public',
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/dashboard/client': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Chi so cua client hien tai',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/dashboard/therapist': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Danh sach client duoc giao',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/dashboard/supervisor': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Tong quan toan he thong',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/dashboard/client/{id}': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Chi tiet client + xu huong PHQ-9',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
+    '/dashboard/cohorts': {
+      get: {
+        tags: ['Dashboard'],
+        summary: 'Phan bo muc do + thong ke quiz',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: okJson({ type: 'object' }) },
+      },
+    },
   },
 };
 

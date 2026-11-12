@@ -24,6 +24,7 @@ import {
   users,
 } from '../../src/database/drizzle/schema.js';
 import { AuthService } from '../../src/modules/auth/application/AuthService.js';
+import { UniqueCodeService } from '../../src/modules/identity/application/UniqueCodeService.js';
 import { hashPassword } from '../../src/modules/auth/application/password.js';
 
 describe('Pha 4 — auth (Drizzle)', () => {
@@ -64,6 +65,8 @@ describe('Pha 4 — auth (Drizzle)', () => {
       email: EMAIL,
       passwordHash: await hashPassword(PASSWORD),
       fullName: 'Nguyen Van Auth',
+      nickname: 'Bông',
+      uniqueCode: `@${id.replace(/[^a-z0-9]/gi, '').slice(0, 24)}`,
       role: 'client',
       status: 'active',
       failedLoginAttempts: 0,
@@ -80,12 +83,13 @@ describe('Pha 4 — auth (Drizzle)', () => {
     const db = await getDb();
     await cleanup();
     try {
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
       const result = await service.register(
         {
           email: EMAIL,
           password: PASSWORD,
           fullName: 'Nguyen Van Auth',
+          nickname: 'Bông',
           role: 'client',
         },
         { ipAddress: '127.0.0.1', userAgent: 'vitest' },
@@ -93,12 +97,15 @@ describe('Pha 4 — auth (Drizzle)', () => {
 
       expect(result.user.email).toBe(EMAIL);
       expect(result.user.role).toBe('client');
+      expect(result.user.nickname).toBe('Bông');
+      expect(result.user.uniqueCode).toMatch(/^@/);
       expect(result.accessToken).toBeTruthy();
       expect(result.refreshToken).toBeTruthy();
 
       const dbRows = await db.select().from(users).where(eq(users.email, EMAIL));
       expect(dbRows).toHaveLength(1);
       expect(dbRows[0]!.failedLoginAttempts).toBe(0);
+      expect(dbRows[0]!.uniqueCode).toBe(result.user.uniqueCode);
 
       const profiles = await db
         .select()
@@ -128,12 +135,13 @@ describe('Pha 4 — auth (Drizzle)', () => {
     const db = await getDb();
     await cleanup();
     try {
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
       const result = await service.register(
         {
           email: EMAIL,
           password: PASSWORD,
           fullName: 'Therapist Auth',
+          nickname: 'Cô Linh',
           role: 'therapist',
         },
         {},
@@ -160,9 +168,12 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-dup');
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
       await expect(
-        service.register({ email: EMAIL, password: PASSWORD, fullName: 'x', role: 'client' }, {}),
+        service.register(
+          { email: EMAIL, password: PASSWORD, fullName: 'x', nickname: 'Bông', role: 'client' },
+          {},
+        ),
       ).rejects.toMatchObject({ status: 409 });
     } finally {
       await cleanup();
@@ -175,7 +186,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-login');
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
 
       await expect(service.login(EMAIL, 'SaiMatKhau', {})).rejects.toMatchObject({
         status: 401,
@@ -194,7 +205,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-lock');
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
 
       // 5 lần sai — ngưỡng mặc định của `MAX_LOGIN_ATTEMPTS`.
       for (let i = 0; i < 5; i += 1) {
@@ -220,7 +231,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-ok', { failedLoginAttempts: 2 });
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
 
       const result = await service.login(EMAIL, PASSWORD, {});
       expect(result.accessToken).toBeTruthy();
@@ -239,7 +250,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-inactive', { status: 'inactive' });
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
 
       await expect(service.login(EMAIL, PASSWORD, {})).rejects.toMatchObject({ status: 403 });
     } finally {
@@ -253,7 +264,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-refresh');
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
 
       const first = await service.login(EMAIL, PASSWORD, {});
       const second = await service.refresh(first.refreshToken, {});
@@ -283,7 +294,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-logout');
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
 
       const result = await service.login(EMAIL, PASSWORD, {});
       await service.logout(result.refreshToken);
@@ -308,7 +319,7 @@ describe('Pha 4 — auth (Drizzle)', () => {
     await cleanup();
     try {
       await seedUser('u-auth-test-me');
-      const service = new AuthService(db);
+      const service = new AuthService(db, new UniqueCodeService(db));
 
       const me = await service.me('u-auth-test-me');
       expect(me.id).toBe('u-auth-test-me');

@@ -22,6 +22,14 @@ export const registerSchema = z.object({
   email: z.string().email('Email khong hop le').max(255).toLowerCase().trim(),
   password: passwordSchema,
   fullName: z.string().min(2, 'Ho ten toi thieu 2 ky tu').max(255).trim(),
+  /**
+   * Bien danh — BAT BUOC.
+   *
+   * Ten hien thi duy nhat cua mot user voi ben doi dien (client <-> therapist).
+   * Co the trung giua cac user; phan biet bang `unique_code` (ma dinh danh
+   * toan cuc, sinh o server).
+   */
+  nickname: z.string().trim().min(2, 'Bien danh toi thieu 2 ky tu').max(100),
   phone: z.string().max(20).optional(),
   role: selfRegisterRole.default('client'),
   // Thong tin lam sang ban dau

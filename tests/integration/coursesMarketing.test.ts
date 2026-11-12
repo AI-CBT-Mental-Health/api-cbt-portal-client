@@ -18,7 +18,7 @@
  * Chạy: npx vitest run --project integration tests/integration/coursesMarketing.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, isNull, like } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like } from 'drizzle-orm';
 import request from 'supertest';
 
 import { ensureDatabase, closeDatabase, buildApp, PREFIX } from './harness.js';
@@ -64,6 +64,10 @@ describe('Khoá học landing — CRUD admin (treatment_curricula.is_listing = 1
       email: ADMIN_EMAIL,
       passwordHash: await hashPassword(ADMIN_PASSWORD),
       fullName: 'Courses Admin Test',
+
+      nickname: 'Test 1',
+
+      uniqueCode: '@courses-admin-te-1x',
       role: 'admin',
       status: 'active',
       failedLoginAttempts: 0,
@@ -178,14 +182,13 @@ describe('Khoá học landing — CRUD admin (treatment_curricula.is_listing = 1
     expect(created.status).toBe(201);
     const id = created.body.id as string;
 
-    const updated = await agent.put(`${PREFIX}/content-admin/courses/${id}`).send({ title: 'Khoá mới' });
+    const updated = await agent
+      .put(`${PREFIX}/content-admin/courses/${id}`)
+      .send({ title: 'Khoá mới' });
     expect(updated.status).toBe(200);
 
     const db = await getDb();
-    const rows = await db
-      .select()
-      .from(treatmentCurricula)
-      .where(eq(treatmentCurricula.id, id));
+    const rows = await db.select().from(treatmentCurricula).where(eq(treatmentCurricula.id, id));
     const row = rows[0]!;
     expect(row.title).toBe('Khoá mới');
     expect(row.isListing).toBe(true);
@@ -208,7 +211,9 @@ describe('Khoá học landing — CRUD admin (treatment_curricula.is_listing = 1
       .send({ title: 'Khoá', outcomes: ['x', 'y'] });
     const id = created.body.id as string;
 
-    const updated = await agent.put(`${PREFIX}/content-admin/courses/${id}`).send({ title: 'Khoá 2' });
+    const updated = await agent
+      .put(`${PREFIX}/content-admin/courses/${id}`)
+      .send({ title: 'Khoá 2' });
     expect(updated.status).toBe(200);
     expect(Array.isArray(updated.body.outcomes)).toBe(true);
     expect(updated.body.outcomes).toEqual(['x', 'y']);
@@ -243,7 +248,9 @@ describe('Khoá học landing — CRUD admin (treatment_curricula.is_listing = 1
       updatedAt: now,
     } as never);
 
-    const res = await agent.put(`${PREFIX}/content-admin/courses/${clinicalId}`).send({ title: 'Cố sửa' });
+    const res = await agent
+      .put(`${PREFIX}/content-admin/courses/${clinicalId}`)
+      .send({ title: 'Cố sửa' });
     expect(res.status).toBe(404);
 
     const rows = await db
@@ -267,10 +274,7 @@ describe('Khoá học landing — CRUD admin (treatment_curricula.is_listing = 1
     expect(del.status).toBe(204);
 
     const db = await getDb();
-    const rows = await db
-      .select()
-      .from(treatmentCurricula)
-      .where(eq(treatmentCurricula.id, id));
+    const rows = await db.select().from(treatmentCurricula).where(eq(treatmentCurricula.id, id));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.deletedAt).not.toBeNull();
 
@@ -316,9 +320,7 @@ describe('Khoá học landing — CRUD admin (treatment_curricula.is_listing = 1
     const rows = await db
       .select()
       .from(treatmentCurricula)
-      .where(
-        and(eq(treatmentCurricula.id, clinicalId), isNull(treatmentCurricula.deletedAt)),
-      );
+      .where(and(eq(treatmentCurricula.id, clinicalId), isNull(treatmentCurricula.deletedAt)));
     expect(rows).toHaveLength(1);
   });
 
@@ -328,10 +330,56 @@ describe('Khoá học landing — CRUD admin (treatment_curricula.is_listing = 1
     await seedAdmin();
     const agent = await loginAgent();
 
-    const res = await agent.put(`${PREFIX}/content-admin/courses/${TEST_PREFIX}khong-ton-tai`).send({
-      title: 'X',
-    });
+    const res = await agent
+      .put(`${PREFIX}/content-admin/courses/${TEST_PREFIX}khong-ton-tai`)
+      .send({
+        title: 'X',
+      });
     expect(res.status).toBe(404);
+  });
+
+  it('POST /bulk-delete → soft delete nhiều khoá học trong 1 request', async () => {
+    if (!dbOk) return;
+    await cleanupAll();
+    await seedAdmin();
+    const agent = await loginAgent();
+
+    const ids: string[] = [];
+    for (const title of ['A', 'B', 'C']) {
+      const created = await agent.post(`${PREFIX}/content-admin/courses`).send({ title });
+      expect(created.status).toBe(201);
+      ids.push(created.body.id as string);
+    }
+
+    const res = await agent.post(`${PREFIX}/content-admin/courses/bulk-delete`).send({ ids });
+    expect(res.status).toBe(204);
+
+    const db = await getDb();
+    const rows = await db
+      .select()
+      .from(treatmentCurricula)
+      .where(and(inArray(treatmentCurricula.id, ids), isNull(treatmentCurricula.deletedAt)));
+    expect(rows).toHaveLength(0);
+
+    // Row vẫn còn trong DB, chỉ `deleted_at` được set.
+    const all = await db
+      .select()
+      .from(treatmentCurricula)
+      .where(inArray(treatmentCurricula.id, ids));
+    expect(all).toHaveLength(3);
+    for (const row of all) {
+      expect(row.deletedAt).not.toBeNull();
+    }
+  });
+
+  it('POST /bulk-delete với ids rỗng → 422 (không phải 404)', async () => {
+    if (!dbOk) return;
+    await cleanupAll();
+    await seedAdmin();
+    const agent = await loginAgent();
+
+    const res = await agent.post(`${PREFIX}/content-admin/courses/bulk-delete`).send({ ids: [] });
+    expect(res.status).toBe(422);
   });
 
   it('Không đăng nhập → 401 cho mọi endpoint ghi', async () => {

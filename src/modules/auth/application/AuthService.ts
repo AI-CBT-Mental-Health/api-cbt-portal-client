@@ -36,6 +36,7 @@ import { comparePassword, hashPassword } from './password.js';
 import type { RegisterInput } from '../presentation/schemas.js';
 import type { Role } from '../../../config/constants.js';
 import { type Db } from '../../../database/db.js';
+import { UniqueCodeService } from '../../identity/application/UniqueCodeService.js';
 import {
   clientProfiles,
   counselorProfiles,
@@ -47,6 +48,10 @@ export interface AuthUserResponse {
   id: string;
   email: string;
   fullName: string;
+  /** Biệt danh — tên hiển thị duy nhất cho bên đối diện. */
+  nickname: string;
+  /** Mã định danh toàn cục (`@bong-7x3k`) — phân biệt người trùng biệt danh. */
+  uniqueCode: string;
   role: Role;
   avatar?: string;
 }
@@ -67,11 +72,18 @@ export interface RequestContext {
 type UserRow = typeof users.$inferSelect;
 
 export class AuthService {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    private readonly uniqueCodes: UniqueCodeService,
+  ) {}
 
   /**
    * Đăng ký mới. Chỉ cho phép client | therapist (xem SELF_REGISTER_ROLES);
    * supervisor/admin chỉ được tạo qua seed.
+   *
+   * Biệt danh (`nickname`) là BẮT BUỘC — tên hiển thị duy nhất của user với
+   * bên đối diện. Mã định danh (`uniqueCode`) do server sinh, unique toàn hệ
+   * thống, để phân biệt hai người trùng biệt danh.
    */
   async register(input: RegisterInput, context: RequestContext): Promise<AuthResult> {
     const email = input.email.toLowerCase().trim();
@@ -82,12 +94,16 @@ export class AuthService {
 
     const now = new Date().toISOString();
     const id = `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const nickname = input.nickname.trim();
+    const uniqueCode = await this.uniqueCodes.generate(nickname);
 
     await this.db.transaction(async (tx) => {
       await tx.insert(users).values({
         id,
         email,
         fullName: input.fullName,
+        nickname,
+        uniqueCode,
         phone: input.phone ?? null,
         avatar: null,
         imagePublicId: null,
@@ -352,6 +368,8 @@ export class AuthService {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
+      nickname: user.nickname,
+      uniqueCode: user.uniqueCode,
       role: user.role as Role,
     };
     if (user.avatar) base.avatar = user.avatar;

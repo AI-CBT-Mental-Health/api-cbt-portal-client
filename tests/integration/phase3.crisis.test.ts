@@ -120,12 +120,12 @@ describe('Pha 3 — crisis (Drizzle)', () => {
   ];
 
   /**
- * Seed fixture hotline — **idempotent**.
- *
- * Dùng `MERGE`/`IF EXISTS` thay vì `INSERT` thẳng: lần chạy trước có thể đã
- * insert rồi fail giữa chừng (khiến `afterAll` không chạy), lần sau insert lại
- * sẽ vi phạm PRIMARY KEY. Phải chạy lại được bao nhiêu lần cũng được.
- */
+   * Seed fixture hotline — **idempotent**.
+   *
+   * Dùng `MERGE`/`IF EXISTS` thay vì `INSERT` thẳng: lần chạy trước có thể đã
+   * insert rồi fail giữa chừng (khiến `afterAll` không chạy), lần sau insert lại
+   * sẽ vi phạm PRIMARY KEY. Phải chạy lại được bao nhiêu lần cũng được.
+   */
   async function seedHotlines() {
     const db = await getDb();
     const now = new Date().toISOString();
@@ -198,13 +198,13 @@ describe('Pha 3 — crisis (Drizzle)', () => {
     const db = await getDb();
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${CLIENT}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${CLIENT}', GETDATE(), GETDATE(), '${CLIENT}@test.local', 'x', 'Bệnh nhân Crisis', 'client')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${CLIENT}', GETDATE(), GETDATE(), '${CLIENT}@test.local', 'x', 'Bệnh nhân Crisis', 'Test 1', CONCAT('@', REPLACE('${CLIENT}', '-', '')), 'client')`,
     );
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${COUNSELOR}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${COUNSELOR}', GETDATE(), GETDATE(), '${COUNSELOR}@test.local', 'x', 'Bác sĩ Crisis', 'therapist')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${COUNSELOR}', GETDATE(), GETDATE(), '${COUNSELOR}@test.local', 'x', 'Bác sĩ Crisis', 'Test 2', CONCAT('@', REPLACE('${COUNSELOR}', '-', '')), 'therapist')`,
     );
   }
 
@@ -409,16 +409,15 @@ describe('Pha 3 — crisis (Drizzle)', () => {
       await seedUsers();
       const service = new CrisisService(db);
 
-      const result = await detect(service, 'Tôi muốn tự tử', { actorId: CLIENT, actorRole: 'client' });
+      const result = await detect(service, 'Tôi muốn tự tử', {
+        actorId: CLIENT,
+        actorRole: 'client',
+      });
 
       expect(result.severity).toBe('high');
       expect(result.alertId).toBeTruthy();
 
-      const rows = await db
-        .select()
-        .top(1)
-        .from(alerts)
-        .where(eq(alerts.id, result.alertId!));
+      const rows = await db.select().top(1).from(alerts).where(eq(alerts.id, result.alertId!));
 
       expect(rows).toHaveLength(1);
       expect(rows[0]?.clientId).toBe(CLIENT);
@@ -446,11 +445,7 @@ describe('Pha 3 — crisis (Drizzle)', () => {
       });
 
       expect(result.alertId).toBeTruthy();
-      const rows = await db
-        .select()
-        .top(1)
-        .from(alerts)
-        .where(eq(alerts.id, result.alertId!));
+      const rows = await db.select().top(1).from(alerts).where(eq(alerts.id, result.alertId!));
       expect(rows[0]?.clientId).toBeNull();
     } finally {
       await cleanup();
@@ -465,7 +460,10 @@ describe('Pha 3 — crisis (Drizzle)', () => {
       await seedUsers();
       const service = new CrisisService(db);
 
-      const none = await detect(service, 'Hôm nay trời đẹp', { actorId: CLIENT, actorRole: 'client' });
+      const none = await detect(service, 'Hôm nay trời đẹp', {
+        actorId: CLIENT,
+        actorRole: 'client',
+      });
       expect(none.severity).toBe('none');
       expect(none.alertId).toBeUndefined();
 
@@ -544,10 +542,7 @@ describe('Pha 3 — crisis (Drizzle)', () => {
 
       expect(second.plan.id).not.toBe(first.plan.id);
 
-      const active = await db
-        .select()
-        .from(safetyPlans)
-        .where(eq(safetyPlans.clientId, CLIENT));
+      const active = await db.select().from(safetyPlans).where(eq(safetyPlans.clientId, CLIENT));
       const activeRows = active.filter((r) => r.isActive);
       // Đúng 1 plan active — không phải 2.
       expect(activeRows).toHaveLength(1);
@@ -674,8 +669,8 @@ describe('Pha 3 — crisis (Drizzle)', () => {
       await seedUsers();
       await db.execute(
         `IF NOT EXISTS (SELECT 1 FROM users WHERE id = 'u-crisis-test-khac') ` +
-          `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-          `VALUES ('u-crisis-test-khac', GETDATE(), GETDATE(), 'khac@test.local', 'x', 'Người Khác', 'client')`,
+          `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+          `VALUES ('u-crisis-test-khac', GETDATE(), GETDATE(), 'khac@test.local', 'x', 'Người Khác', 'Test 3', CONCAT('@', REPLACE('u-crisis-test-khac', '-', '')), 'client')`,
       );
 
       const service = new CrisisService(db);

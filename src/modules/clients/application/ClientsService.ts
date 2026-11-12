@@ -47,6 +47,7 @@ import {
   type Hotline,
 } from '../../safety-plan/domain/safetyPlan.js';
 import { detectCrisis } from '../../crisis/domain/crisisDetector.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { assertCounselorCannotClaim, type ClaimActorRole } from '../domain/clientsRules.js';
 
 /**
@@ -62,8 +63,12 @@ export interface ClientListRow {
   id: string;
   email: string | null;
   fullName: string;
-  /** Biệt danh do bệnh nhân tự chọn — `null` nếu chưa đặt. */
-  nickname: string | null;
+  /** Biệt danh do bệnh nhân tự chọn. */
+  nickname: string;
+  /** Mã định danh toàn cục — phân biệt hai người trùng biệt danh. */
+  uniqueCode: string;
+  /** Tên hiển thị dựng sẵn: `Biệt danh (@mã)`. */
+  displayName: string;
   status: string;
   anonCode: string;
   phq9Score: number | null;
@@ -570,6 +575,7 @@ export class ClientsService {
         email: users.email,
         fullName: users.fullName,
         nickname: users.nickname,
+        uniqueCode: users.uniqueCode,
       })
       // `limit + 1` → dòng thừa biết ngay còn trang sau hay không.
       .top(top + 1)
@@ -586,7 +592,9 @@ export class ClientsService {
         id: u.id,
         email: u.email,
         fullName: u.fullName,
-        nickname: u.nickname ?? null,
+        nickname: u.nickname,
+        uniqueCode: u.uniqueCode,
+        displayName: formatDisplayIdentity(u.nickname, u.uniqueCode),
         status: profile?.status ?? 'active',
         anonCode: profile?.anonCode ?? '',
         phq9Score: profile?.phq9Score ?? null,

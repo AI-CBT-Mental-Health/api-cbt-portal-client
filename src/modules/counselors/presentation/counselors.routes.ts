@@ -105,6 +105,10 @@ function toPublicCounselor(
     profileId: p.profileId,
     userId: p.userId,
     fullName: p.fullName,
+    // Biệt danh + mã định danh — tên hiển thị cho client.
+    nickname: p.nickname,
+    uniqueCode: p.uniqueCode,
+    displayName: p.displayName,
     email: p.email,
     avatar: p.avatar,
     phone: p.phone,

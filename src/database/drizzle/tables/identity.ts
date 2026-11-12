@@ -43,10 +43,19 @@ export const users = mssqlTable(
     /**
      * Biệt danh do người dùng tự chọn.
      *
-     * NULL = chưa đặt → hiển thị tên thật (đã mask) hoặc alias tuỳ vai trò.
-     * Trong hộp chat, tên pháp lý KHÔNG bao giờ hiển thị — chỉ biệt danh.
+     * BẮT BUỘC (NOT NULL) — mọi tài khoản client | therapist | supervisor |
+     * admin đều phải có biệt danh ngay khi tạo. Tên pháp lý KHÔNG bao giờ
+     * hiển thị cho bên đối diện; biệt danh là tên hiển thị duy nhất.
      */
-    nickname: nvarchar({ length: 100 }),
+    nickname: nvarchar({ length: 100 }).notNull(),
+    /**
+     * Mã định danh toàn cục, kiểu handle TikTok (`@onoais`).
+     *
+     * Biệt danh CÓ THỂ trùng (hai người đều tên "Bông"), nên cần mã riêng để
+     * phân biệt. Mã này UNIQUE toàn hệ thống — mọi vai trò dùng chung một
+     * không gian, không tách client/therapist — và KHÔNG chứa PII.
+     */
+    uniqueCode: nvarchar('unique_code', { length: 32 }).notNull(),
     phone: nvarchar({ length: 20 }),
     avatar: nvarchar({ length: 500 }),
     imagePublicId: nvarchar('image_public_id', { length: 200 }),
@@ -71,6 +80,8 @@ export const users = mssqlTable(
     primaryKey({ columns: [table.id], name: 'PK_a3ffb1c0c8416b9fc6f907b7433' }),
     uniqueIndex('IDX_97672ac88f789774dd47f7c8be').on(table.email),
     unique('UQ_97672ac88f789774dd47f7c8be3').on(table.email),
+    uniqueIndex('IDX_users_unique_code').on(table.uniqueCode),
+    unique('UQ_users_unique_code').on(table.uniqueCode),
     check(
       'CK_users_role',
       sql`([role]='admin' OR [role]='supervisor' OR [role]='therapist' OR [role]='client')`,

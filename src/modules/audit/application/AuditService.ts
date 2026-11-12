@@ -13,6 +13,14 @@ export interface AuditStats {
   byEntity: Record<string, number>;
   topActors: { actorId: string; count: number }[];
   byDay: { date: string; count: number }[];
+  /**
+   * Mốc bắt đầu của cửa sổ 30 ngày (ISO) — dùng cho biểu đồ.
+   *
+   * `byDay` chỉ chứa những ngày CÓ dữ liệu. Client cần mốc này để zero-fill
+   * thành chuỗi ngày liên tục, và để hai bên không lệch nhau khi đổi số ngày
+   * hoặc khi request rơi qua đêm.
+   */
+  from: string;
 }
 
 /**
@@ -174,6 +182,7 @@ export class AuditService implements AuditRecorder {
         .filter((r): r is { actorId: string; cnt: number } => r.actorId !== null)
         .map((r) => ({ actorId: r.actorId, count: Number(r.cnt) })),
       byDay: byDayRows.map((r) => ({ date: r.date, count: Number(r.cnt) })),
+      from: thirtyDaysAgo,
     };
   }
 

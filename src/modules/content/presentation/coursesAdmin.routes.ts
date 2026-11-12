@@ -43,14 +43,14 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
-import { type Db } from '../../../database/db.js';
+import { type Db, withTx } from '../../../database/db.js';
 import { treatmentCurricula } from '../../../database/drizzle/schema.js';
 
 /** Chi quan tri vien va giam sat duoc sua noi dung dung chung. */
@@ -112,6 +112,19 @@ export const courseListingUpdateSchema = z
 /** Payload sau validate (create). */
 export type CourseListingPayload = z.infer<typeof courseListingPayloadSchema>;
 
+/**
+ * Body cho `POST /content-admin/courses/bulk-delete`.
+ *
+ * `.min(1)` — bắt buộc: `inArray` sinh SQL `IN (...)`, MSSQL không chấp nhận
+ * danh sách rỗng.
+ * `.max(200)` — chặn payload bị lạm dụng.
+ * `.strict()` — chặn mass-assignment (giống mọi schema ghi khác).
+ */
+const bulkDeleteSchema = z
+  .object({
+    ids: z.array(z.string().min(1)).min(1, 'Danh sach id khong duoc rong').max(200),
+  })
+  .strict();
 /** Row của bảng `treatment_curricula` (chỉ các cột route này dùng). */
 type ListingRow = {
   id: string;
@@ -358,6 +371,67 @@ export function createCoursesAdminRouter(db: Db): Router {
         entity: 'treatment_curricula',
         entityId: id,
         metadata: { listing: true },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      res.status(204).send();
+    }),
+  );
+
+  /**
+   * POST /bulk-delete — xoá hàng loạt chương trình landing (soft delete).
+   *
+   * VÌ SAO CẦN ENDPOINT RIÊNG thay vì FE gọi N lần `DELETE /:id`:
+   *  1. **Rate limit** — `clinicalLimiter` cho phép 30 req / 15 phút. Xoá 50
+   *     chương trình bằng 50 request sẽ chạm trần và bị 429 giữa chừa, để lại
+   *     trạng thái nửa vời. Một request bulk = một lần đếm.
+   *  2. **Audit trail** — mỗi lần xoá đơn lẻ tạo một audit row riêng, không
+   *     có bản ghi nào nói "admin X đã xoá 50 chương trình". Bulk ghi MỘT
+   *     record, đầy đủ danh sách id nằm trong `metadata`.
+   *  3. **All-or-nothing** — xoá trong transaction: hoặc xoá hết, hoặc không
+   *     xoá gì.
+   *
+   * VÌ SAO dùng `POST` chứ không phải `DELETE` với body:
+   *  - `DELETE` có body là pattern dễ vỡ qua proxy (body bị drop).
+   *  - Express match route theo thứ tự đăng ký: `/bulk-delete` phải đăng ký
+   *    TRƯỚC `/:id`, nếu không request sẽ bị route `:id` bắt mất với
+   *    `:id = "bulk-delete"`.
+   *
+   * `entity_id` là `nvarchar(64)` nên không lưu được danh sách id dài → đặt
+   * `entityId = "bulk:<count>"` và đưa ids đầy đủ vào `metadata`.
+   */
+  router.post(
+    '/bulk-delete',
+    requireAuth,
+    CONTENT_EDITOR,
+    clinicalLimiter,
+    validate({ body: bulkDeleteSchema }),
+    asyncHandler(async (req, res) => {
+      const ids = (req.body as { ids: string[] }).ids;
+      const now = new Date().toISOString();
+
+      // Soft delete 1 lần cho tat ca id — `IN (...)` de tranh N round-trip.
+      // `isNull(deletedAt)` bo qua id da xoa (idempotent).
+      await withTx(async (tx) => {
+        await tx
+          .update(treatmentCurricula)
+          .set({ deletedAt: now, updatedAt: now })
+          .where(
+            and(
+              inArray(treatmentCurricula.id, ids),
+              eq(treatmentCurricula.isListing, true),
+              isNull(treatmentCurricula.deletedAt),
+            ),
+          );
+      });
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'delete',
+        entity: 'treatment_curricula',
+        entityId: `bulk:${ids.length}`,
+        metadata: { ids, count: ids.length, listing: true },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });

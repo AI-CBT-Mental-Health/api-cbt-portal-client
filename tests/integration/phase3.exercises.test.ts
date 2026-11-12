@@ -28,7 +28,11 @@ import { eq, like, or } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb } from '../../src/database/db.js';
-import { curriculumSessions, exercises, treatmentCurricula } from '../../src/database/drizzle/schema.js';
+import {
+  curriculumSessions,
+  exercises,
+  treatmentCurricula,
+} from '../../src/database/drizzle/schema.js';
 import { ExerciseService } from '../../src/modules/exercises/application/ExerciseService.js';
 
 describe('Pha 3 — exercises (Drizzle)', () => {
@@ -107,18 +111,18 @@ describe('Pha 3 — exercises (Drizzle)', () => {
     // User tạm — chỉ tồn tại trong lúc test.
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${CLIENT}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${CLIENT}', GETDATE(), GETDATE(), 'ex-test-client@test.local', 'x', 'Ex Test Client', 'client')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${CLIENT}', GETDATE(), GETDATE(), 'ex-test-client@test.local', 'x', 'Ex Test Client', 'Test 1', CONCAT('@', REPLACE('${CLIENT}', '-', '')), 'client')`,
     );
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${OTHER_CLIENT}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${OTHER_CLIENT}', GETDATE(), GETDATE(), 'ex-test-other@test.local', 'x', 'Ex Test Other', 'client')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${OTHER_CLIENT}', GETDATE(), GETDATE(), 'ex-test-other@test.local', 'x', 'Ex Test Other', 'Test 2', CONCAT('@', REPLACE('${OTHER_CLIENT}', '-', '')), 'client')`,
     );
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${COUNSELOR}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${COUNSELOR}', GETDATE(), GETDATE(), 'ex-test-counselor@test.local', 'x', 'Ex Test Counselor', 'therapist')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${COUNSELOR}', GETDATE(), GETDATE(), 'ex-test-counselor@test.local', 'x', 'Ex Test Counselor', 'Test 3', CONCAT('@', REPLACE('${COUNSELOR}', '-', '')), 'therapist')`,
     );
 
     await db.insert(curriculumSessions).values({
@@ -131,9 +135,30 @@ describe('Pha 3 — exercises (Drizzle)', () => {
     });
 
     await db.insert(exercises).values([
-      { id: 'ex-test-assigned', clientId: CLIENT, title: 'Bài 1', status: 'assigned', createdAt: now, updatedAt: now },
-      { id: 'ex-test-submitted', clientId: CLIENT, title: 'Bài 2', status: 'submitted', createdAt: now, updatedAt: now },
-      { id: 'ex-test-other', clientId: OTHER_CLIENT, title: 'Bài của người khác', status: 'assigned', createdAt: now, updatedAt: now },
+      {
+        id: 'ex-test-assigned',
+        clientId: CLIENT,
+        title: 'Bài 1',
+        status: 'assigned',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'ex-test-submitted',
+        clientId: CLIENT,
+        title: 'Bài 2',
+        status: 'submitted',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'ex-test-other',
+        clientId: OTHER_CLIENT,
+        title: 'Bài của người khác',
+        status: 'assigned',
+        createdAt: now,
+        updatedAt: now,
+      },
     ]);
   }
 
@@ -240,7 +265,11 @@ describe('Pha 3 — exercises (Drizzle)', () => {
       expect(typeof submitted.answer).toBe('object');
 
       // Và DB thực sự lưu JSON string.
-      const raw = await db.select().top(1).from(exercises).where(eq(exercises.id, 'ex-test-assigned'));
+      const raw = await db
+        .select()
+        .top(1)
+        .from(exercises)
+        .where(eq(exercises.id, 'ex-test-assigned'));
       expect(typeof raw[0]?.answer).toBe('string');
       expect(JSON.parse(raw[0]?.answer ?? '{}')).toEqual(answer);
     } finally {
@@ -256,9 +285,9 @@ describe('Pha 3 — exercises (Drizzle)', () => {
       await seedFixtures();
       const service = new ExerciseService(db);
 
-      await expect(
-        service.submit('ex-test-other', CLIENT, { x: 1 }),
-      ).rejects.toMatchObject({ status: 403 });
+      await expect(service.submit('ex-test-other', CLIENT, { x: 1 })).rejects.toMatchObject({
+        status: 403,
+      });
     } finally {
       await cleanup();
     }

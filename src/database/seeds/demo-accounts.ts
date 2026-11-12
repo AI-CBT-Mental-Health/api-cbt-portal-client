@@ -27,8 +27,15 @@ export interface DemoAccount {
   /**
    * Biệt danh hiển thị trong hộp chat. Không phải pháp lý nên có thể đặt
    * bất kỳ — ví dụ client tự chọn 'Bông', tham vấn viên 'Cô Linh'.
+   *
+   * BẮT BUỘC — mọi user đều phải có biệt danh ngay từ lúc tạo.
    */
-  nickname: string | null;
+  nickname: string;
+  /**
+   * Mã định danh toàn cục (kiểu handle TikTok). Unique toàn hệ thống — phân
+   * biệt hai người trùng biệt danh. Không chứa PII.
+   */
+  uniqueCode: string;
   role: Role;
   /** Ảnh đại diện lấy từ bộ portrait do `media-generator` sinh sẵn. */
   avatar: string;
@@ -55,6 +62,7 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
     email: 'demo.client@cbt.vn',
     fullName: 'Nguyễn Minh Anh',
     nickname: 'Bông',
+    uniqueCode: '@bong-7x3k',
     role: 'client',
     avatar: '/api/v1/media/portraits/portrait-client-1.jpg',
   },
@@ -63,6 +71,7 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
     email: 'demo.therapist@cbt.vn',
     fullName: 'TS. Trần Thanh Hà',
     nickname: 'Cô Linh',
+    uniqueCode: '@co-linh-2m8q',
     role: 'therapist',
     avatar: '/api/v1/media/portraits/portrait-counselor-1.jpg',
   },
@@ -70,7 +79,8 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
     id: DEMO_SUPERVISOR_ID,
     email: 'demo.supervisor@cbt.vn',
     fullName: 'TS. Nguyễn Thu Hà',
-    nickname: null,
+    nickname: 'Cô Hà',
+    uniqueCode: '@co-ha-5t1v',
     role: 'supervisor',
     avatar: '/api/v1/media/portraits/portrait-counselor-2.jpg',
   },
@@ -78,7 +88,8 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
     id: DEMO_ADMIN_ID,
     email: 'demo.admin@cbt.vn',
     fullName: 'Admin Demo',
-    nickname: null,
+    nickname: 'Quản trị viên',
+    uniqueCode: '@quan-tri-vn-9k4d',
     role: 'admin',
     avatar: '/api/v1/media/portraits/portrait-client-2.jpg',
   },

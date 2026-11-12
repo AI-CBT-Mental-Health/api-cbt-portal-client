@@ -19,7 +19,6 @@ import { CLIENT_CURSOR_SCOPE } from '../application/ClientsService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
 import { AppError } from '../../../core/errors/AppError.js';
-import { maskFullName } from '../../../core/format/identityMask.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { registerClinicalResource } from './clinicalResource.js';
 import { ClientsService } from '../application/ClientsService.js';
@@ -226,7 +225,7 @@ export function createClientsRouter(db: Db): Router {
     path: 'phq9',
     table: phq9Assessments,
     auditEntity: 'phq9_assessment',
-    sanitize: (b) => ({ sessionId: (b.sessionId) ?? null, assessedAt: new Date() }),
+    sanitize: (b) => ({ sessionId: b.sessionId ?? null, assessedAt: new Date() }),
   });
 
   registerClinicalResource(db, router, {
@@ -241,9 +240,9 @@ export function createClientsRouter(db: Db): Router {
       intent: b.intent,
       plan: b.plan,
       hopelessness: b.hopelessness,
-      reasonsForHopelessness: (b.reasonsForHopelessness) ?? null,
-      riskLevel: (b.riskLevel) ?? 'low',
-      notes: (b.notes) ?? null,
+      reasonsForHopelessness: b.reasonsForHopelessness ?? null,
+      riskLevel: b.riskLevel ?? 'low',
+      notes: b.notes ?? null,
       assessedById: b.assessedById,
       assessedAt: new Date(),
     }),
@@ -254,7 +253,7 @@ export function createClientsRouter(db: Db): Router {
     table: thoughtRecords,
     auditEntity: 'thought_record',
     sanitize: (b) => ({
-      kind: (b.kind) ?? '3col',
+      kind: b.kind ?? '3col',
       event: b.event,
       automaticThoughts: b.automaticThoughts,
       emotions: b.emotions,
@@ -266,7 +265,7 @@ export function createClientsRouter(db: Db): Router {
       evidenceFor: b.evidenceFor,
       evidenceAgainst: b.evidenceAgainst,
       balancedThoughts: b.balancedThoughts,
-      sessionId: (b.sessionId) ?? null,
+      sessionId: b.sessionId ?? null,
     }),
   });
 
@@ -283,8 +282,8 @@ export function createClientsRouter(db: Db): Router {
       dAlternativeEmotions: b.dAlternativeEmotions,
       dAlternativeBehaviors: b.dAlternativeBehaviors,
       reasoningDirection: b.reasoningDirection,
-      taskType: (b.taskType) ?? 'original',
-      sessionId: (b.sessionId) ?? null,
+      taskType: b.taskType ?? 'original',
+      sessionId: b.sessionId ?? null,
     }),
   });
 
@@ -294,11 +293,11 @@ export function createClientsRouter(db: Db): Router {
     auditEntity: 'behavioral_activation',
     sanitize: (b) => ({
       activity: b.activity,
-      mastery: (b.mastery) ?? 0,
-      pleasure: (b.pleasure) ?? 0,
+      mastery: b.mastery ?? 0,
+      pleasure: b.pleasure ?? 0,
       scheduledFor: b.scheduledFor ? new Date(b.scheduledFor as string) : null,
       completedAt: b.completedAt ? new Date(b.completedAt as string) : null,
-      isCompleted: (b.isCompleted) ?? false,
+      isCompleted: b.isCompleted ?? false,
       note: b.note,
     }),
   });
@@ -322,11 +321,11 @@ export function createClientsRouter(db: Db): Router {
     table: problemSolvingRecords,
     auditEntity: 'problem_solving_record',
     sanitize: (b) => ({
-      solvedStep: (b.solvedStep) ?? 'S',
+      solvedStep: b.solvedStep ?? 'S',
       situation: b.situation,
       optionsConsidered: b.optionsConsidered,
       chosenSolution: b.chosenSolution,
-      implementationStatus: (b.implementationStatus) ?? 'pending',
+      implementationStatus: b.implementationStatus ?? 'pending',
       implementationNote: b.implementationNote,
     }),
   });
@@ -337,7 +336,7 @@ export function createClientsRouter(db: Db): Router {
     auditEntity: 'relaxation_practice_log',
     sanitize: (b) => ({
       technique: b.technique,
-      durationMin: (b.durationMin) ?? 10,
+      durationMin: b.durationMin ?? 10,
       practicedAt: b.practicedAt ? new Date(b.practicedAt as string) : new Date(),
       selfRatedRelief: b.selfRatedRelief,
       note: b.note,
@@ -352,7 +351,7 @@ export function createClientsRouter(db: Db): Router {
     allowClientWrite: false,
     sanitize: (b) => ({
       counselorId: b.counselorId,
-      sessionId: (b.sessionId) ?? null,
+      sessionId: b.sessionId ?? null,
       earlyExperiences: b.earlyExperiences,
       environmentalStressors: b.environmentalStressors,
       coreBeliefs: b.coreBeliefs,
@@ -374,10 +373,10 @@ export function createClientsRouter(db: Db): Router {
     allowClientWrite: false,
     sanitize: (b) => ({
       item: b.item,
-      priority: (b.priority) ?? 3,
-      status: (b.status) ?? 'open',
+      priority: b.priority ?? 3,
+      status: b.status ?? 'open',
       goalLinked: b.goalLinked,
-      sessionId: (b.sessionId) ?? null,
+      sessionId: b.sessionId ?? null,
       createdById: b.createdById,
     }),
   });
@@ -560,15 +559,12 @@ export function createClientsRouter(db: Db): Router {
         cursor: decodeCursor(q.cursor, CLIENT_CURSOR_SCOPE),
       });
 
-      // Therapist chi nen thay ten client da mask + khong co email de lien lac
-      // ngoai he thong. Staff (supervisor/admin) van thay full vi can de quan
-      // ly. `anonCode` van tra cho ca therapist de ho nhan dien case.
+      // Therapist KHÔNG thấy tên pháp lý — chỉ thấy `Biệt danh (@mã)` để
+      // phân biệt được hai người trùng biệt danh. `displayName` đã dựng sẵn
+      // ở service. Staff (supervisor/admin) thấy `fullName` đầy đủ vì cần
+      // quản lý. `anonCode` vẫn tra cho cả therapist để nhận diện case.
       const isStaff = role === 'admin' || role === 'supervisor';
-      const masked = page.items.map((c) =>
-        isStaff
-          ? c
-          : { ...c, fullName: maskFullName(c.fullName), email: null },
-      );
+      const masked = page.items.map((c) => (isStaff ? c : { ...c, fullName: null, email: null }));
       res.json({ clients: masked, nextCursor: page.nextCursor });
     }),
   );

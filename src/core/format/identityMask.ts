@@ -107,11 +107,17 @@ export function maskCounselorForAudience<T extends Record<string, unknown>>(
   };
 
   // Client: ẩn thêm họ tên + avatar + thời gian phản hồi (chống reverse image
-  // search và suy ra múi giờ/lịch làm việc).
+  // search và suy ra múi giờ/lịch làm việc). Tên hiển thị thay thế là
+  // `Biệt danh (@mã định danh)` — không phải họ tên đã mask, vì `Họ + ***`
+  // không phân biệt được hai người trùng họ.
   if (viewerRole === 'client') {
+    const displayName =
+      typeof counselor.displayName === 'string' && counselor.displayName
+        ? counselor.displayName
+        : ((counselor.nickname as string | undefined) ?? null);
     return {
       ...hiddenContact,
-      fullName: maskFullName(counselor.fullName as string | null | undefined),
+      fullName: displayName,
       avatar: null,
       responseTime: null,
     };
@@ -120,24 +126,4 @@ export function maskCounselorForAudience<T extends Record<string, unknown>>(
   // Anonymous (trang marketing công khai): giữ họ tên/avatar để hồ sơ hiển thị
   // đúng, chỉ ẩn thông tin liên hệ.
   return hiddenContact;
-}
-
-/**
- * Mask fullName client khi viewer là therapist. Staff vẫn thấy full.
- * Therapist có `anonCode` để nhận diện case, không cần full name thật.
- */
-export function maskClientForTherapist<T extends Record<string, unknown>>(
-  client: T,
-  viewerRole: Role | null | undefined,
-): T {
-  if (canSeeRealIdentity(viewerRole)) return client;
-  if (viewerRole === 'therapist') {
-    return {
-      ...client,
-      fullName: maskFullName(client.fullName as string | null | undefined),
-      email: null,
-    };
-  }
-  // Client xem self đã được route guard, không tới đây.
-  return client;
 }

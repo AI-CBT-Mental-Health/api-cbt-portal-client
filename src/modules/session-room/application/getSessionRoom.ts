@@ -17,6 +17,7 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db } from '../../../database/db.js';
 import {
   curriculumSessions,
@@ -29,11 +30,7 @@ import {
 
 /** Trạng thái buổi hẹn — khớp `CK_ts_status`. */
 export type SessionRoomSessionStatus =
-  | 'scheduled'
-  | 'in_progress'
-  | 'completed'
-  | 'cancelled'
-  | 'no-show';
+  'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'no-show';
 
 /** Trạng thái bài tập — khớp `CK_ex_status`. */
 export type SessionRoomExerciseStatus = 'assigned' | 'in_progress' | 'submitted' | 'graded';
@@ -160,14 +157,14 @@ export async function getSessionRoom(
       : Promise.resolve([]),
     session.counselorId
       ? db
-          .select({ fullName: users.fullName })
+          .select({ nickname: users.nickname, uniqueCode: users.uniqueCode })
           .top(1)
           .from(users)
           .where(and(eq(users.id, session.counselorId), isNull(users.deletedAt)))
       : Promise.resolve([]),
     clientId
       ? db
-          .select({ fullName: users.fullName })
+          .select({ nickname: users.nickname, uniqueCode: users.uniqueCode })
           .top(1)
           .from(users)
           .where(and(eq(users.id, clientId), isNull(users.deletedAt)))
@@ -218,9 +215,14 @@ export async function getSessionRoom(
       sessionNumber: session.sessionNumber,
       title: session.title,
       counselorId: session.counselorId,
-      counselorName: counselor[0]?.fullName ?? null,
+      // Tên hiển thị: `Biệt danh (@mã)` — không bao giờ tên pháp lý.
+      counselorName: counselor[0]
+        ? formatDisplayIdentity(counselor[0].nickname, counselor[0].uniqueCode)
+        : null,
       clientId: session.clientId,
-      clientName: session.clientName ?? client[0]?.fullName ?? null,
+      clientName: client[0]
+        ? formatDisplayIdentity(client[0].nickname, client[0].uniqueCode)
+        : null,
     },
     clientProgress: {
       phq9Latest,

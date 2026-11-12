@@ -11,6 +11,7 @@ import { authLimiter } from '../../../core/http/rateLimit.js';
 import { logger } from '../../../core/logger/logger.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { AuthService, type RequestContext } from '../application/AuthService.js';
+import { UniqueCodeService } from '../../identity/application/UniqueCodeService.js';
 import { requireAuth } from './middleware.js';
 import {
   clearAuthCookies,
@@ -20,12 +21,7 @@ import {
 } from './cookieAuth.js';
 import { accessTokenMaxAgeMs } from '../domain/token.js';
 import { type Db } from '../../../database/db.js';
-import {
-  loginSchema,
-  registerSchema,
-  type LoginInput,
-  type RegisterInput,
-} from './schemas.js';
+import { loginSchema, registerSchema, type LoginInput, type RegisterInput } from './schemas.js';
 
 function contextFrom(req: Request): RequestContext {
   return {
@@ -41,7 +37,7 @@ function sessionResponse(result: { user: unknown; expiresIn: string }) {
 
 export function createAuthRouter(db: Db): Router {
   const router = Router();
-  const service = new AuthService(db);
+  const service = new AuthService(db, new UniqueCodeService(db));
 
   /**
    * GET /api/v1/auth/csrf — cap CSRF token cho FE.

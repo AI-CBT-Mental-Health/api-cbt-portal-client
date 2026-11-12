@@ -211,6 +211,14 @@ interface ContentTableSpec {
   create: z.ZodType<Record<string, unknown>>;
   update: z.ZodType<Record<string, unknown>>;
   writer?: ReturnType<typeof roleGuard>;
+  /**
+   * Path URL dùng cho ghi (POST/PUT/DELETE).
+   *
+   * Mặc định = tên bảng trong DB. Chỉ khai báo khác khi URL public đọc
+   * (xem `content.routes.ts`) dùng dấu gạch ngang còn tên bảng dùng gạch
+   * dưới — ví dụ `/stats` ↔ `platform_stats`.
+   */
+  routePath?: string;
 }
 
 const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
@@ -266,6 +274,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
 
   how_it_works: {
     key: 'steps',
+    routePath: 'how-it-works',
     create: z
       .object({
         position: z.number().int().min(0).max(9999).default(0),
@@ -396,6 +405,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
 
   platform_stats: {
     key: 'stats',
+    routePath: 'stats',
     writer: roleGuard('admin'),
     create: z
       .object({
@@ -420,6 +430,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
 
   crisis_resources: {
     key: 'hotlines',
+    routePath: 'crisis-resources',
     create: z
       .object({
         name: z.string().min(1).max(255),
@@ -501,6 +512,21 @@ export function createContentAdminRouter(db: Db): Router {
     })
     .passthrough();
 
+  /**
+   * Body cho `POST /:path/bulk-delete`.
+   *
+   * `.min(1)` — bắt buộc: `inArray_` sinh SQL `IN (...)`, MSSQL không chấp
+   * nhận danh sách rỗng.
+   * `.max(200)` — chặn payload bị lạm dụng; 200 dư cho một lần "chọn tất cả"
+   * trên bất kỳ trang CMS nào.
+   * `.strict()` — chặn mass-assignment (giống mọi schema ghi khác).
+   */
+  const bulkDeleteSchema = z
+    .object({
+      ids: z.array(z.string().min(1)).min(1, 'Danh sach id khong duoc rong').max(200),
+    })
+    .strict();
+
   for (const { path, tableName, table, key } of REORDER_TABLES) {
     router.put(
       `/${path}/_reorder`,
@@ -557,10 +583,15 @@ export function createContentAdminRouter(db: Db): Router {
   >) {
     const writer = spec.writer ?? CONTENT_EDITOR;
     const table = WRITABLE_TABLES[path];
+    /**
+     * Path URL cho route ghi — mặc định = tên bảng, nhưng có thể khai báo
+     * khác (vd `stats` cho bảng `platform_stats`) để khớp với path public đọc.
+     */
+    const routePath = spec.routePath ?? path;
 
     /** POST /:path — tao moi. */
     router.post(
-      `/${path}`,
+      `/${routePath}`,
       requireAuth,
       writer,
       clinicalLimiter,
@@ -600,7 +631,7 @@ export function createContentAdminRouter(db: Db): Router {
 
     /** PUT /:path/:id — sua. */
     router.put(
-      `/${path}/:id`,
+      `/${routePath}/:id`,
       requireAuth,
       writer,
       clinicalLimiter,
@@ -641,9 +672,64 @@ export function createContentAdminRouter(db: Db): Router {
       }),
     );
 
+    /**
+     * POST /:path/bulk-delete — xoá hàng loạt (soft delete).
+     *
+     * VÌ SAO CẦN ENDPOINT RIÊNG thay vì FE gọi N lần `DELETE /:path/:id`:
+     *  1. **Rate limit** — `clinicalLimiter` cho phép 30 req / 15 phút. Xoá 50
+     *     mục bằng 50 request sẽ chạm trần và bị 429 giữa chừa, để lại trạng
+     *     thái nửa vời. Một request bulk = một lần đếm.
+     *  2. **Audit trail** — mỗi lần xoá đơn lẻ tạo một audit row riêng, không
+     *     có bản ghi nào nói "admin X đã xoá 50 mục". Bulk ghi MỘT record,
+     *     đầy đủ danh sách id nằm trong `metadata`.
+     *  3. **All-or-nothing** — xoá trong transaction: hoặc xoá hết, hoặc
+     *     không xoá gì. Không để lại trạng thái nửa vời cho dữ liệu marketing.
+     *
+     * VÌ SAO dùng `POST` chứ không phải `DELETE` với body:
+     *  - `DELETE` có body là pattern dễ vỡ qua proxy (body bị drop).
+     *  - Express 5 match route theo thứ tự đăng ký: `/:path/bulk-delete` phải
+     *    đăng ký TRƯỚC `/:path/:id`, nếu không request sẽ bị route `:id` bắt
+     *    mất với `:id = "bulk-delete"`.
+     *
+     * `entity_id` là `nvarchar(64)` nên không lưu được danh sách id dài →
+     * đặt `entityId = "bulk:<count>"` và đưa ids đầy đủ vào `metadata`
+     * (`nvarchar(max)`) — cùng pattern với reorder.
+     */
+    router.post(
+      `/${routePath}/bulk-delete`,
+      requireAuth,
+      writer,
+      clinicalLimiter,
+      validate({ body: bulkDeleteSchema }),
+      asyncHandler(async (req, res) => {
+        const ids = (req.body as { ids: string[] }).ids;
+        const now = new Date().toISOString();
+
+        // Soft delete 1 lần cho tat ca id — `IN (...)` de tranh N round-trip.
+        // `isNull(deletedAt)` bo qua id da xoa (idempotent).
+        await withTx(async (tx) => {
+          await tx
+            .update(table)
+            .set({ deletedAt: now, updatedAt: now })
+            .where(and(inArray_(table.id, ids), isNull(table.deletedAt)));
+        });
+
+        await audit.record({
+          actorId: req.user?.id ?? null,
+          action: 'delete',
+          entity: tableNameFor(path),
+          entityId: `bulk:${ids.length}`,
+          metadata: { ids, count: ids.length },
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        res.status(204).send();
+      }),
+    );
+
     /** DELETE /:path/:id — xoa mem (dat `deleted_at`). */
     router.delete(
-      `/${path}/:id`,
+      `/${routePath}/:id`,
       requireAuth,
       writer,
       clinicalLimiter,

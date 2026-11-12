@@ -35,7 +35,7 @@ import type { SQL } from 'drizzle-orm';
 import type { MsSqlTable } from 'drizzle-orm/mssql-core';
 
 import { AppError } from '../../../core/errors/AppError.js';
-import { maskFullName } from '../../../core/format/identityMask.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db } from '../../../database/db.js';
 import {
   alerts,
@@ -522,16 +522,18 @@ export class DashboardService {
   /**
    * Counselor rút gọn cho dashboard client.
    *
-   * `innerJoin(users)` để lấy `fullName` — route cũ dùng
-   * `relations: { user: true }`. Dashboard chỉ cần tên đã mask và chuyên môn;
-   * xem hồ sơ đầy đủ đi qua `/counselors/:id` theo role.
+   * `innerJoin(users)` để lấy biệt danh + mã định danh — route cũ dùng
+   * `relations: { user: true }`. Dashboard chỉ cần tên hiển thị
+   * (`Biệt danh (@mã)`) và chuyên môn; xem hồ sơ đầy đủ đi qua
+   * `/counselors/:id` theo role.
    */
   private async getCounselorSummary(userId: string): Promise<CounselorSummary | null> {
     const rows = await this.db
       .select({
         userId: counselorProfiles.userId,
         title: counselorProfiles.title,
-        fullName: users.fullName,
+        nickname: users.nickname,
+        uniqueCode: users.uniqueCode,
         specialty: counselorProfiles.specialty,
       })
       .from(counselorProfiles)
@@ -546,7 +548,7 @@ export class DashboardService {
     return {
       id: row.userId,
       title: row.title,
-      fullName: maskFullName(row.fullName),
+      fullName: formatDisplayIdentity(row.nickname, row.uniqueCode),
       // `simple-json` ở TypeORM → `ntext` ở Drizzle.
       specialty: parseJsonArray<string>(row.specialty)?.join(', ') ?? null,
       avatar: null,

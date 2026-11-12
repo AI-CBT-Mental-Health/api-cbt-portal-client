@@ -25,7 +25,6 @@ import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
-import { maskFullName } from '../../../core/format/identityMask.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { type Db } from '../../../database/db.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
@@ -99,13 +98,9 @@ export function createExercisesRouter(db: Db): Router {
         limit: q.limit,
       });
 
-      // Cùng chính sách với `GET /clients`: therapist chỉ thấy tên đã mask.
-      const items =
-        role === 'therapist'
-          ? rows.map((r) => ({ ...r, clientName: maskFullName(r.clientName) }))
-          : rows;
-
-      res.json({ exercises: items });
+      // Tên bệnh nhân do service dựng sẵn ở dạng `Biệt danh (@mã)` — không
+      // mask thêm ở route (mask lần 2 sẽ phá vỡ chuỗi đã đúng).
+      res.json({ exercises: rows });
     }),
   );
 

@@ -31,8 +31,17 @@ const confirmSchema = z.object({
 const profilePatchSchema = z
   .object({
     fullName: z.string().trim().min(2).max(255).optional(),
-    /** Biệt danh hiển thị trong hộp chat — `null` để xoá. */
-    nickname: z.string().trim().max(100).nullable().optional(),
+    /** Biệt danh hiển thị trong hộp chat — bắt buộc, không cho xoá.
+     *
+     * Biệt danh KHÔNG unique (hai người có thể trùng). Mã định danh
+     * (`uniqueCode`) do server cấp, không cho user tự đổi.
+     */
+    nickname: z
+      .string()
+      .trim()
+      .min(2, 'Biệt danh tối thiểu 2 ký tự')
+      .max(100, 'Biệt danh tối đa 100 ký tự')
+      .optional(),
     phone: z.string().trim().max(20).nullable().optional(),
     age: z.number().int().min(1).max(120).nullable().optional(),
     gender: z.string().trim().max(20).nullable().optional(),
@@ -57,6 +66,7 @@ export function createAccountRouter(db: Db): Router {
           email: users.email,
           fullName: users.fullName,
           nickname: users.nickname,
+          uniqueCode: users.uniqueCode,
           phone: users.phone,
           role: users.role,
         })
@@ -130,6 +140,7 @@ export function createAccountRouter(db: Db): Router {
           email: users.email,
           fullName: users.fullName,
           nickname: users.nickname,
+          uniqueCode: users.uniqueCode,
           phone: users.phone,
           role: users.role,
         })

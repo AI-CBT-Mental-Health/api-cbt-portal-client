@@ -29,6 +29,7 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db } from '../../../database/db.js';
 import {
   clientProfiles,
@@ -61,7 +62,7 @@ export interface ExerciseRecord {
   gradedById: string | null;
   /** Số buổi trong curriculum — để FE hiện "Buổi X" mà không tự resolve. */
   sessionNumber: number | null;
-  /** Họ tên thật của bệnh nhân (route chịu trách nhiệm mask theo role). */
+  /** Tên hiển thị của bệnh nhân: `Biệt danh (@mã định danh)`. */
   clientName: string | null;
   createdAt: string;
   updatedAt: string;
@@ -346,14 +347,17 @@ export class ExerciseService {
       for (const s of sessionRows) numberBySessionId.set(s.id, s.number);
     }
 
-    // Tên bệnh nhân: 1 query cho cả lô (tránh N+1) để màn chấm bài hiện tên thật.
+    // Tên bệnh nhân: 1 query cho cả lô (tránh N+1). Bác sĩ chấm bài chỉ thấy
+    // `Biệt danh (@mã)` — không phải tên pháp lý.
     const clientIds = Array.from(new Set(rows.map((r) => r.clientId)));
     const nameByClientId = new Map<string, string>();
     const userRows = await this.db
-      .select({ id: users.id, fullName: users.fullName })
+      .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
       .from(users)
       .where(inArray(users.id, clientIds));
-    for (const u of userRows) nameByClientId.set(u.id, u.fullName);
+    for (const u of userRows) {
+      nameByClientId.set(u.id, formatDisplayIdentity(u.nickname, u.uniqueCode));
+    }
 
     return rows.map((row) => ({
       id: row.id,

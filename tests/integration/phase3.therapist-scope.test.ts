@@ -47,8 +47,8 @@ describe('Therapist scope — clients & exercises', () => {
     const db = await getDb();
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${id}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${id}', GETDATE(), GETDATE(), '${id}@test.local', 'x', N'${fullName}', '${role}')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${id}', GETDATE(), GETDATE(), '${id}@test.local', 'x', N'${fullName}', 'Test 1', CONCAT('@', REPLACE('${id}', '-', '')), '${role}')`,
     );
   }
 
@@ -215,7 +215,9 @@ describe('Therapist scope — clients & exercises', () => {
         const ids = rows.map((r) => r.id).sort();
 
         expect(ids).toEqual(['ex-scope-mine-graded', 'ex-scope-mine-submitted']);
-        expect(rows.every((r) => r.clientName === 'Scope Client Mine')).toBe(true);
+        // `clientName` là tên hiển thị dựng sẵn: `Biệt danh (@mã định danh)` —
+        // không phải tên pháp lý.
+        expect(rows.every((r) => r.clientName?.startsWith('Test 1 (@'))).toBe(true);
       } finally {
         await cleanup();
       }

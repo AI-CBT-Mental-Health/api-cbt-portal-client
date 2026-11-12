@@ -14,6 +14,7 @@ import { getTableColumns } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import { chatMessages, chatThreads, users } from '../../../database/drizzle/schema.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import {
   cursorCondition,
   datetimeSortKey,
@@ -333,13 +334,13 @@ export class ChatService {
     const nameById = new Map<string, string>();
     if (ids.size > 0) {
       const rows = await this.db
-        .select({ id: users.id, nickname: users.nickname })
+        .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
         .from(users)
         .where(inArray(users.id, [...ids]));
       for (const r of rows) {
-        // Chat chi dung BIET DANH — tên phap ly KHONG duoc lo ra.
-        // Khong co nickname → `null` → FE fallback sang alias/chuc danh.
-        nameById.set(r.id, r.nickname ?? '');
+        // Chat chi dung `Bien danh (@ma)` — tên phap ly KHONG duoc lo ra.
+        // Ma dinh danh phan biet hai nguoi cung bien danh.
+        nameById.set(r.id, formatDisplayIdentity(r.nickname, r.uniqueCode));
       }
     }
 

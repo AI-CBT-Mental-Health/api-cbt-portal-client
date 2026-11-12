@@ -30,6 +30,7 @@
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
   connectionRequests,
@@ -55,6 +56,12 @@ export interface CounselorView {
   profileId: string;
   userId: string;
   fullName: string;
+  /** Biệt danh — tên hiển thị duy nhất cho client. */
+  nickname: string;
+  /** Mã định danh toàn cục — phân biệt hai bác sĩ trùng biệt danh. */
+  uniqueCode: string;
+  /** Tên hiển thị dựng sẵn: `Biệt danh (@mã)`. */
+  displayName: string;
   email: string;
   avatar: string | null;
   phone: string | null;
@@ -152,6 +159,8 @@ const PROFILE_COLUMNS = {
   responseTime: counselorProfiles.responseTime,
   courseCount: counselorProfiles.courseCount,
   userFullName: users.fullName,
+  userNickname: users.nickname,
+  userUniqueCode: users.uniqueCode,
   userEmail: users.email,
   userPhone: users.phone,
   userAvatar: users.avatar,
@@ -182,6 +191,8 @@ type RawProfileRow = {
   location: string | null;
   responseTime: string | null;
   userFullName: string;
+  userNickname: string;
+  userUniqueCode: string;
   userEmail: string;
   userPhone: string | null;
   userAvatar: string | null;
@@ -194,6 +205,9 @@ function toView(row: RawProfileRow): CounselorView {
     profileId: row.id,
     userId: row.userId,
     fullName: row.userFullName,
+    nickname: row.userNickname,
+    uniqueCode: row.userUniqueCode,
+    displayName: formatDisplayIdentity(row.userNickname, row.userUniqueCode),
     email: row.userEmail,
     avatar: row.userAvatar,
     phone: row.userPhone,
@@ -290,10 +304,7 @@ export class CounselorsService {
       .selectDistinct({ counselorId: connectionRequests.counselorId })
       .from(connectionRequests)
       .where(
-        and(
-          eq(connectionRequests.clientId, clientId),
-          eq(connectionRequests.status, 'declined'),
-        ),
+        and(eq(connectionRequests.clientId, clientId), eq(connectionRequests.status, 'declined')),
       );
 
     return rows.map((r) => r.counselorId);
@@ -320,12 +331,7 @@ export class CounselorsService {
     const curricula = await this.db
       .select()
       .from(treatmentCurricula)
-      .where(
-        and(
-          isNull(treatmentCurricula.deletedAt),
-          eq(treatmentCurricula.isListing, false),
-        ),
-      );
+      .where(and(isNull(treatmentCurricula.deletedAt), eq(treatmentCurricula.isListing, false)));
 
     if (curricula.length === 0) return [];
 
@@ -333,7 +339,9 @@ export class CounselorsService {
     const sessions = await this.db
       .select()
       .from(curriculumSessions)
-      .where(and(inArray(curriculumSessions.curriculumId, ids), isNull(curriculumSessions.deletedAt)))
+      .where(
+        and(inArray(curriculumSessions.curriculumId, ids), isNull(curriculumSessions.deletedAt)),
+      )
       .orderBy(asc(curriculumSessions.number));
 
     const byCurriculum = new Map<string, typeof sessions>();

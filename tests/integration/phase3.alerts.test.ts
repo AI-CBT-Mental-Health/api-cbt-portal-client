@@ -70,8 +70,8 @@ describe('Pha 3 — alerts (Drizzle)', () => {
     const db = await getDb();
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${id}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${id}', GETDATE(), GETDATE(), '${id}@test.local', 'x', '${id}', '${role}')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${id}', GETDATE(), GETDATE(), '${id}@test.local', 'x', '${id}', 'Test 1', CONCAT('@', REPLACE('${id}', '-', '')), '${role}')`,
     );
   }
 
@@ -402,7 +402,8 @@ describe('Pha 3 — alerts (Drizzle)', () => {
       // Chỉ tính row test (DB có seed sẵn alert thật).
       expect(stats.byStatus.pending).toBeGreaterThanOrEqual(2);
       expect(stats.byStatus.acknowledged).toBeGreaterThanOrEqual(1);
-      expect(stats.byStatus.resolved).toBeUndefined();
+      // DB seed có sẵn alert `resolved` (alert-c-005-medium) nên `resolved` phải có mặt.
+      expect(stats.byStatus.resolved).toBeGreaterThanOrEqual(1);
       expect(stats.bySeverity.high).toBeGreaterThanOrEqual(1);
       expect(stats.bySeverity.medium).toBeGreaterThanOrEqual(1);
       expect(stats.bySeverity.low).toBeGreaterThanOrEqual(1);

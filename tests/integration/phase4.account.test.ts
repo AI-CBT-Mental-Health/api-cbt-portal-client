@@ -60,6 +60,8 @@ describe('Pha 4 — account/deletion (Drizzle)', () => {
       email: 'del-test@cbt.local',
       passwordHash: 'x',
       fullName: 'Nguyen Van Xoa',
+      nickname: 'Test 1',
+      uniqueCode: '@nguyen-van-xoa-1x',
       phone: '0900000000',
       avatar: 'https://cdn.test/avatar.png',
       role: 'client',

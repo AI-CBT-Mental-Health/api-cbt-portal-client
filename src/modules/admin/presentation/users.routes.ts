@@ -7,7 +7,7 @@
  * `client_profiles`) để hỗ trợ lọc "high-risk" / "hard-block" ở FE
  * (AdminUsersPage).
  *
-    * Lưu ý phân quyền:
+ * Lưu ý phân quyền:
  *  - Chỉ admin + supervisor mới được xem full list (bao gồm email).
  *  - Therapist email được mask vì viewer không phải staff — pattern này
  *    cũng dùng trong `clients.routes.ts` để bảo vệ PII giữa các role.
@@ -31,7 +31,7 @@ import { type Db } from '../../../database/db.js';
 import { rawRows } from '../../../database/drizzle/mssqlResult.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
-    import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 
 /**
  * Zod schema cho query string.
@@ -41,17 +41,12 @@ import { maskFullName } from '../../../core/format/identityMask.js';
  *   limit  : optional, 1-200, default 100.
  */
 const querySchema = z.object({
-     role: z
-    .enum(['client', 'therapist', 'supervisor', 'admin'])
-    .optional(),
-  search: z
-    .string()
-    .trim()
-    .min(1)
-    .max(255)
-    .optional(),
-  limit: z
-       .preprocess((v) => (v == null || v === '' ? 100 : Number(v)), z.number().int().min(1).max(200)),
+  role: z.enum(['client', 'therapist', 'supervisor', 'admin']).optional(),
+  search: z.string().trim().min(1).max(255).optional(),
+  limit: z.preprocess(
+    (v) => (v == null || v === '' ? 100 : Number(v)),
+    z.number().int().min(1).max(200),
+  ),
 });
 
 /** Staff nhan dang full identity (admin/supervisor). */
@@ -81,13 +76,12 @@ export function createAdminUsersRouter(db: Db): Router {
   const router = Router();
 
   router.get(
-       '/',
+    '/',
     requireAuth,
     STAFF_ROLES,
     validate({ query: querySchema }),
     asyncHandler(async (req, res) => {
-      const q = (req as unknown as { validatedQuery: z.infer<typeof querySchema> })
-        .validatedQuery;
+      const q = (req as unknown as { validatedQuery: z.infer<typeof querySchema> }).validatedQuery;
       const limit = q.limit;
 
       // Điều kiện động: giữ nguyên string SQL cho từng filter, nối bằng `AND`.
@@ -136,10 +130,9 @@ export function createAdminUsersRouter(db: Db): Router {
         hardBlock: Boolean(u.hardBlock),
       }));
 
-      // Therapist email được mask vì viewer không phải staff — pattern
-      // này đã có trong `clients.routes.ts` (`maskClientForTherapist`). Ở
-      // route này cả admin/supervisor đều staff nên chỉ mask khi caller
-      // không phải staff (phòng trường hợp future mở rộng role).
+      // Therapist email được mask vì viewer không phải staff. Ở route này cả
+      // admin/supervisor đều staff nên chỉ mask khi caller không phải staff
+      // (phòng trường hợp future mở rộng role).
       const viewerRole = req.user?.role;
       const isStaff = viewerRole === 'admin' || viewerRole === 'supervisor';
       const users = rows.map((u) => {
@@ -158,7 +151,7 @@ export function createAdminUsersRouter(db: Db): Router {
 
       res.json({ users });
     }),
-    );
+  );
 
   return router;
 }

@@ -43,9 +43,25 @@ import { env } from '../../config/env.js';
 import { closeDb, getDbSync, type Db } from '../db.js';
 import { counselorProfiles, users } from '../drizzle/schema.js';
 import { demoAccountById } from './demo-accounts.js';
+import { generateUniqueCode } from '../../modules/identity/domain/uniqueCode.js';
 import { encodeJson } from './json.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = resolve(HERE, './fixtures/data');
+
+/** Biệt danh suy ra từ tên đầy đủ — bỏ họ, giữ tên + tên đệm. */
+function nicknameOf(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  const nickname = parts.length > 1 ? parts.slice(1).join(' ') : parts[0]!;
+  return nickname.slice(0, 100);
+}
+
+/**
+ * Mã định danh — ưu tiên bộ cặp cố định của account demo, còn lại sinh từ
+ * biệt danh (mã unique toàn hệ thống, không chứa PII).
+ */
+function uniqueCodeOf(userId: string, fullName: string): string {
+  return demoAccountById(userId)?.uniqueCode ?? generateUniqueCode(nicknameOf(fullName));
+}
 
 /** Shape 1 counselor trong fixture — chỉ khai báo field dùng. */
 interface FixtureCounselor {
@@ -152,6 +168,8 @@ export async function seedCounselors(
         email: demoAccountById(userIdFor(c.id))?.email ?? `${userIdFor(c.id)}@cbt.vn`,
         passwordHash,
         fullName: c.fullName,
+        nickname: nicknameOf(c.fullName),
+        uniqueCode: uniqueCodeOf(userIdFor(c.id), c.fullName),
         role: 'therapist' as const,
         status: 'active' as const,
         joinedAt: now,

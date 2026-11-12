@@ -83,8 +83,8 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
     const db = await getDb();
     await db.execute(
       `IF NOT EXISTS (SELECT 1 FROM users WHERE id = '${id}') ` +
-        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, role) ` +
-        `VALUES ('${id}', GETDATE(), GETDATE(), '${id}@test.local', 'x', '${fullName}', '${role}')`,
+        `INSERT INTO users (id, created_at, updated_at, email, password_hash, full_name, nickname, unique_code, role) ` +
+        `VALUES ('${id}', GETDATE(), GETDATE(), '${id}@test.local', 'x', '${fullName}', 'Test 1', CONCAT('@', REPLACE('${id}', '-', '')), '${role}')`,
     );
   }
 

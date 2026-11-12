@@ -17,6 +17,7 @@ import { and, count, eq, gte, isNotNull, isNull, lt } from 'drizzle-orm';
 import { logger } from '../../../core/logger/logger.js';
 import { type Db } from '../../../database/db.js';
 import { notificationLogs, therapySessions, users } from '../../../database/drizzle/schema.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { NotificationService } from '../domain/notificationService.js';
 
 const CRON_INTERVAL_MS = 5 * 60 * 1000;
@@ -127,12 +128,15 @@ async function dispatchReminder(
     const counterpart = t.role === 'counselor' ? session.clientId : session.counselorId;
     let counterpartName: string | null = null;
     if (counterpart) {
+      // Biệt danh + mã định danh — không phải tên pháp lý. Notification đi
+      // tới cả hai bên nên không được lộ tên thật của bên đối diện.
       const rows = await db
-        .select({ fullName: users.fullName })
+        .select({ nickname: users.nickname, uniqueCode: users.uniqueCode })
         .top(1)
         .from(users)
         .where(and(eq(users.id, counterpart), isNull(users.deletedAt)));
-      counterpartName = rows[0]?.fullName ?? null;
+      const found = rows[0];
+      if (found) counterpartName = formatDisplayIdentity(found.nickname, found.uniqueCode);
     }
 
     await service.dispatch(eventType, {

@@ -28,6 +28,7 @@
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
   curriculumSessions,
@@ -826,11 +827,18 @@ export class TreatmentService {
     const nameRows =
       clientIds.length > 0
         ? await this.db
-            .select({ id: users.id, fullName: users.fullName })
+            .select({
+              id: users.id,
+              nickname: users.nickname,
+              uniqueCode: users.uniqueCode,
+            })
             .from(users)
             .where(inArray(users.id, clientIds))
         : [];
-    const nameById = new Map(nameRows.map((u) => [u.id, u.fullName]));
+    // Tên hiển thị cho bác sĩ: `Biệt danh (@mã)` — không bao giờ tên pháp lý.
+    const nameById = new Map(
+      nameRows.map((u) => [u.id, formatDisplayIdentity(u.nickname, u.uniqueCode)]),
+    );
 
     return rows.map((e) => ({
       id: e.id,

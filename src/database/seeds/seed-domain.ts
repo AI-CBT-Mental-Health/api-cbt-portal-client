@@ -5,6 +5,7 @@ import { hash } from 'bcryptjs';
 import { eq, inArray } from 'drizzle-orm';
 import { env } from '../../config/env.js';
 import { DEMO_ACCOUNTS, DEMO_ADMIN_ID, DEMO_SUPERVISOR_ID } from './demo-accounts.js';
+import { generateUniqueCode } from '../../modules/identity/domain/uniqueCode.js';
 import { encodeJson } from './json.js';
 import type { Db } from '../db.js';
 import {
@@ -198,30 +199,50 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     const demo = demoById.get(user.id);
     return demo ? { ...user, email: demo.email, fullName: demo.fullName } : user;
   };
+  /**
+   * Biệt danh + mã định danh cho user seed.
+   *
+   * User demo dùng bộ cặp cố định trong `DEMO_ACCOUNTS`; user lâm sàng còn lại
+   * suy ra từ tên trong fixture. Biệt danh CÓ THỂ trùng (đúng như thực tế) —
+   * mã định danh mới là thứ phân biệt được.
+   */
+  const identityOf = (userId: string, fullName: string) => {
+    const demo = demoById.get(userId);
+    if (demo) return { nickname: demo.nickname, uniqueCode: demo.uniqueCode };
+    // "Nguyễn Minh Anh" → "Minh Anh" (bỏ họ) — biệt danh tự nhiên.
+    const parts = fullName.trim().split(/\s+/);
+    const nickname = parts.length > 1 ? parts.slice(1).join(' ') : parts[0]!;
+    return {
+      nickname: nickname.slice(0, 100),
+      uniqueCode: generateUniqueCode(nickname),
+    };
+  };
   const allUsers = [
-    ...clients.map((client) =>
-      withDemoIdentity({
-        id: `seed-user-${client.id}`,
+    ...clients.map((client) => {
+      const id = `seed-user-${client.id}`;
+      return withDemoIdentity({
+        id,
         email: client.email,
         fullName: client.fullName,
-        nickname: demoById.get(`seed-user-${client.id}`)?.nickname ?? null,
+        ...identityOf(id, client.fullName),
         role: 'client' as const,
-      }),
-    ),
-    ...counselors.map((counselor) =>
-      withDemoIdentity({
-        id: `seed-${counselor.id}`,
+      });
+    }),
+    ...counselors.map((counselor) => {
+      const id = `seed-${counselor.id}`;
+      return withDemoIdentity({
+        id,
         email: `${counselor.id}@cbt.vn`,
         fullName: counselor.fullName,
-        nickname: demoById.get(`seed-${counselor.id}`)?.nickname ?? null,
+        ...identityOf(id, counselor.fullName),
         role: 'therapist' as const,
-      }),
-    ),
+      });
+    }),
     withDemoIdentity({
       id: supervisorId,
       email: 'supervisor@cbt.vn',
       fullName: 'TS. Nguyễn Thu Hà',
-      nickname: demoById.get(supervisorId)?.nickname ?? null,
+      ...identityOf(supervisorId, 'TS. Nguyễn Thu Hà'),
       role: 'supervisor' as const,
     }),
     // Admin không có fixture nào; tạo tại đây để `admin_profiles` bên dưới
@@ -231,6 +252,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       email: account.email,
       fullName: account.fullName,
       nickname: account.nickname,
+      uniqueCode: account.uniqueCode,
       role: 'admin' as const,
     })),
   ];
