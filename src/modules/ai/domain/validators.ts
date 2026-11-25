@@ -75,6 +75,22 @@ export const MatchingLlmSchema = z
   })
   .strict();
 
+export const CounselorSelectionLlmSchema = z
+  .object({
+    suggestedSpecialties: z.array(z.string().trim().min(1).max(120)).max(5),
+    recommendations: z
+      .array(
+        z
+          .object({
+            counselorId: z.string().min(1).max(64),
+            explanation: z.string().trim().min(1).max(1200),
+          })
+          .strict(),
+      )
+      .max(3),
+  })
+  .strict();
+
 export const SoapNoteLlmSchema = z
   .object({
     subjective: z.string().max(1500),

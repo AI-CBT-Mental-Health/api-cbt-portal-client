@@ -29,11 +29,11 @@
  * được hội thoại (không nhận diện) khi duyệt. `MODES` bên dưới định nghĩa
  * đúng ranh giới đó.
  */
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
-import { clientIntakes } from '../../../database/drizzle/schema.js';
+import { clientIntakes, phq9Assessments } from '../../../database/drizzle/schema.js';
 import { phq9SeverityFromScore } from '../../phq9/domain/scoring.js';
 
 /** Mức độ — khớp `CK_ci_phq9_sev`. */
@@ -100,6 +100,37 @@ export class IntakeService {
 
     const row = rows[0];
     return row ? mapIntake(row) : null;
+  }
+
+  async findLatestForMatching(clientId: string): Promise<
+    | (ClientIntakeRecord & {
+        assessmentId?: string;
+        assessedAt?: string;
+      })
+    | null
+  > {
+    const intake = await this.findByClientId(clientId);
+    if (!intake?.completedAt) return intake;
+    const [latest] = await this.db
+      .select()
+      .top(1)
+      .from(phq9Assessments)
+      .where(and(eq(phq9Assessments.clientId, clientId), isNull(phq9Assessments.deletedAt)))
+      .orderBy(
+        desc(phq9Assessments.assessedAt),
+        desc(phq9Assessments.createdAt),
+        desc(phq9Assessments.id),
+      );
+    if (!latest || new Date(latest.assessedAt).getTime() < new Date(intake.completedAt).getTime())
+      return intake;
+    return {
+      ...intake,
+      phq9Score: latest.score,
+      phq9Severity: phq9SeverityFromScore(latest.score).severity,
+      phq9Crisis: latest.crisis,
+      assessmentId: latest.id,
+      assessedAt: latest.assessedAt,
+    };
   }
 
   /**
@@ -262,9 +293,7 @@ function randomHex(len: number): string {
   return out;
 }
 
-function mapIntake(
-  row: typeof clientIntakes.$inferSelect,
-): ClientIntakeRecord {
+function mapIntake(row: typeof clientIntakes.$inferSelect): ClientIntakeRecord {
   return {
     id: row.id,
     clientId: row.clientId,

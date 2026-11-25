@@ -111,11 +111,10 @@ describe('maskCounselorForAudience', () => {
     }
   });
 
-  it('client thấy `Biệt danh (@mã)` — không phải tên pháp lý đã mask', () => {
+  it('client sees only nickname outside chat', () => {
     const out = maskCounselorForAudience(counselor, 'client');
-    // `Họ + ***` không phân biệt được hai người trùng họ → dùng biệt danh
-    // kèm mã định danh unique.
-    expect(out.fullName).toBe('Cô Linh (@co-linh-2m8q)');
+    expect(out.fullName).toBe('Cô Linh');
+    expect(out.displayName).toBe('Cô Linh');
     expect(out.email).toBeNull();
     expect(out.phone).toBeNull();
     expect(out.avatar).toBeNull();

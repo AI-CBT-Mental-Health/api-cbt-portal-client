@@ -106,18 +106,16 @@ export function maskCounselorForAudience<T extends Record<string, unknown>>(
     location: onlyCity(counselor.location as string | null | undefined),
   };
 
-  // Client: ẩn thêm họ tên + avatar + thời gian phản hồi (chống reverse image
-  // search và suy ra múi giờ/lịch làm việc). Tên hiển thị thay thế là
-  // `Biệt danh (@mã định danh)` — không phải họ tên đã mask, vì `Họ + ***`
-  // không phân biệt được hai người trùng họ.
+  // Use nickname only for profiles; chat builds its own identity label with code.
   if (viewerRole === 'client') {
     const displayName =
-      typeof counselor.displayName === 'string' && counselor.displayName
-        ? counselor.displayName
-        : ((counselor.nickname as string | undefined) ?? null);
+      typeof counselor.nickname === 'string' && counselor.nickname.trim()
+        ? counselor.nickname.trim()
+        : 'Chuyên gia';
     return {
       ...hiddenContact,
       fullName: displayName,
+      displayName,
       avatar: null,
       responseTime: null,
     };

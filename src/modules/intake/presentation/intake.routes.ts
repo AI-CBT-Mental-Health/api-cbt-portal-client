@@ -23,6 +23,7 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { type Db } from '../../../database/db.js';
 import { IntakeService } from '../application/IntakeService.js';
+import { cacheInvalidate } from '../../../core/cache/index.js';
 
 /** Mỗi giá trị PHQ-9 là 0-3; `.strict()` chặn key lạ để chặn payload rác. */
 const phq9AnswersSchema = z
@@ -84,7 +85,9 @@ export function createIntakeRouter(db: Db): Router {
     validate({ body: submitSchema }),
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof submitSchema>;
-      const intake = await ownService.submit(req.user!.id, body);
+      const clientId = req.user!.id;
+      const intake = await ownService.submit(clientId, body);
+      await cacheInvalidate(`counselors:match:ai:${clientId}:*`);
       res.status(201).json({ intake });
     }),
   );

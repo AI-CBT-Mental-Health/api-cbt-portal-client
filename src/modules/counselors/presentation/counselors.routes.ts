@@ -1,4 +1,10 @@
 import { Router } from 'express';
+import { clinicalLimiter } from '../../../core/http/rateLimit.js';
+import { selectCounselors } from '../../ai/application/aiService.js';
+import {
+  recommendCounselors,
+  type RecommendationResult,
+} from '../../matching/application/recommendCounselors.js';
 import { z } from 'zod';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { optionalAuth, requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
@@ -12,7 +18,13 @@ import {
 } from '../../matching/domain/matcher.js';
 import { recommendCurricula, type Curriculum } from '../../treatment/domain/curriculum.js';
 import { maskCounselorForAudience } from '../../../core/format/identityMask.js';
-import { cachedRead, cacheSet, cacheInvalidate, queryHash } from '../../../core/cache/index.js';
+import {
+  cachedRead,
+  cacheGet,
+  cacheSet,
+  cacheInvalidate,
+  queryHash,
+} from '../../../core/cache/index.js';
 import { type Db } from '../../../database/db.js';
 import { IntakeService } from '../../intake/application/IntakeService.js';
 import { CounselorsService, type CounselorView } from '../application/CounselorsService.js';
@@ -153,7 +165,7 @@ export function createCounselorsRouter(db: Db): Router {
       // Mỗi role nhận cùng profile data, không phụ thuộc user id.
       // Anonymous: key 'public'. Client: key 'client:<id>'. Staff: key 'staff:<id>'.
       const viewerBucket = viewerRole ?? 'public';
-      const cacheKey = `counselors:list:${queryHash({ v: viewerBucket })}`;
+      const cacheKey = `counselors:list:${queryHash({ v: viewerBucket, identityVersion: 2 })}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
@@ -346,6 +358,92 @@ export function createCounselorsRouter(db: Db): Router {
     }),
   );
 
+  router.get(
+    '/match/ai',
+    requireAuth,
+    roleGuard('client'),
+    clinicalLimiter,
+    asyncHandler(async (req, res) => {
+      const clientId = req.user!.id;
+      const intake = await intakeService.findLatestForMatching(clientId);
+      const profiles = await service.listProfiles();
+      const declinedIds = new Set(await service.listDeclinedCounselorIds(clientId));
+      const counselors = profiles
+        .filter((p) => !declinedIds.has(p.id))
+        .map((p) => ({
+          ...toPublicCounselor(p, 'client'),
+          id: p.id,
+          specialty: p.specialty ?? [],
+          populationSuitability: p.populationSuitability ?? [],
+          crisisCompetent: p.crisisCompetent,
+          maxSeverity: p.maxSeverity ?? undefined,
+          treatmentModalities: p.treatmentModalities ?? [],
+          sessionFormats: p.sessionFormats ?? [],
+          experience: p.experienceYears,
+        }));
+      const key = `counselors:match:ai:${clientId}:${queryHash({
+        intake: intake && {
+          assessmentId: intake.assessmentId ?? null,
+          assessedAt: intake.assessedAt ?? intake.completedAt ?? null,
+          phq9Score: intake.phq9Score ?? null,
+          gad7Score: intake.gad7Score ?? null,
+          phq9Crisis: intake.phq9Crisis ?? null,
+          intakeText: intake.intakeText ?? null,
+          ageGroup: intake.ageGroup ?? null,
+        },
+        counselors: counselors.map((c) => ({
+          id: c.id,
+          specialty: c.specialty,
+          populationSuitability: c.populationSuitability,
+          crisisCompetent: c.crisisCompetent,
+          maxSeverity: c.maxSeverity,
+          treatmentModalities: c.treatmentModalities,
+          sessionFormats: c.sessionFormats,
+          experience: c.experience,
+        })),
+      })}`;
+      const cached = await cacheGet<{
+        status: RecommendationResult<(typeof counselors)[number]>['status'];
+        recommendations: Array<{ counselorId: string; explanation: string }>;
+        specialtyNeeded: string[];
+      }>(key);
+      if (cached.hit && cached.value) {
+        const currentById = new Map(counselors.map((c) => [c.id, c]));
+        const recommendedIds = new Set(
+          cached.value.recommendations.map((pick) => pick.counselorId),
+        );
+        res.json({
+          status: cached.value.status,
+          counselors: cached.value.recommendations.flatMap((pick) => {
+            const counselor = currentById.get(pick.counselorId);
+            return counselor ? [{ ...counselor, aiExplanation: pick.explanation }] : [];
+          }),
+          otherCounselors: counselors.filter((c) => !recommendedIds.has(c.id)),
+          specialtyNeeded: cached.value.specialtyNeeded,
+        });
+        return;
+      }
+      const result = await recommendCounselors(counselors, intake, (input) =>
+        selectCounselors(input, { userId: clientId }),
+      );
+      if (result.status !== 'ai_unavailable') {
+        await cacheSet(
+          key,
+          {
+            status: result.status,
+            recommendations: result.counselors.map((counselor) => ({
+              counselorId: counselor.id,
+              explanation: counselor.aiExplanation,
+            })),
+            specialtyNeeded: result.specialtyNeeded,
+          },
+          86_400,
+        );
+      }
+      res.json(result);
+    }),
+  );
+
   /** GET /api/v1/counselors/:id */
   router.get(
     '/:id',
@@ -355,7 +453,7 @@ export function createCounselorsRouter(db: Db): Router {
       const viewerRole = req.user?.role ?? null;
       // Cache tách theo audience để không dùng nhầm response masked giữa role.
       const viewerBucket = viewerRole ?? 'public';
-      const cacheKey = `counselor:${id}:${queryHash({ v: viewerBucket })}`;
+      const cacheKey = `counselor:${id}:${queryHash({ v: viewerBucket, identityVersion: 2 })}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {

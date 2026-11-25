@@ -11,6 +11,7 @@
  * (bảng Drizzle thay cho entity class).
  */
 import { Router } from 'express';
+import { cacheInvalidate } from '../../../core/cache/index.js';
 import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -398,6 +399,7 @@ export function createClientsRouter(db: Db): Router {
         sessionId: body.sessionId ?? null,
         actorId: req.user?.id ?? null,
       });
+      await cacheInvalidate(`counselors:match:ai:${clientId}:*`);
 
       await audit.record({
         actorId: req.user?.id ?? null,
@@ -559,12 +561,18 @@ export function createClientsRouter(db: Db): Router {
         cursor: decodeCursor(q.cursor, CLIENT_CURSOR_SCOPE),
       });
 
-      // Therapist KHÔNG thấy tên pháp lý — chỉ thấy `Biệt danh (@mã)` để
-      // phân biệt được hai người trùng biệt danh. `displayName` đã dựng sẵn
-      // ở service. Staff (supervisor/admin) thấy `fullName` đầy đủ vì cần
-      // quản lý. `anonCode` vẫn tra cho cả therapist để nhận diện case.
+      // Show nickname outside chat; staff retain access to real identities.
       const isStaff = role === 'admin' || role === 'supervisor';
-      const masked = page.items.map((c) => (isStaff ? c : { ...c, fullName: null, email: null }));
+      const masked = page.items.map((c) =>
+        isStaff
+          ? c
+          : {
+              ...c,
+              fullName: null,
+              email: null,
+              displayName: c.nickname || 'Bệnh nhân',
+            },
+      );
       res.json({ clients: masked, nextCursor: page.nextCursor });
     }),
   );
