@@ -117,7 +117,7 @@ const updateSchema = z.object({
   format: z.string().max(32).optional(),
   techniques: z.array(z.string().max(200)).optional(),
   source: z.string().max(500).nullable().optional(),
-  sessions: z.array(sessionSchema).min(1).optional(),
+  sessions: z.array(sessionSchema).optional(),
 });
 
 const sessionParamsSchema = z.object({

@@ -30,6 +30,7 @@ import { z } from 'zod';
 import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
+import { cacheInvalidate } from '../../../core/cache/index.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
@@ -559,6 +560,7 @@ export function createContentAdminRouter(db: Db): Router {
           }
         });
 
+        await cacheInvalidate('v1:content:*');
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'reorder',
@@ -617,6 +619,7 @@ export function createContentAdminRouter(db: Db): Router {
           updatedAt: now,
         } as never);
 
+        await cacheInvalidate('v1:content:*');
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'create',
@@ -659,6 +662,7 @@ export function createContentAdminRouter(db: Db): Router {
           })
           .where(eq(table.id, id));
 
+        await cacheInvalidate('v1:content:*');
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'update',
@@ -714,6 +718,7 @@ export function createContentAdminRouter(db: Db): Router {
             .where(and(inArray_(table.id, ids), isNull(table.deletedAt)));
         });
 
+        await cacheInvalidate('v1:content:*');
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'delete',
@@ -745,6 +750,7 @@ export function createContentAdminRouter(db: Db): Router {
           .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
           .where(eq(table.id, id));
 
+        await cacheInvalidate('v1:content:*');
         await audit.record({
           actorId: req.user?.id ?? null,
           action: 'delete',

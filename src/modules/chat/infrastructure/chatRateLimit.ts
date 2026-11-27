@@ -13,6 +13,16 @@ import type { Socket } from 'socket.io';
 
 import { isRateLimitEnabled } from '../../../core/http/rateLimitConfig.js';
 
+import { RedisRateLimitStore } from '../../../core/http/redisRateLimitStore.js';
+
+const sendQuota = new RedisRateLimitStore('chat-send');
+
+export async function assertChatSendQuota(userId: string): Promise<void> {
+  if (!isRateLimitEnabled('chat')) return;
+  const { totalHits } = await sendQuota.increment(userId);
+  if (totalHits > 30) throw new Error('rate_limited');
+}
+
 const CAPACITY = 30;
 const REFILL_RATE = CAPACITY / 60_000; // tokens per ms
 

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { invalidateReportsAfterWrite } from '../core/cache/writeCacheInvalidation.js';
 import type { NextFunction, Request, Response } from 'express';
 import { createAuthRouter } from '../modules/auth/presentation/auth.routes.js';
 import { createContentRouter } from '../modules/content/presentation/content.routes.js';
@@ -22,6 +23,7 @@ import { createAdminUserDetailRouter } from '../modules/admin/presentation/userD
 import { createRateLimitAdminRouter } from '../modules/admin/presentation/rateLimitAdmin.routes.js';
 import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
 import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
+import { createAssistantRouter } from '../modules/ai/presentation/assistant.routes.js';
 import { createConnectionRequestsRouter } from '../modules/connection-requests/presentation/connectionRequests.routes.js';
 import { createSessionRoomRouter } from '../modules/session-room/presentation/session-room.routes.js';
 import { createChatRouter } from '../modules/chat/presentation/chat.routes.js';
@@ -54,6 +56,7 @@ export function createV1Router(db: Db): Router {
   // Chi GET/HEAD/OPTIONS duoc bo qua (mac dinh cua `ignoredMethods`);
   // danh sach mien nam trong `cookieAuth.ts`.
   router.use(csrfProtection);
+  router.use(invalidateReportsAfterWrite);
 
   // Health — public, khong can auth
   router.get('/health', (_req: Request, res: Response) => {
@@ -163,6 +166,7 @@ export function createV1Router(db: Db): Router {
   router.use('/admin/rate-limit', createRateLimitAdminRouter(db));
   router.use('/exercises', createExercisesRouter(db));
   router.use('/ai', createAiRouter());
+  router.use('/ai', createAssistantRouter(db));
   router.use('/sessions', createSessionRoomRouter(db));
   router.use('/auth', createAuthRouter(db));
   router.use('/connection-requests', createConnectionRequestsRouter(db));

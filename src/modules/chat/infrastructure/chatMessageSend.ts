@@ -12,6 +12,7 @@
  */
 import { logger } from '../../../core/logger/logger.js';
 import { env as appEnv } from '../../../config/env.js';
+import { assertChatSendQuota } from './chatRateLimit.js';
 import { resolveSendPolicy } from '../domain/chatEncryptionPolicy.js';
 import type { ChatService, ChatMessageRecord } from '../domain/chatService.js';
 
@@ -230,6 +231,7 @@ export async function handleMessageSend({
   ack,
 }: MessageSendDeps): Promise<void> {
   try {
+    await assertChatSendQuota(userId);
     const { threadId, body, envelope, clientMessageId } = payload;
 
     if (!threadId) {

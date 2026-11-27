@@ -25,6 +25,7 @@ export interface ChatMessage {
   content: string;
   /** Required khi role='tool'. ID của tool_call mà message này trả lời. */
   tool_call_id?: string;
+  tool_calls?: ToolCall[];
   /** Required khi role='assistant' có tool_calls. */
   name?: string;
 }
@@ -111,7 +112,7 @@ export interface ChatCompletionResponse {
   created: number;
   model: string;
   choices: ChatChoice[];
-  usage: ChatUsage;
+  usage?: ChatUsage;
 }
 
 /** Lỗi chuẩn hoá từ Vilao. */
@@ -140,6 +141,7 @@ export interface CallOptions {
   timeoutMs?: number;
   /** Tối đa retry khi 5xx/429. Mặc định 2. */
   maxRetries?: number;
+  onUsage?: (usage: ChatUsage) => void;
   /** Cờ để tắt PII redaction (chỉ test fixture). */
   skipRedaction?: boolean;
   /** Phase 5B — OpenAI function-calling tool schemas. */
@@ -176,6 +178,7 @@ export async function chatCompletion(
         role: m.role,
         content: m.content,
         ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
+        ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}),
         ...(m.name ? { name: m.name } : {}),
       };
     }
@@ -252,6 +255,7 @@ export async function chatCompletion(
       }
 
       const data = (await response.json()) as ChatCompletionResponse;
+      if (data.usage) options.onUsage?.(data.usage);
 
       // Log cost-metadata. KHÔNG log content.
       if (isDevelopment) {

@@ -56,6 +56,13 @@ describe('cacheService — REDIS_ENABLED=false (default)', () => {
     expect(queryHash({ a: 1, b: 2 })).toBe(queryHash({ a: 1, b: 2 }));
   });
 
+  it('canonicalizes nested object filters without changing array order', () => {
+    expect(queryHash({ role: 'client', filter: { b: 2, a: 1 } })).toBe(
+      queryHash({ filter: { a: 1, b: 2 }, role: 'client' }),
+    );
+    expect(queryHash({ ids: ['a', 'b'] })).not.toBe(queryHash({ ids: ['b', 'a'] }));
+  });
+
   it('queryHash khac nhau cho input khac', () => {
     expect(queryHash({ a: 1 })).not.toBe(queryHash({ a: 2 }));
   });

@@ -43,6 +43,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('retry usage accounting', () => {
+  it('reports billed usage from empty attempts as well as successful responses', async () => {
+    const onUsage = vi.fn();
+    const response = (content: string | null) => ({
+      id: 'usage',
+      object: 'chat.completion',
+      created: 0,
+      model: 'test',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }],
+      usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+    });
+    mockFetchSeq([
+      { status: 200, body: response(null) },
+      { status: 200, body: response('{}') },
+    ]);
+    await chatCompletion([{ role: 'user', content: 'test' }], { maxRetries: 1, onUsage });
+    expect(onUsage).toHaveBeenCalledTimes(2);
+    expect(onUsage).toHaveBeenCalledWith(expect.objectContaining({ total_tokens: 150 }));
+  });
+});
+
 describe('estimateCostVnd', () => {
   it('áp dụng minimum 15₫ cho request rất ngắn', () => {
     expect(estimateCostVnd(1, 1)).toBe(15);
@@ -138,6 +159,22 @@ describe('tryParseJson', () => {
 });
 
 describe('chatCompletion', () => {
+  it('preserves tool calls in assistant history for subsequent rounds', async () => {
+    mockFetchOnce(200, {
+      choices: [{ message: { content: '{}' } }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    });
+    const toolCalls = [
+      { id: 'tool1', type: 'function' as const, function: { name: 'lookup', arguments: '{}' } },
+    ];
+    await chatCompletion([{ role: 'assistant', content: '', tool_calls: toolCalls }], {
+      maxRetries: 0,
+    });
+    const init = vi.mocked(global.fetch).mock.calls[0]?.[1];
+    if (typeof init?.body !== 'string') throw new Error('Expected a JSON request body');
+    const body = JSON.parse(init.body) as { messages: Array<{ tool_calls?: unknown }> };
+    expect(body.messages[0]?.tool_calls).toEqual(toolCalls);
+  });
   it('gọi fetch với Bearer token + model mặc định', async () => {
     mockFetchOnce(200, {
       id: 'cmpl-1',

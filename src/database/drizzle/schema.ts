@@ -21,6 +21,7 @@ import {
 import { userE2eKeys } from './tables/crypto.js';
 import { sessionRooms, sessionRecordings, sessionCalls } from './tables/sessionRooms.js';
 export * from './tables/sessionRooms.js';
+export * from './tables/ai.js';
 import {
   phq9Assessments,
   phq9Responses,

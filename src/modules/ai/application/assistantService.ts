@@ -1,0 +1,123 @@
+import type { Db } from '../../../database/db.js';
+import { env } from '../../../config/env.js';
+import { cacheGet, cacheSet, queryHash } from '../../../core/cache/index.js';
+import { AssistantContext, type AssistantInput } from './assistantContext.js';
+import { callWithSchema } from './aiService.js';
+import { logger } from '../../../core/logger/logger.js';
+import { AppError } from '../../../core/errors/AppError.js';
+import {
+  ASSISTANT_INSTRUCTIONS,
+  AssistantAnswerSchema,
+  assistantCacheTtl,
+  validateAssistantAnswer,
+  type AssistantActor,
+} from '../domain/assistantPolicy.js';
+
+export interface AssistantResponse {
+  status: 'disabled' | 'ready' | 'insufficient_data' | 'quota_exceeded' | 'unavailable' | 'stale';
+  sources: Array<{ id: string; label: string; href: string; updatedAt: string }>;
+  generatedAt: string;
+  promptVersion: string;
+  draft: boolean;
+  result: ReturnType<typeof validateAssistantAnswer>;
+}
+
+export class AssistantService {
+  constructor(
+    private readonly db: Db,
+    private readonly rollout = {
+      enabled: env.AI_ASSISTANT_ENABLED,
+    },
+  ) {}
+
+  async run(actor: AssistantActor, input: AssistantInput): Promise<AssistantResponse> {
+    if (
+      !this.rollout.enabled ||
+      env.AI_ASSISTANT_DISABLED_CAPABILITIES.split(',')
+        .map((value) => value.trim())
+        .includes(input.capability) ||
+      env.AI_ASSISTANT_DISABLED_ROLES.split(',')
+        .map((value) => value.trim())
+        .includes(actor.role)
+    ) {
+      return {
+        status: 'disabled',
+        sources: [],
+        generatedAt: new Date().toISOString(),
+        promptVersion: 'assistant-v1',
+        draft: true,
+        result: null,
+      };
+    }
+    const context = await new AssistantContext(this.db).load(actor, input);
+    const sources = context.map(({ data: _data, ...metadata }) => metadata);
+    const base = {
+      sources,
+      generatedAt: new Date().toISOString(),
+      promptVersion: 'assistant-v1',
+      draft: true,
+    };
+    if (!context.length) return { ...base, status: 'insufficient_data', result: null };
+    const ttl = input.sharedText?.trim() ? 0 : assistantCacheTtl(input.capability);
+    // Version the actual authorized content, not the load timestamp.
+    const key = `ai:assistant:${actor.id}:${queryHash({ role: actor.role, input, context: context.map(({ updatedAt: _time, ...item }) => item), version: base.promptVersion })}`;
+    if (ttl > 0) {
+      const cached = await cacheGet<unknown>(key);
+      const result = cached.hit
+        ? validateAssistantAnswer(
+            cached.value,
+            sources.map((s) => s.id),
+          )
+        : null;
+      if (result) return { ...base, status: 'ready', result };
+    }
+    let parsed: unknown;
+    try {
+      ({ parsed } = await callWithSchema(
+        [
+          { role: 'system', content: ASSISTANT_INSTRUCTIONS },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              capability: input.capability,
+              question: input.question,
+              sources: context,
+            }),
+          },
+        ],
+        { feature: `assistant_${input.capability}`, userId: actor.id },
+        {
+          schema: AssistantAnswerSchema,
+          max_tokens: 2048,
+          timeoutMs: 50_000,
+          cacheTtl: 0,
+        },
+      ));
+    } catch (error) {
+      const quotaExceeded = error instanceof Error && error.message === 'AI_BUDGET_EXCEEDED';
+      logger.warn({ capability: input.capability, quotaExceeded }, 'Assistant generation failed');
+      return { ...base, status: quotaExceeded ? 'quota_exceeded' : 'unavailable', result: null };
+    }
+    const result = validateAssistantAnswer(
+      parsed,
+      sources.map((s) => s.id),
+    );
+    if (!result) return { ...base, status: 'unavailable', result: null };
+    // Repeat authorization and compare content after the external call.
+    let current;
+    try {
+      current = await new AssistantContext(this.db).load(actor, input);
+    } catch (error) {
+      if (error instanceof AppError && [403, 404].includes(error.status)) {
+        return { ...base, sources: [], status: 'stale', result: null };
+      }
+      throw error;
+    }
+    const contentVersion = (items: typeof context) =>
+      queryHash(items.map(({ updatedAt: _time, ...item }) => item));
+    if (contentVersion(current) !== contentVersion(context))
+      return { ...base, status: 'stale', result: null };
+    if (ttl > 0) await cacheSet(key, result, ttl);
+    return { ...base, status: 'ready', result };
+  }
+}

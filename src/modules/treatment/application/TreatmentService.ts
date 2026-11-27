@@ -521,6 +521,27 @@ export class TreatmentService {
           lessonPlan?: string | null;
           materials?: SessionMaterial[];
         }>;
+        const completed = await tx
+          .select({ sessionNumber: therapySessions.sessionNumber })
+          .from(therapySessions)
+          .where(
+            and(
+              eq(therapySessions.courseId, id),
+              inArray(therapySessions.status, ['completed', 'scheduled', 'proposed']),
+            ),
+          );
+        if (
+          completed.some(
+            (session) =>
+              session.sessionNumber != null &&
+              !list.some((item) => item.number === session.sessionNumber),
+          )
+        ) {
+          throw AppError.validation(
+            undefined,
+            'Không thể xóa buổi đã hoàn thành hoặc còn lịch hẹn. Vui lòng hủy lịch hẹn trước.',
+          );
+        }
         // Xoá hết session cũ (kể cả đã soft-delete) rồi ghi lại — `number` là
         // khoá nghiệp vụ nên thay thế cả đơn giản hơn diff.
         await tx.delete(curriculumSessions).where(eq(curriculumSessions.curriculumId, id));

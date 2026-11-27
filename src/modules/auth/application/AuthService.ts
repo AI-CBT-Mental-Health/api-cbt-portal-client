@@ -35,8 +35,8 @@ import { env } from '../../../config/env.js';
 import { comparePassword, hashPassword } from './password.js';
 import type { RegisterInput } from '../presentation/schemas.js';
 import type { Role } from '../../../config/constants.js';
-import { type Db } from '../../../database/db.js';
-import { UniqueCodeService } from '../../identity/application/UniqueCodeService.js';
+import type { Db } from '../../../database/db.js';
+import type { UniqueCodeService } from '../../identity/application/UniqueCodeService.js';
 import {
   clientProfiles,
   counselorProfiles,

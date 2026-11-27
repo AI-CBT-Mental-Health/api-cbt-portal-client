@@ -10,6 +10,8 @@
  * - PII redaction đã làm trong `llmClient.ts` — service chỉ pass through.
  */
 import { env } from '../../../config/env.js';
+import { writeAiUsage } from './aiUsageLedger.js';
+import { reserveAiBudget, settleAiBudget } from './aiBudget.js';
 import type {
   SelectCounselors,
   AiSelection,
@@ -102,16 +104,9 @@ function resetIfNewMonth(): void {
   }
 }
 
-/** Trừ tiền nếu vượt budget. Throw AppError RATE_LIMITED tương tự rate limit. */
-function chargeOrThrow(estimatedVnd: number): void {
+function recordLocalUsage(costVnd: number): void {
   resetIfNewMonth();
-  const budget = env.AI_MONTHLY_BUDGET_VND;
-  if (budget > 0 && COST_STATE.vndSpent + estimatedVnd > budget) {
-    throw new BudgetExceededError(
-      `AI monthly budget exceeded (${COST_STATE.vndSpent}+${estimatedVnd} > ${budget} VND)`,
-    );
-  }
-  COST_STATE.vndSpent += estimatedVnd;
+  COST_STATE.vndSpent += costVnd;
   COST_STATE.callCount += 1;
 }
 
@@ -145,12 +140,13 @@ interface SchemaLike<T> {
  * Low-level wrapper: gọi LLM, validate JSON, charge cost, log audit metadata.
  * Trả về raw response + parsed JSON (validated) nếu schema là valid Zod schema.
  */
-async function callWithSchema<T>(
+export async function callWithSchema<T>(
   messages: ReturnType<typeof crisisPrompt>,
   meta: CallMeta,
   options: CallOptions & {
     schema?: SchemaLike<T>;
     jsonMode?: boolean;
+    cacheTtl?: number;
   } = {},
 ): Promise<{ raw: ChatCompletionResponse; parsed: T | null }> {
   const cacheKey = `ai:result:v1:${queryHash({
@@ -162,13 +158,19 @@ async function callWithSchema<T>(
     maxTokens: options.max_tokens ?? 1024,
     jsonMode: options.jsonMode ?? true,
   })}`;
-  const inFlight = AI_IN_FLIGHT.get(cacheKey);
+  const ttl =
+    options.cacheTtl ??
+    (['crisis_detect', 'soap_note', 'thought_record'].includes(meta.feature) ? 0 : 300);
+  const inFlight = ttl > 0 ? AI_IN_FLIGHT.get(cacheKey) : undefined;
   if (inFlight) {
     return inFlight as Promise<{ raw: ChatCompletionResponse; parsed: T | null }>;
   }
 
   const pending = (async (): Promise<{ raw: ChatCompletionResponse; parsed: T | null }> => {
-    const cached = await cacheGet<{ raw: ChatCompletionResponse; parsed: T }>(cacheKey);
+    const cached =
+      ttl > 0
+        ? await cacheGet<{ raw: ChatCompletionResponse; parsed: T }>(cacheKey)
+        : { hit: false, value: null };
     if (cached.hit && cached.value) {
       logger.info(
         { feature: meta.feature, userId: meta.userId },
@@ -176,7 +178,28 @@ async function callWithSchema<T>(
       );
       return cached.value;
     }
+    const estimatedInputTokens = messages.reduce(
+      (total, message) => total + (message.content?.length ?? 0),
+      0,
+    );
+    const reservation = await reserveAiBudget(
+      estimateCostVnd(estimatedInputTokens, options.max_tokens ?? 1024) *
+        (1 + (options.maxRetries ?? 2)),
+      env.AI_MONTHLY_BUDGET_VND,
+    ).catch((error: unknown) => {
+      if (error instanceof Error && error.message === 'AI_BUDGET_EXCEEDED') {
+        throw new BudgetExceededError('AI_BUDGET_EXCEEDED');
+      }
+      throw error;
+    });
+    let billedCost = 0;
     const res = await chatCompletion(messages, {
+      onUsage: (usage) => {
+        billedCost += estimateCostVnd(usage.prompt_tokens, usage.completion_tokens);
+      },
+      tools: options.tools,
+      tool_choice: options.tool_choice,
+      model: options.model,
       jsonMode: options.jsonMode ?? true,
       temperature: options.temperature ?? 0.3,
       timeoutMs: options.timeoutMs,
@@ -185,21 +208,54 @@ async function callWithSchema<T>(
       // (quiz, SOAP, chat analyze). Default 1024 dùng cho chat ngắn — quiz/SOAP
       // thường vượt 1024 token dẫn đến truncated response + Zod fail.
       max_tokens: options.max_tokens,
+    }).catch(async (error: unknown) => {
+      try {
+        await writeAiUsage({
+          reservationId: reservation.token,
+          feature: meta.feature,
+          userId: meta.userId,
+          model: options.model,
+          reservedVnd: reservation.amount,
+          chargedVnd: billedCost || reservation.amount,
+          estimated: billedCost === 0,
+          status: 'failed',
+        });
+        await settleAiBudget(reservation, billedCost || reservation.amount);
+      } catch (settlementError) {
+        logger.error(
+          { err: settlementError, feature: meta.feature },
+          'AI budget settlement failed; reservation retained',
+        );
+      }
+      throw error;
     });
 
-    const cost = estimateCostVnd(res.usage?.prompt_tokens ?? 0, res.usage?.completion_tokens ?? 0);
+    const cost =
+      billedCost ||
+      (res.usage
+        ? estimateCostVnd(res.usage.prompt_tokens, res.usage.completion_tokens)
+        : reservation.amount);
 
-    // Không tính phí output rỗng: model "câm" vẫn bị provider tính token, nhưng
-    // tính vào budget nội bộ sẽ làm sai báo cáo cost và che mất sự cố provider.
+    await writeAiUsage({
+      reservationId: reservation.token,
+      feature: meta.feature,
+      userId: meta.userId,
+      model: res.model,
+      reservedVnd: reservation.amount,
+      chargedVnd: cost,
+      estimated: !res.usage && billedCost === 0,
+      status: 'completed',
+    });
+    await settleAiBudget(reservation, cost);
+    recordLocalUsage(cost);
+
     if (!hasUsableOutput(res)) {
       logger.warn(
         { feature: meta.feature, userId: meta.userId, model: res.model },
-        'AI returned no usable output — not charging',
+        'AI returned no usable output; provider usage accounted for',
       );
       return { raw: res, parsed: null };
     }
-
-    chargeOrThrow(cost);
 
     // Audit log — chỉ metadata, KHÔNG raw text.
     logger.info(
@@ -236,16 +292,23 @@ async function callWithSchema<T>(
     }
 
     const result = { raw: res, parsed };
-    if (parsed !== null) {
-      await cacheSet(cacheKey, result, 86_400);
+    if (parsed !== null && ttl > 0) {
+      await cacheSet(
+        cacheKey,
+        {
+          parsed,
+          raw: { ...res, choices: [], usage: undefined },
+        },
+        ttl,
+      );
     }
     return result;
   })();
-  AI_IN_FLIGHT.set(cacheKey, pending);
+  if (ttl > 0) AI_IN_FLIGHT.set(cacheKey, pending);
   try {
     return await pending;
   } finally {
-    AI_IN_FLIGHT.delete(cacheKey);
+    if (ttl > 0) AI_IN_FLIGHT.delete(cacheKey);
   }
 }
 // ─── Public API ───────────────────────────────────────────────────

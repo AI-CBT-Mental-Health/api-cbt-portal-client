@@ -16,6 +16,7 @@ export const NOTIFICATION_EVENTS = [
   'connection_declined',
   'session_proposed',
   'session_confirmed',
+  'session_cancelled',
   'session_reminder_1h',
   'session_reminder_15m',
   'chat_message_new',
@@ -46,6 +47,7 @@ export const NOTIFICATION_MATRIX: Record<NotificationEvent, ChannelSelection> = 
   connection_accepted: { inApp: true, email: true, webPush: true, urgent: false },
   connection_declined: { inApp: true, email: true, webPush: false, urgent: false },
   session_proposed: { inApp: true, email: true, webPush: true, urgent: false },
+  session_cancelled: { inApp: true, email: true, webPush: true, urgent: true },
   session_confirmed: { inApp: true, email: true, webPush: true, urgent: false },
   session_reminder_1h: { inApp: true, email: false, webPush: true, urgent: false },
   session_reminder_15m: { inApp: true, email: false, webPush: true, urgent: true }, // urgent

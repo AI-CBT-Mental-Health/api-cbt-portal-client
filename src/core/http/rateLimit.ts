@@ -13,6 +13,7 @@ import type { Request, Response } from 'express';
 import { AppError, ERROR_CODES } from '../errors/AppError.js';
 import { env } from '../../config/env.js';
 import { isRateLimitEnabled } from './rateLimitConfig.js';
+import { RedisRateLimitStore } from './redisRateLimitStore.js';
 import { isRateLimitControlPlane } from './rateLimitControlPlane.js';
 import type { RateLimitKey } from '../../database/rateLimitKeys.js';
 
@@ -32,6 +33,7 @@ function buildLimiter(key: RateLimitKey, max: number, message: string): RateLimi
   return rateLimit({
     windowMs: env.RATE_LIMIT_WINDOW_MINUTES * 60 * 1000,
     limit: max,
+    store: new RedisRateLimitStore(key),
     skip: (req) => shouldSkipLimiter(key, req.originalUrl),
     standardHeaders: 'draft-7',
     legacyHeaders: false,

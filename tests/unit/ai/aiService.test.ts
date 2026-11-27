@@ -30,6 +30,7 @@ vi.mock('../../../src/modules/ai/domain/llmClient.js', async () => {
 
 import {
   BudgetExceededError,
+  callWithSchema,
   analyzeChat,
   coachThoughtRecord,
   detectCrisisLlm,
@@ -40,6 +41,16 @@ import {
   suggestMatching,
 } from '../../../src/modules/ai/application/aiService.js';
 
+const ledger = vi.hoisted(() => ({ write: vi.fn() }));
+vi.mock('../../../src/modules/ai/application/aiUsageLedger.js', () => ({
+  writeAiUsage: ledger.write,
+}));
+
+const budget = vi.hoisted(() => ({ reserve: vi.fn(), settle: vi.fn() }));
+vi.mock('../../../src/modules/ai/application/aiBudget.js', () => ({
+  reserveAiBudget: budget.reserve,
+  settleAiBudget: budget.settle,
+}));
 const mockedChatCompletion = vi.mocked(llmClient.chatCompletion);
 
 function mockLlmResponse(content: string) {
@@ -54,12 +65,163 @@ function mockLlmResponse(content: string) {
 }
 
 beforeEach(() => {
+  budget.reserve.mockResolvedValue({ amount: 100, key: 'budget', token: 'reservation' });
+  budget.settle.mockResolvedValue(undefined);
   redisCache.get.mockResolvedValue({ hit: false, value: null });
   redisCache.set.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+describe('distributed budget coordination', () => {
+  it('writes durable usage before releasing a reservation', async () => {
+    mockLlmResponse('{}');
+    await callWithSchema(
+      [{ role: 'user', content: 'test' }],
+      { feature: 'ledger-test', userId: 'u1' },
+      { cacheTtl: 0 },
+    );
+    expect(ledger.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reservationId: 'reservation',
+        feature: 'ledger-test',
+        userId: 'u1',
+        status: 'completed',
+        estimated: false,
+      }),
+    );
+    expect(ledger.write.mock.invocationCallOrder[0]).toBeLessThan(
+      budget.settle.mock.invocationCallOrder[0]!,
+    );
+  });
+  it('retains the conservative reservation when a successful provider response omits usage', async () => {
+    mockedChatCompletion.mockResolvedValueOnce({
+      id: 'unknown',
+      object: 'chat.completion',
+      created: 1,
+      model: 'test',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{}' } }],
+    });
+    await callWithSchema(
+      [{ role: 'user', content: 'test' }],
+      { feature: 'missing-usage' },
+      { cacheTtl: 0 },
+    );
+    expect(budget.settle).toHaveBeenCalledWith(expect.anything(), 100);
+    expect(ledger.write).toHaveBeenCalledWith(
+      expect.objectContaining({ chargedVnd: 100, estimated: true }),
+    );
+  });
+  it('reserves before contacting provider and settles returned token usage', async () => {
+    mockLlmResponse('{}');
+    await callWithSchema(
+      [{ role: 'user', content: 'test' }],
+      { feature: 'budget-test' },
+      { cacheTtl: 0 },
+    );
+    expect(budget.reserve).toHaveBeenCalledOnce();
+    expect(budget.reserve).toHaveBeenCalledWith(45, expect.any(Number));
+    expect(budget.reserve.mock.invocationCallOrder[0]).toBeLessThan(
+      mockedChatCompletion.mock.invocationCallOrder[0]!,
+    );
+    expect(budget.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'reservation' }),
+      15,
+    );
+  });
+  it('settles all billed retry attempts without counting the last response twice', async () => {
+    mockedChatCompletion.mockImplementationOnce((_messages, options) => {
+      const usage = { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 };
+      options?.onUsage?.(usage);
+      options?.onUsage?.(usage);
+      return Promise.resolve({
+        id: 'retry',
+        object: 'chat.completion',
+        created: 0,
+        model: 'test',
+        choices: [
+          { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{}' } },
+        ],
+        usage,
+      });
+    });
+    await callWithSchema(
+      [{ role: 'user', content: 'test' }],
+      { feature: 'retry-test' },
+      { cacheTtl: 0 },
+    );
+    expect(budget.settle).toHaveBeenCalledWith(expect.anything(), 30);
+  });
+  it('settles a conservative estimate when provider usage is unknown after failure', async () => {
+    mockedChatCompletion.mockRejectedValueOnce(new Error('provider timeout'));
+    await expect(
+      callWithSchema(
+        [{ role: 'user', content: 'test' }],
+        { feature: 'failure-test' },
+        { cacheTtl: 0 },
+      ),
+    ).rejects.toThrow('provider timeout');
+    expect(budget.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'reservation' }),
+      100,
+    );
+  });
+  it('does not contact provider when shared quota is exhausted', async () => {
+    budget.reserve.mockRejectedValueOnce(new Error('AI_BUDGET_EXCEEDED'));
+    await expect(
+      callWithSchema(
+        [{ role: 'user', content: 'test' }],
+        { feature: 'quota-test' },
+        { cacheTtl: 0 },
+      ),
+    ).rejects.toThrow('AI_BUDGET_EXCEEDED');
+    expect(mockedChatCompletion).not.toHaveBeenCalled();
+  });
+});
+
+describe('provider options and privacy', () => {
+  it('forwards the selected model to the provider', async () => {
+    mockLlmResponse('{}');
+    await callWithSchema(
+      [{ role: 'user', content: 'test' }],
+      { feature: 'model-test' },
+      { model: 'custom-model', cacheTtl: 0 },
+    );
+    expect(mockedChatCompletion).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ model: 'custom-model' }),
+    );
+  });
+  it('stores only validated output and metadata, excluding raw provider content', async () => {
+    mockLlmResponse(
+      JSON.stringify({
+        sentiment: 'neutral',
+        distortions: [],
+        suggestedFrameworks: [],
+        empathicReply: 'Hỗ trợ',
+      }),
+    );
+    await analyzeChat({ text: 'hello' });
+    const stored = redisCache.set.mock.calls[0]?.[1];
+    expect(stored.raw.choices).toEqual([]);
+    expect(stored.parsed.empathicReply).toBe('Hỗ trợ');
+  });
+  it('does not cache crisis classification', async () => {
+    mockLlmResponse(
+      JSON.stringify({
+        severity: 'low',
+        riskLevel: 0,
+        flaggedTerms: [],
+        recommendation: '',
+        actions: [],
+      }),
+    );
+    await detectCrisisLlm({ text: 'fresh event' });
+    expect(redisCache.get).not.toHaveBeenCalled();
+    expect(redisCache.set).not.toHaveBeenCalled();
+  });
 });
 
 describe('detectCrisisLlm', () => {
@@ -138,7 +300,7 @@ describe('analyzeChat', () => {
     expect(redisCache.set).toHaveBeenCalledWith(
       expect.stringContaining('ai:result:v1:'),
       expect.any(Object),
-      86_400,
+      300,
     );
   });
 
@@ -171,7 +333,7 @@ describe('coachThoughtRecord', () => {
     expect(result?.balancedThought).toContain('Một số');
   });
 
-  it('trả null khi response rỗng và KHÔNG charge cost', async () => {
+  it('accounts for billed token usage even when response is empty', async () => {
     mockedChatCompletion.mockResolvedValueOnce({
       id: 'cmpl-empty',
       object: 'chat.completion',
@@ -185,7 +347,8 @@ describe('coachThoughtRecord', () => {
     const result = await coachThoughtRecord({ automaticThoughts: 'x' });
 
     expect(result).toBeNull();
-    expect(getCurrentMonthCostVnd()).toBe(beforeCost);
+    expect(getCurrentMonthCostVnd()).toBeGreaterThan(beforeCost);
+    expect(budget.settle).toHaveBeenCalledWith(expect.anything(), 15);
   });
 });
 
@@ -296,6 +459,8 @@ describe('BudgetExceededError', () => {
       },
     });
 
+    budget.reserve.mockRejectedValueOnce(new Error('AI_BUDGET_EXCEEDED'));
     await expect(detectCrisisLlm({ text: 'x' })).rejects.toBeInstanceOf(BudgetExceededError);
+    expect(mockedChatCompletion).not.toHaveBeenCalled();
   });
 });

@@ -112,6 +112,14 @@ const TEMPLATES: Record<
       ),
   },
 
+  session_cancelled: {
+    subject: 'Lịch hẹn đã bị hủy',
+    body: (ctx) =>
+      WRAPPER(
+        'Lịch hẹn đã bị hủy',
+        `<p>Lịch hẹn buổi {{sessionNumber}} lúc {{scheduledAt}} đã bị hủy.</p><p>Lý do: {{reason}}</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem lịch hẹn') : ''}`,
+      ),
+  },
   session_confirmed: {
     subject: 'Buoi hop da xac nhan - {{proposedAt}}',
     body: (ctx) =>

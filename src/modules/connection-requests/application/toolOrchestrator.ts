@@ -21,20 +21,13 @@
  */
 
 import { type Db } from '../../../database/db.js';
-import {
-  chatCompletion,
-  extractToolCalls,
-  type ChatMessage,
-} from '../../ai/domain/llmClient.js';
+import { extractToolCalls, type ChatMessage } from '../../ai/domain/llmClient.js';
 import { logger } from '../../../core/logger/logger.js';
+import { callWithSchema } from '../../ai/application/aiService.js';
 import { estimateCostVnd } from '../../ai/domain/llmClient.js';
 import { env } from '../../../config/env.js';
 import { schedulingPrompt, type SchedulingPromptResult } from '../../ai/domain/prompts.js';
-import {
-  SCHEDULING_TOOLS,
-  TOOL_HANDLERS,
-  type ToolName,
-} from './tools/scheduleTools.js';
+import { SCHEDULING_TOOLS, TOOL_HANDLERS, type ToolName } from './tools/scheduleTools.js';
 
 const MAX_ROUNDS = 5;
 const DEFAULT_HORIZON_DAYS = 14;
@@ -150,15 +143,21 @@ export async function runSchedulingOrchestrator(
 
   for (let round = 1; round <= MAX_ROUNDS; round += 1) {
     rounds = round;
-    const response = await chatCompletion(messages, {
-      tools: SCHEDULING_TOOLS,
-      tool_choice: 'auto',
-      // KHONG dùng jsonMode ở đây vì kết hợp tool_calls + final content.
-      // LLM sẽ output final content là JSON string (parse được ở tryParseFinalContent).
-      max_tokens: input.maxTokens ?? 2048,
-      temperature: 0.3,
-      model: input.model,
-    });
+    const { raw: response } = await callWithSchema(
+      messages,
+      { feature: 'accept_scheduling', userId: input.counselorId },
+      {
+        cacheTtl: 0,
+        jsonMode: false,
+        tools: SCHEDULING_TOOLS,
+        tool_choice: 'auto',
+        // KHONG dùng jsonMode ở đây vì kết hợp tool_calls + final content.
+        // LLM sẽ output final content là JSON string (parse được ở tryParseFinalContent).
+        max_tokens: input.maxTokens ?? 2048,
+        temperature: 0.3,
+        model: input.model,
+      },
+    );
     tokensIn += response.usage?.prompt_tokens ?? 0;
     tokensOut += response.usage?.completion_tokens ?? 0;
 
@@ -174,10 +173,9 @@ export async function runSchedulingOrchestrator(
     // Trong OpenAI format, khi assistant có tool_calls, content có thể null.
     messages.push({
       role: 'assistant',
-      content: response.choices?.[0]?.message?.content ?? null,
-      // tool_calls field được pass-through bởi httpClient (stringify raw).
-      ...({ tool_calls: toolCalls } as unknown as Record<string, unknown>),
-    } as ChatMessage);
+      content: response.choices?.[0]?.message?.content ?? '',
+      tool_calls: toolCalls,
+    });
 
     // Execute từng tool, append tool result.
     for (const call of toolCalls) {
@@ -214,11 +212,28 @@ export async function runSchedulingOrchestrator(
           ds: Db,
           a: Record<string, unknown>,
         ) => Promise<unknown>;
-        const result = await handler(db, argsObj as Record<string, unknown>);
+        if (!argsObj || typeof argsObj !== 'object' || Array.isArray(argsObj)) {
+          throw new Error('Invalid tool arguments');
+        }
+        const trustedArgs = {
+          ...argsObj,
+          counselorId: input.counselorId,
+          clientId: input.clientId,
+          ...(toolName === 'get_counselor_availability'
+            ? { startDate: startDateStr, endDate: endDateStr }
+            : {}),
+        };
+        const result = await handler(db, trustedArgs);
 
         // Lưu session nếu tool create_proposed_session thành công.
         if (toolName === 'create_proposed_session' && result && typeof result === 'object') {
-          const r = result as { sessionId: string; counselorId: string; clientId: string; startsAt: string; durationMin: number };
+          const r = result as {
+            sessionId: string;
+            counselorId: string;
+            clientId: string;
+            startsAt: string;
+            durationMin: number;
+          };
           if (r.sessionId) {
             session = {
               sessionId: r.sessionId,

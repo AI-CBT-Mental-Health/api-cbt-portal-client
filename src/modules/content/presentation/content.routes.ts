@@ -22,6 +22,7 @@ import { Router } from 'express';
 import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 
 import { asyncHandler } from '../../../core/http/validate.js';
+import { cachedRead } from '../../../core/cache/index.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
 import { ContentService, type ContentTableName } from '../application/ContentService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
@@ -61,7 +62,11 @@ export function createContentRouter(db: Db): Router {
     router.get(
       path,
       asyncHandler(async (_req, res) => {
-        const result = await service.list<TTable, string, unknown>(table, key);
+        const load = () => service.list<TTable, string, unknown>(table, key);
+        const result =
+          table === 'crisis_resources' || table === 'handouts'
+            ? await load()
+            : (await cachedRead(`v1:content:${table}:list`, load, 600)).data;
         res.json(result);
       }),
     );
@@ -73,9 +78,19 @@ export function createContentRouter(db: Db): Router {
     '/how-it-works',
     asyncHandler(async (_req, res) => {
       /** @type {{ steps?: HowItWorksStepDto[] }} */
-      const result = await service.list('how_it_works', 'steps');
-      const steps = (result.steps ?? []).map((s, i) => ({ ...(s as HowItWorksStepDto), step: i + 1 }));
-      res.json({ ...result, steps });
+      const { data } = await cachedRead(
+        'v1:content:how_it_works:list',
+        async () => {
+          const result = await service.list('how_it_works', 'steps');
+          const steps = (result.steps ?? []).map((s, i) => ({
+            ...(s as HowItWorksStepDto),
+            step: i + 1,
+          }));
+          return { ...result, steps };
+        },
+        600,
+      );
+      res.json(data);
     }),
   );
 
@@ -96,17 +111,24 @@ export function createContentRouter(db: Db): Router {
         avatar: string | null;
         imagePublicId: string | null;
       };
-      const result = await service.list<'testimonials', 'testimonials', TestimonialDto>(
-        'testimonials',
-        'testimonials',
+      const { data } = await cachedRead(
+        'v1:content:testimonials:masked',
+        async () => {
+          const result = await service.list<'testimonials', 'testimonials', TestimonialDto>(
+            'testimonials',
+            'testimonials',
+          );
+          const testimonials = (result.testimonials ?? []).map((t: TestimonialDto) => ({
+            ...t,
+            name: maskFullName(t.name) ?? '',
+            avatar: null,
+            imagePublicId: null,
+          }));
+          return { ...result, testimonials };
+        },
+        600,
       );
-      const testimonials = (result.testimonials ?? []).map((t: TestimonialDto) => ({
-        ...t,
-        name: maskFullName(t.name) ?? '',
-        avatar: null,
-        imagePublicId: null,
-      }));
-      res.json({ ...result, testimonials });
+      res.json(data);
     }),
   );
 

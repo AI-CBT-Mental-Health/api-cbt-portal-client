@@ -76,6 +76,7 @@ const createSchema = z.object({
 });
 
 const updateSchema = z.object({
+  cancellationReason: z.string().trim().min(1).max(2000).optional(),
   clientId: z.string().min(1).max(64).optional(),
   courseId: z.string().min(1).max(64).optional(),
   sessionNumber: z.number().int().min(1).max(999).nullable().optional(),
@@ -241,7 +242,29 @@ export function createTherapySessionsRouter(db: Db): Router {
         counselorId: body.counselorId,
       };
 
+      if (body.status === 'cancelled') {
+        if (existing.counselorId !== req.user?.id && req.user?.role !== 'admin')
+          throw AppError.forbidden('Chỉ tham vấn viên phụ trách mới được hủy lịch.');
+        if (existing.status === 'completed')
+          throw AppError.validation({}, 'Không thể hủy phiên đã hoàn thành.');
+        if (!body.cancellationReason)
+          throw AppError.validation({}, 'Vui lòng nhập lý do hủy lịch.');
+      }
       const updated = await service.update(id, patch);
+      if (updated.status === 'cancelled' && existing.status !== 'cancelled' && updated.clientId) {
+        await new NotificationService(db).dispatch('session_cancelled', {
+          userId: updated.clientId,
+          actorId: req.user!.id,
+          actionUrl: '/client/sessions',
+          data: {
+            sessionId: updated.id,
+            title: 'Lịch hẹn đã bị hủy',
+            scheduledAt: updated.scheduledAt,
+            sessionNumber: updated.sessionNumber,
+            reason: body.cancellationReason,
+          },
+        });
+      }
 
       // Phase E — buổi vừa hoàn thành → tính lại % tiến độ của enrollment.
       // Chỉ chạy khi status vừa chuyển sang 'completed' và buổi gắn với
@@ -271,6 +294,7 @@ export function createTherapySessionsRouter(db: Db): Router {
           ),
           statusFrom: existing.status,
           statusTo: updated.status,
+          ...(body.status === 'cancelled' ? { cancellationReason: body.cancellationReason } : {}),
         },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
@@ -281,27 +305,14 @@ export function createTherapySessionsRouter(db: Db): Router {
   );
 
   /** DELETE /api/v1/schedule/sessions/:id — huỷ lịch (soft delete). */
-  router.delete(
-    '/sessions/:id',
-    requireAuth,
-    COUNSELOR_UP,
-    asyncHandler(async (req, res) => {
-      const id = req.params.id as string;
-
-      await service.delete(id);
-
-      await audit.record({
-        actorId: req.user?.id ?? null,
-        action: 'delete',
-        entity: 'therapy_session',
-        entityId: id,
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-
-      res.status(204).send();
-    }),
-  );
+  router.delete('/sessions/:id', requireAuth, COUNSELOR_UP, (_req, _res, next) => {
+    next(
+      AppError.validation(
+        {},
+        'Không được xóa lịch hẹn. Vui lòng dùng thao tác hủy lịch với lý do để thông báo cho khách hàng.',
+      ),
+    );
+  });
 
   return router;
 }

@@ -29,9 +29,6 @@ describe.skipIf(!HAS_REDIS)('Redis cache integration — counselors routes', () 
       // Skip toan bo block
       return;
     }
-    // Flush de dam bao test doc lap.
-    const r = await getRedis();
-    if (r) await r.flushdb();
     app = buildApp();
   });
 
@@ -77,14 +74,62 @@ describe.skipIf(!HAS_REDIS)('Redis cache integration — counselors routes', () 
     expect(r2.body).toEqual(r1.body);
   });
 
+  it('does not publish old data after another instance advances the cache version', async () => {
+    const redis = await getRedis();
+    expect(redis).not.toBeNull();
+    if (!redis) throw new Error('Redis is required');
+    const { cachedRead } = await import('../../src/core/cache/cacheService.js');
+    const key = `test:redis-cache:${crypto.randomUUID()}`;
+    let release: ((value: string) => void) | undefined;
+    const loading = cachedRead(
+      key,
+      () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        }),
+      60,
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const started = Date.now();
+        const check = () => {
+          if (release) {
+            resolve();
+            return;
+          }
+          if (Date.now() - started > 3000) {
+            reject(new Error('Loader did not start'));
+            return;
+          }
+          setTimeout(check, 10);
+        };
+        check();
+      });
+      await redis.incr('v1:cache:epoch');
+      if (!release) throw new Error('Loader did not start');
+      release('outdated');
+      expect((await loading).data).toBe('outdated');
+      expect(await redis.get(key)).toBeNull();
+    } finally {
+      if (release) release('cleanup');
+      await loading;
+      await redis.del(key);
+    }
+  });
+
   it('cacheInvalidate xoa pattern (admin utility)', async () => {
     if (!app) return;
     const r = await getRedis();
     if (!r) return;
     // Set 1 key gia lap
-    await r.set('counselors:list:test-pattern', 'x', 'EX', 60);
-    const { cacheInvalidate } = await import('../../src/core/cache/cacheService.js');
-    const n = await cacheInvalidate('counselors:list:test-*');
-    expect(n).toBeGreaterThanOrEqual(1);
+    const key = `test:redis-cache:${crypto.randomUUID()}`;
+    try {
+      await r.set(key, 'x', 'EX', 60);
+      const { cacheInvalidate } = await import('../../src/core/cache/cacheService.js');
+      const n = await cacheInvalidate(key);
+      expect(n).toBe(1);
+    } finally {
+      await r.del(key);
+    }
   });
 });

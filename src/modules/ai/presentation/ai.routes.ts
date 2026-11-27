@@ -22,11 +22,11 @@ import {
   detectCrisisLlm,
   draftSoapNote,
   generateQuiz,
-  getCallCount,
-  getCurrentMonthCostVnd,
   suggestMatching,
   BudgetExceededError,
 } from '../application/aiService.js';
+
+import { readAiUsageSummary } from '../application/aiUsageLedger.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const STAFF_ONLY = roleGuard('therapist', 'supervisor', 'admin');
@@ -103,11 +103,7 @@ export function createAiRouter(): Router {
     requireAuth,
     STAFF_ONLY,
     asyncHandler(async (_req, res) => {
-      await Promise.resolve();
-      res.json({
-        costMonthVnd: getCurrentMonthCostVnd(),
-        callCount: getCallCount(),
-      });
+      res.json(await readAiUsageSummary());
     }),
   );
 

@@ -33,6 +33,7 @@ import {
   stopRetentionCron,
 } from './modules/retention/application/retentionCron.js';
 import { startDeletionCron, stopDeletionCron } from './modules/account/application/deletionCron.js';
+import { closeCoordinationRedis } from './core/cache/coordinationRedis.js';
 import { closeRedis, startPeriodicLog, stopPeriodicLog } from './core/cache/index.js';
 import {
   RATE_LIMIT_REDIS_KEY_PREFIX,
@@ -170,7 +171,7 @@ async function bootstrap(): Promise<void> {
 
     // Dong Redis SAU socket.io (tranh race), TRUOC HTTP server (request
     // dang xu ly co the goi cacheGet cuoi cung).
-    void closeRedis().finally(() => {
+    void Promise.all([closeRedis(), closeCoordinationRedis()]).finally(() => {
       // Dong HTTP server
       void httpServer.close(() => {
         // Dong Drizzle pool SAU cùng — mọi request đã dừng, cron đã clear,

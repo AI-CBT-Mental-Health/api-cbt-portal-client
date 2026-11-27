@@ -64,6 +64,12 @@ const envSchema = z
     VILAO_MODEL: z.string().min(1).default('kimi-k3'),
     /** Tổng quota VND/tháng để guard chi phí. 0 = unlimited. */
     AI_MONTHLY_BUDGET_VND: z.coerce.number().int().nonnegative().default(5_000_000),
+    AI_ASSISTANT_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
+    AI_ASSISTANT_DISABLED_CAPABILITIES: z.string().default(''),
+    AI_ASSISTANT_DISABLED_ROLES: z.string().default(''),
 
     // ─── E2E chat (Phase 8) ──────────────────────────────────────────
     /**
@@ -72,9 +78,7 @@ const envSchema = z
      * - `opportunistic` — counselor có CounselorKey thì mã hoá; không thì plaintext.
      * - `forced`        — bắt buộc mã hoá (reject nếu counselor chưa setup).
      */
-    CHAT_ENCRYPTION_MODE: z
-      .enum(['off', 'opportunistic', 'forced'])
-      .default('opportunistic'),
+    CHAT_ENCRYPTION_MODE: z.enum(['off', 'opportunistic', 'forced']).default('opportunistic'),
     /**
      * Secret >= 32 bytes cho BE-side HMAC ký challenge + audit.
      * KHÔNG dùng để derive/unwrap user key (chỉ counselor giữ private key).
@@ -132,15 +136,19 @@ const envSchema = z
      * Ngoài Docker (WSL/host): `redis://localhost:6380` (port 6380 để tránh
      * xung đột với service có sẵn trên 6379).
      */
-    REDIS_URL: z.string().url().refine(
-      (u) => !u.includes('localhost') || u.includes('@'),
-      { message: 'REDIS_URL pointed to localhost but has no password — set redis://:<pw>@host:port' },
-    ),
+    REDIS_URL: z
+      .string()
+      .url()
+      .refine((u) => !u.includes('localhost') || u.includes('@'), {
+        message: 'REDIS_URL pointed to localhost but has no password — set redis://:<pw>@host:port',
+      }),
     /** Flag tắt cache khi debug — `false` = tất cả cacheGet/Set thành no-op. */
     REDIS_ENABLED: z
       .enum(['true', 'false'])
       .default('true')
       .transform((v) => v === 'true'),
+    REDIS_COORDINATION_URL: z.union([z.string().url(), z.literal('')]).default(''),
+    REDIS_COORDINATION_PORT: z.coerce.number().int().min(1).max(65535).default(6381),
     /** TTL mặc định (giây) cho cache key. */
     REDIS_DEFAULT_TTL_SECONDS: z.coerce.number().int().positive().default(300),
     /**
@@ -196,7 +204,10 @@ const envSchema = z
       }
     }
 
-    if (env.KEY_SERVER_SECRET.includes('thay_bang') || env.KEY_SERVER_SECRET.toLowerCase().includes('change')) {
+    if (
+      env.KEY_SERVER_SECRET.includes('thay_bang') ||
+      env.KEY_SERVER_SECRET.toLowerCase().includes('change')
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['KEY_SERVER_SECRET'],
@@ -205,7 +216,10 @@ const envSchema = z
       });
     }
 
-    if (env.ALIAS_SECRET.includes('thay_bang') || env.ALIAS_SECRET.toLowerCase().includes('change')) {
+    if (
+      env.ALIAS_SECRET.includes('thay_bang') ||
+      env.ALIAS_SECRET.toLowerCase().includes('change')
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['ALIAS_SECRET'],
@@ -215,11 +229,7 @@ const envSchema = z
     }
 
     if (env.NODE_ENV === 'production') {
-      for (const secret of [
-        'SMTP_PASS',
-        'VAPID_PUBLIC_KEY',
-        'VAPID_PRIVATE_KEY',
-      ] as const) {
+      for (const secret of ['SMTP_PASS', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY'] as const) {
         if (env[secret].includes('placeholder') || env[secret].includes('thay_bang')) {
           ctx.addIssue({
             code: 'custom',
