@@ -59,11 +59,11 @@ const listSchema = z.object({
 });
 
 const createSchema = z.object({
-  clientId: z.string().max(64).nullable().optional(),
+  clientId: z.string().min(1).max(64),
   clientName: z.string().max(255).nullable().optional(),
   counselorId: z.string().max(64).nullable().optional(),
-  courseId: z.string().max(64).nullable().optional(),
-  sessionNumber: z.number().int().min(1).max(999).nullable().optional(),
+  courseId: z.string().min(1).max(64),
+  sessionNumber: z.number().int().min(1).max(999),
   title: z.string().max(500).nullable().optional(),
   scheduledAt: z.coerce.date(),
   durationMin: z.number().int().min(5).max(480).default(50),
@@ -74,6 +74,8 @@ const createSchema = z.object({
 });
 
 const updateSchema = z.object({
+  clientId: z.string().min(1).max(64).optional(),
+  courseId: z.string().min(1).max(64).optional(),
   sessionNumber: z.number().int().min(1).max(999).nullable().optional(),
   title: z.string().max(500).nullable().optional(),
   scheduledAt: z.coerce.date().optional(),
@@ -141,7 +143,8 @@ export function createTherapySessionsRouter(db: Db): Router {
         clientId: body.clientId ?? null,
         clientName: body.clientName ?? null,
         // Không truyền `counselorId` ⇒ mặc định là người đang đăng nhập.
-        counselorId: body.counselorId ?? req.user?.id ?? null,
+        counselorId:
+          req.user!.role === 'therapist' ? req.user!.id : (body.counselorId ?? req.user!.id),
         courseId: resolveCourseId(body.courseId),
         sessionNumber: body.sessionNumber ?? null,
         title: body.title ?? null,
@@ -191,6 +194,8 @@ export function createTherapySessionsRouter(db: Db): Router {
       // `courseId`/`clientId`/`scheduledAt` không nằm trong `updateSchema` —
       // buổi đã gửi cho client thì khoá counselor. Khớp hành vi route cũ.
       const patch: UpdateSessionInput = {
+        clientId: body.clientId,
+        courseId: body.courseId ? resolveCourseId(body.courseId)! : undefined,
         sessionNumber: body.sessionNumber,
         title: body.title,
         scheduledAt: body.scheduledAt?.toISOString(),

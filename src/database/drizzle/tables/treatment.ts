@@ -231,7 +231,7 @@ export const enrollments = mssqlTable(
     check('CK_en_progress', sql`([progress]>=(0) AND [progress]<=(100))`),
     check(
       'CK_en_status',
-      sql`([status]='dropped' OR [status]='paused' OR [status]='completed' OR [status]='active')`,
+      sql`([status]='pending' OR [status]='dropped' OR [status]='paused' OR [status]='completed' OR [status]='active')`,
     ),
   ],
 );

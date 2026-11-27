@@ -1,0 +1,1 @@
+ALTER TABLE [exercises] ADD [allow_late_submission] bit NOT NULL CONSTRAINT [exercises_allow_late_submission_default] DEFAULT ((1));

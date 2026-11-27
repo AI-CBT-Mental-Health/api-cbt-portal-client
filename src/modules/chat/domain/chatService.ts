@@ -9,10 +9,17 @@
  * - archiveThread: soft-archive thread khi counselor muon dong.
  */
 import { randomBytes } from 'node:crypto';
+import { resolveRoomWindow } from '../../session-room/domain/roomPolicy.js';
 import { and, desc, eq, inArray, isNull, lt, or, sql, sum, type SQL } from 'drizzle-orm';
 import { getTableColumns } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
-import { chatMessages, chatThreads, users } from '../../../database/drizzle/schema.js';
+import {
+  sessionRooms,
+  therapySessions,
+  chatMessages,
+  chatThreads,
+  users,
+} from '../../../database/drizzle/schema.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import {
@@ -272,6 +279,23 @@ export class ChatService {
     const err = assertCanMessageInThread(thread, userId);
     if (err) {
       throw new AppError(ERROR_CODES.FORBIDDEN, err);
+    }
+    const [room] = await this.db
+      .select()
+      .from(sessionRooms)
+      .where(eq(sessionRooms.chatThreadId, threadId));
+    if (room) {
+      const [session] = await this.db
+        .select()
+        .from(therapySessions)
+        .where(eq(therapySessions.id, room.therapySessionId));
+      if (
+        !session ||
+        session.deletedAt ||
+        !resolveRoomWindow(session, new Date(), !!room.closedAt).canInteract
+      ) {
+        throw AppError.forbidden('Phòng phiên chỉ cho phép tương tác trong thời gian lịch hẹn.');
+      }
     }
     return thread;
   }
@@ -673,7 +697,13 @@ export class ChatService {
     const rows = await this.db
       .select({ total: sum(unreadColumn) })
       .from(chatThreads)
-      .where(and(condition, isNull(chatThreads.deletedAt)));
+      .where(
+        and(
+          condition,
+          isNull(chatThreads.deletedAt),
+          sql`NOT EXISTS (SELECT 1 FROM ${sessionRooms} WHERE ${sessionRooms.chatThreadId} = ${chatThreads.id})`,
+        ),
+      );
 
     return Number(rows[0]?.total ?? 0);
   }
@@ -697,7 +727,10 @@ export class ChatService {
     cursor?: CursorPayload | null,
     limit = 50,
   ): Promise<{ threads: ChatThreadRecord[]; nextCursor: string | null }> {
-    const conditions: SQL[] = [isNull(chatThreads.deletedAt)];
+    const conditions: SQL[] = [
+      isNull(chatThreads.deletedAt),
+      sql`NOT EXISTS (SELECT 1 FROM ${sessionRooms} WHERE ${sessionRooms.chatThreadId} = ${chatThreads.id})`,
+    ];
     if (role === 'client') {
       conditions.push(eq(chatThreads.clientId, userId));
     } else if (role === 'supervisor') {
@@ -821,6 +854,7 @@ export class ChatService {
         and(
           eq(chatThreads.clientId, clientId),
           eq(chatThreads.counselorId, counselorId),
+          sql`NOT EXISTS (SELECT 1 FROM ${sessionRooms} WHERE ${sessionRooms.chatThreadId} = ${chatThreads.id})`,
           isNull(chatThreads.deletedAt),
         ),
       );

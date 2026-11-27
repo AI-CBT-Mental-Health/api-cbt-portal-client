@@ -49,6 +49,7 @@ const assignSchema = z
     courseId: z.string().max(64).nullable().optional(),
     sessionId: z.number().int().nullable().optional(),
     dueDate: z.coerce.date().nullable().optional(),
+    allowLateSubmission: z.boolean().optional(),
   })
   .refine((b) => b.clientId || b.clientIds, {
     message: 'Can it nhat clientId hoac clientIds',
@@ -163,6 +164,7 @@ export function createQuizRouter(db: Db): Router {
         courseId: body.courseId ?? null,
         sessionId: body.sessionId ?? null,
         dueDate: body.dueDate ? body.dueDate.toISOString() : null,
+        allowLateSubmission: body.allowLateSubmission,
         therapistId,
       });
 
@@ -182,11 +184,11 @@ export function createQuizRouter(db: Db): Router {
       });
 
       // Giữ nguyên shape cũ (object đơn) khi gán 1 người để client cũ không vỡ.
-      res.status(201).json(
-        assignments.length === 1
-          ? assignments[0]
-          : { assignments, count: assignments.length },
-      );
+      res
+        .status(201)
+        .json(
+          assignments.length === 1 ? assignments[0] : { assignments, count: assignments.length },
+        );
     }),
   );
 

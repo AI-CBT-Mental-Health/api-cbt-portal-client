@@ -7,6 +7,8 @@ import { env } from '../../config/env.js';
 import { DEMO_ACCOUNTS, DEMO_ADMIN_ID, DEMO_SUPERVISOR_ID } from './demo-accounts.js';
 import { generateUniqueCode } from '../../modules/identity/domain/uniqueCode.js';
 import { encodeJson } from './json.js';
+import { seedDemoCurriculumSessions } from './seed-demo-curriculum-sessions.js';
+import { seedDemoCurriculumOwnership } from './seed-demo-curriculum-ownership.js';
 import type { Db } from '../db.js';
 import {
   adminProfiles,
@@ -385,6 +387,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       createdAt: timestamp,
       updatedAt: timestamp,
     });
+  await seedDemoCurriculumSessions(db, curriculumId);
   const existingEnrollments = await db.select({ id: enrollments.id }).from(enrollments);
   if (!existingEnrollments.length)
     await db.insert(enrollments).values(
@@ -1090,6 +1093,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         updatedAt: timestamp,
       },
     ]);
+  await seedDemoCurriculumOwnership(db, curriculumId);
   return {
     users: missingUsers.length,
     clientProfiles: clientRows.length,

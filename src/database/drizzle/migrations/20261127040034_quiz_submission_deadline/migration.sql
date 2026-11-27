@@ -1,0 +1,1 @@
+ALTER TABLE [quiz_assignments] ADD [allow_late_submission] bit NOT NULL CONSTRAINT [quiz_assignments_allow_late_submission_default] DEFAULT ((1));

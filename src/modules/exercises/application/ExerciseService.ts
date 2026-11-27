@@ -50,6 +50,7 @@ export interface ExerciseRecord {
   description: string | null;
   /** Cột `date` → chuỗi `YYYY-MM-DD` (hoặc null). */
   dueDate: string | null;
+  allowLateSubmission: boolean;
   sessionId: string | null;
   status: ExerciseStatus;
   /** Chuỗi ISO — null khi chưa nộp. */
@@ -75,6 +76,7 @@ export interface CreateExerciseInput {
   title: string;
   description?: string | null;
   dueDate?: string | null;
+  allowLateSubmission?: boolean;
   sessionId?: string | null;
 }
 
@@ -182,6 +184,7 @@ export class ExerciseService {
         title: input.title,
         description: input.description ?? null,
         dueDate: input.dueDate ?? null,
+        allowLateSubmission: input.allowLateSubmission ?? true,
         sessionId: input.sessionId ?? null,
         status: 'assigned',
         submittedAt: null,
@@ -238,6 +241,15 @@ export class ExerciseService {
     id: string,
     answer: Record<string, unknown>,
   ): Promise<ExerciseRecord> {
+    const existing = await this.getById(id);
+    if (!existing) throw AppError.notFound('exercise');
+    if (
+      existing.allowLateSubmission === false &&
+      existing.dueDate &&
+      Date.now() > new Date(`${existing.dueDate}T23:59:59.999+07:00`).getTime()
+    ) {
+      throw AppError.forbidden('Đã hết hạn nộp bài. Bài tập này không cho phép nộp trễ.');
+    }
     const now = new Date().toISOString();
     return this.updateReturning(id, {
       // `simple-json` của TypeORM tự serialize — Drizzle thì tự làm.
@@ -366,6 +378,7 @@ export class ExerciseService {
       title: row.title,
       description: row.description,
       dueDate: row.dueDate,
+      allowLateSubmission: row.allowLateSubmission,
       sessionId: row.sessionId,
       status: row.status as ExerciseStatus,
       submittedAt: row.submittedAt,

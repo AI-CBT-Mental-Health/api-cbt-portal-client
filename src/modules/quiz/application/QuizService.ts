@@ -297,6 +297,7 @@ export class QuizService {
     courseId: string | null;
     sessionId: number | null;
     dueDate: string | null;
+    allowLateSubmission?: boolean;
     therapistId: string | null;
   }): Promise<QuizAssignmentRow[]> {
     const quiz = await this.findQuiz(params.quizId);
@@ -340,6 +341,7 @@ export class QuizService {
             sessionId: params.sessionId,
             quizId: params.quizId,
             dueDate: params.dueDate,
+            allowLateSubmission: params.allowLateSubmission ?? true,
             status: 'assigned',
             score: null,
             maxScore,
@@ -377,6 +379,14 @@ export class QuizService {
 
     if (params.actor.role === 'client' && assignment.clientId !== params.actor.id) {
       throw AppError.forbidden('Ban chi duoc nop bai cua chinh minh');
+    }
+
+    if (
+      assignment.allowLateSubmission === false &&
+      assignment.dueDate &&
+      Date.now() > new Date(assignment.dueDate).getTime()
+    ) {
+      throw AppError.forbidden('Đã hết hạn nộp bài. Bài tập này không cho phép nộp trễ.');
     }
 
     const quiz = await this.findQuiz(assignment.quizId);

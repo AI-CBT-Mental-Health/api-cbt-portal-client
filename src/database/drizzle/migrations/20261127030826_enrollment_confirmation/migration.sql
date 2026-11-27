@@ -1,0 +1,2 @@
+ALTER TABLE [enrollments] DROP CONSTRAINT [CK_en_status];--> statement-breakpoint
+ALTER TABLE [enrollments] ADD CONSTRAINT [CK_en_status] CHECK (([status]='pending' OR [status]='dropped' OR [status]='paused' OR [status]='completed' OR [status]='active'));

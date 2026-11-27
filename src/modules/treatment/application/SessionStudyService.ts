@@ -63,7 +63,7 @@ export class SessionStudyService {
           isNull(enrollments.deletedAt),
         ),
       );
-    if (!rows.some((r) => r.status !== 'dropped')) {
+    if (!rows.some((r) => ['active', 'completed', 'paused'].includes(r.status))) {
       throw AppError.forbidden('Ban chua duoc giao chuong trinh nay');
     }
   }

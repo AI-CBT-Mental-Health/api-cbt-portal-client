@@ -56,7 +56,8 @@ const createSchema = z.object({
   clientId: z.string().min(1).max(64),
   title: z.string().min(1).max(500),
   description: z.string().max(2000).nullable().optional(),
-  dueDate: z.string().max(40).nullable().optional(),
+  dueDate: z.iso.date().nullable().optional(),
+  allowLateSubmission: z.boolean().optional(),
   sessionId: z.string().max(64).nullable().optional(),
 });
 
@@ -119,6 +120,7 @@ export function createExercisesRouter(db: Db): Router {
         title: body.title,
         description: body.description ?? null,
         dueDate: body.dueDate ?? null,
+        allowLateSubmission: body.allowLateSubmission,
         sessionId: body.sessionId ?? null,
       });
 

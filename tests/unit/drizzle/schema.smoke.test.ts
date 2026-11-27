@@ -72,6 +72,9 @@ const EXPECTED_TABLES = [
   'relaxationPracticeLogs',
   'safetyPlans',
   'sessionReviews',
+  'sessionRooms',
+  'sessionCalls',
+  'sessionRecordings',
   'suicideRiskAssessments',
   'supervisorCounselor',
   'supervisorProfiles',
@@ -140,7 +143,9 @@ describe('drizzle/schema compile + shape', () => {
       const pkCols = config.primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name));
       expect(pkCols, `${name} PK khác 'id'`).toContain('id');
       const colNames = config.columns.map((c) => c.name);
-      expect(colNames, `${name} thiếu created_at`).toContain('created_at');
+      expect(colNames, `${name} thiếu thời điểm tạo`).toContain(
+        name === 'sessionCalls' ? 'started_at' : 'created_at',
+      );
     }
   });
 

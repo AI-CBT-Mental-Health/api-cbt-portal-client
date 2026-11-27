@@ -15,6 +15,7 @@
  * phần truy cận DB, cache key và TTL không đổi.
  */
 import { Router } from 'express';
+import { AppError } from '../../../core/errors/AppError.js';
 import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -502,7 +503,8 @@ export function createTreatmentRouter(db: Db): Router {
       const { enrollment, created } = await service.enroll({
         curriculumId: body.curriculumId,
         clientId: body.clientId,
-        counselorId: body.counselorId ?? req.user?.id ?? null,
+        counselorId:
+          req.user!.role === 'therapist' ? req.user!.id : (body.counselorId ?? req.user!.id),
       });
 
       if (!created) {
@@ -524,12 +526,33 @@ export function createTreatmentRouter(db: Db): Router {
     }),
   );
 
+  router.post(
+    '/enrollments/:id/accept',
+    requireAuth,
+    roleGuard('client'),
+    asyncHandler(async (req, res) => {
+      const enrollment = await service.acceptEnrollment(req.params.id as string, req.user!.id);
+      await audit.record({
+        actorId: req.user!.id,
+        action: 'update',
+        entity: 'enrollment',
+        entityId: enrollment.id,
+        metadata: { action: 'client_accept' },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json(enrollment);
+    }),
+  );
+
   /** GET /api/v1/curricula/enrollments/client/:clientId. */
   router.get(
     '/enrollments/client/:clientId',
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (req, res) => {
+      if (req.user!.role === 'client' && req.params.clientId !== req.user!.id)
+        throw AppError.forbidden();
       const enrollments = await service.listEnrollmentsByClient(req.params.clientId as string);
       res.json({ enrollments });
     }),

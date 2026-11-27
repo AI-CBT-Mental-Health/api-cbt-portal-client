@@ -16,6 +16,7 @@
  * - Mode = 'opportunistic' → counselor co CounselorKey thi FE gui (2); chua co thi (1).
  * - Mode = 'forced'        → reject (1) voi ENCRYPTION_REQUIRED neu sender la counselor chua setup.
  */
+import { trackSessionCall } from '../../session-room/application/sessionCallService.js';
 import type { Server as HttpServer } from 'node:http';
 import type { Socket } from 'socket.io';
 import { Server as IOServer } from 'socket.io';
@@ -213,13 +214,20 @@ export function createChatSocket({
     );
 
     // ── Typing indicator ────────────────────────────────────────────────────
-    socket.on('typing:start', ({ threadId }: { threadId: string }) => {
-      void socket.to(`thread:${threadId}`).emit('typing:start', { threadId, userId });
-    });
-
-    socket.on('typing:stop', ({ threadId }: { threadId: string }) => {
-      void socket.to(`thread:${threadId}`).emit('typing:stop', { threadId, userId });
-    });
+    for (const event of ['typing:start', 'typing:stop'] as const) {
+      socket.on(
+        event,
+        async ({ threadId }: { threadId: string }, ack?: (res: AckResponse) => void) => {
+          try {
+            await chatService.assertCanMessage(threadId, userId);
+            socket.to(`thread:${threadId}`).emit(event, { threadId, userId });
+            ack?.({ ok: true });
+          } catch {
+            ack?.({ ok: false, code: 'FORBIDDEN', error: 'Không thể tương tác trong phòng này.' });
+          }
+        },
+      );
+    }
 
     // ── Leave thread ────────────────────────────────────────────────────────
     socket.on('thread:leave', ({ threadId }: { threadId: string }) => {
@@ -249,7 +257,9 @@ export function createChatSocket({
               });
             return;
           }
-          const thread = await chatService.assertCanMessage(data.threadId, userId);
+          const thread = ['call:end', 'call:reject'].includes(event)
+            ? (await chatService.assertCanRead(data.threadId, userId, role)).thread
+            : await chatService.assertCanMessage(data.threadId, userId);
           if (!callPeersOf(thread, userId).includes(data.toUserId)) {
             if (ack)
               ack({
@@ -259,7 +269,23 @@ export function createChatSocket({
               });
             return;
           }
+          const closesAt = await trackSessionCall(db, data.threadId, data.callId, event);
+          if (event === 'call:invite' && closesAt) {
+            const closeCall = () => {
+              for (const participant of [userId, data.toUserId]) {
+                io.to(userRoom(participant)).emit('call:end', {
+                  callId: data.callId,
+                  threadId: data.threadId,
+                  fromUserId: participant === userId ? data.toUserId : userId,
+                  reason: 'session-ended',
+                });
+              }
+            };
+            const timer = setTimeout(closeCall, Math.max(0, Date.parse(closesAt) - Date.now()));
+            timer.unref();
+          }
           io.to(userRoom(data.toUserId)).emit(event, {
+            closesAt,
             callId: data.callId,
             threadId: data.threadId,
             fromUserId: userId,

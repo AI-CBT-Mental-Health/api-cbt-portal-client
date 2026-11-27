@@ -36,15 +36,17 @@ import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
-import { recurringRules, therapySessions, users } from '../../../database/drizzle/schema.js';
+import {
+  enrollments,
+  curriculumSessions,
+  sessionRooms,
+  recurringRules,
+  therapySessions,
+  users,
+} from '../../../database/drizzle/schema.js';
 
 /** Trạng thái buổi hẹn — khớp `CK_ts_status` (không có `'in_progress'`). */
-export type TherapySessionStatus =
-  | 'scheduled'
-  | 'proposed'
-  | 'completed'
-  | 'cancelled'
-  | 'no-show';
+export type TherapySessionStatus = 'scheduled' | 'proposed' | 'completed' | 'cancelled' | 'no-show';
 
 /** Tần suất lặp — khớp `CK_rr_freq`. */
 export type RecurringFrequency = 'daily' | 'weekly' | 'monthly';
@@ -106,6 +108,8 @@ export interface CreateSessionInput {
 
 /** Payload patch — mọi field tuỳ chọn, chỉ set field có thật. */
 export interface UpdateSessionInput {
+  clientId?: string;
+  courseId?: string;
   sessionNumber?: number | null;
   title?: string | null;
   scheduledAt?: string;
@@ -133,6 +137,42 @@ const MAX_RECURRING_INSTANCES = 60;
 
 export class TherapySessionService {
   constructor(private readonly db: Db) {}
+
+  async assertEnrollment(
+    input: Pick<CreateSessionInput, 'clientId' | 'courseId' | 'counselorId' | 'sessionNumber'>,
+  ): Promise<void> {
+    if (!input.clientId || !input.courseId || !input.sessionNumber || !input.counselorId) {
+      throw AppError.validation(null, 'Phải chọn khách hàng, chương trình và buổi điều trị.');
+    }
+    const [enrollment] = await this.db
+      .select({ id: enrollments.id })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.clientId, input.clientId),
+          eq(enrollments.curriculumId, input.courseId),
+          eq(enrollments.counselorId, input.counselorId),
+          eq(enrollments.status, 'active'),
+          isNull(enrollments.deletedAt),
+        ),
+      );
+    if (!enrollment)
+      throw AppError.validation(
+        null,
+        'Khách hàng phải xác nhận tham gia chương trình trong chat trước khi đặt lịch.',
+      );
+    const [lesson] = await this.db
+      .select({ id: curriculumSessions.id })
+      .from(curriculumSessions)
+      .where(
+        and(
+          eq(curriculumSessions.curriculumId, input.courseId),
+          eq(curriculumSessions.number, input.sessionNumber),
+          isNull(curriculumSessions.deletedAt),
+        ),
+      );
+    if (!lesson) throw AppError.validation(null, 'Buổi điều trị không thuộc chương trình đã chọn.');
+  }
 
   /**
    * Lịch buổi hẹn, sắp xếp `scheduledAt` **tăng dần**.
@@ -178,6 +218,7 @@ export class TherapySessionService {
    *   (cột có FK — để DB raise sẽ thành 500).
    */
   async createOne(input: CreateSessionInput): Promise<TherapySessionRecord> {
+    await this.assertEnrollment(input);
     await this.assertUserExists(input.clientId, 'client');
     await this.assertUserExists(input.counselorId, 'counselor');
 
@@ -226,6 +267,7 @@ export class TherapySessionService {
     const rule = await this.getRecurringRuleById(recurringRuleId);
     if (!rule) throw AppError.notFound('recurring rule');
 
+    await this.assertEnrollment(input);
     await this.assertUserExists(input.clientId, 'client');
     await this.assertUserExists(input.counselorId, 'counselor');
 
@@ -278,6 +320,16 @@ export class TherapySessionService {
     const updates: Partial<typeof therapySessions.$inferInsert> = {
       updatedAt: new Date().toISOString(),
     };
+    if (
+      input.clientId !== undefined ||
+      input.courseId !== undefined ||
+      input.sessionNumber !== undefined ||
+      input.scheduledAt !== undefined
+    ) {
+      await this.assertEnrollment({ ...existing, ...input });
+    }
+    if (input.clientId !== undefined) updates.clientId = input.clientId;
+    if (input.courseId !== undefined) updates.courseId = input.courseId;
     if (input.sessionNumber !== undefined) updates.sessionNumber = input.sessionNumber;
     if (input.title !== undefined) updates.title = input.title;
     if (input.scheduledAt !== undefined) updates.scheduledAt = input.scheduledAt;
@@ -296,6 +348,12 @@ export class TherapySessionService {
 
     const row = rows[0];
     if (!row) throw AppError.notFound('session');
+    if (input.status && ['completed', 'cancelled', 'no-show'].includes(input.status)) {
+      await this.db
+        .update(sessionRooms)
+        .set({ closedAt: new Date().toISOString() })
+        .where(eq(sessionRooms.therapySessionId, id));
+    }
     return mapSession(row);
   }
 

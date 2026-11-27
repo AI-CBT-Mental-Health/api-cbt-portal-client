@@ -628,9 +628,9 @@ export class TreatmentService {
       clientId: params.clientId,
       curriculumId: params.curriculumId,
       counselorId: params.counselorId,
-      status: 'active',
+      status: 'pending',
       progress: 0,
-      startedAt: now,
+      startedAt: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -638,6 +638,39 @@ export class TreatmentService {
     const rows = await this.db.select().top(1).from(enrollments).where(eq(enrollments.id, id));
 
     return { enrollment: rows[0] as EnrollmentRow, created: true };
+  }
+
+  /** Chỉ client sở hữu lời mời được xác nhận tham gia. */
+  async acceptEnrollment(id: string, clientId: string): Promise<EnrollmentRow> {
+    const [invitation] = await this.db
+      .select()
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.id, id),
+          eq(enrollments.clientId, clientId),
+          isNull(enrollments.deletedAt),
+        ),
+      );
+    if (!invitation) throw AppError.notFound('lời mời tham gia');
+    if (invitation.status !== 'pending' && invitation.status !== 'active') {
+      throw AppError.conflict('Lời mời không còn khả dụng.');
+    }
+    if (invitation.status === 'pending') {
+      const now = new Date().toISOString();
+      await this.db
+        .update(enrollments)
+        .set({ status: 'active', startedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(enrollments.id, id),
+            eq(enrollments.clientId, clientId),
+            eq(enrollments.status, 'pending'),
+          ),
+        );
+    }
+    const [result] = await this.db.select().from(enrollments).where(eq(enrollments.id, id));
+    return result!;
   }
 
   /** Enrollment của 1 client. */

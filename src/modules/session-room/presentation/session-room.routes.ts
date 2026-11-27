@@ -11,6 +11,13 @@
  *  - Client: chan o middleware (roleGuard).
  */
 import { Router } from 'express';
+import { eq } from 'drizzle-orm';
+import { sessionRooms } from '../../../database/drizzle/schema.js';
+import { ChatService } from '../../chat/domain/chatService.js';
+import { recordingRouter } from './recording.routes.js';
+import { clientLearning } from '../application/clientLearning.js';
+import { LearningRoomService } from '../application/learningRoomService.js';
+import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { z } from 'zod';
 import { type Db } from '../../../database/db.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -26,7 +33,50 @@ const paramsSchema = z.object({
 
 export function createSessionRoomRouter(db: Db): Router {
   const router = Router();
+  router.use(recordingRouter(db));
   const audit = new AuditService(db);
+  const learning = new LearningRoomService(db);
+  router.get(
+    '/thread/:threadId/context',
+    requireAuth,
+    clinicalLimiter,
+    asyncHandler(async (req, res) => {
+      const threadId = req.params.threadId as string;
+      await new ChatService(db).assertCanRead(threadId, req.user!.id, req.user!.role);
+      const [room] = await db
+        .select()
+        .from(sessionRooms)
+        .where(eq(sessionRooms.chatThreadId, threadId));
+      if (!room) {
+        res.json({ sessionId: null });
+        return;
+      }
+      const context = await learning.get(room.therapySessionId, req.user!);
+      res.json({
+        sessionId: room.therapySessionId,
+        closesAt: context.closesAt,
+        canInteract: context.canInteract,
+      });
+    }),
+  );
+  router.get(
+    '/learning/:id',
+    requireAuth,
+    clinicalLimiter,
+    validate({ params: paramsSchema }),
+    asyncHandler(async (req, res) => {
+      res.json(await clientLearning(db, req.params.id as string, req.user!));
+    }),
+  );
+  router.post(
+    '/:id/room',
+    requireAuth,
+    clinicalLimiter,
+    validate({ params: paramsSchema }),
+    asyncHandler(async (req, res) => {
+      res.json(await learning.get(req.params.id as string, req.user!));
+    }),
+  );
 
   /**
    * GET /api/v1/sessions/:id
