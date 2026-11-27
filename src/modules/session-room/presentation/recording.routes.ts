@@ -44,8 +44,7 @@ export function recordingRouter(db: Db): Router {
         .select()
         .from(sessionCalls)
         .where(and(eq(sessionCalls.id, body.callId), eq(sessionCalls.roomId, room.id)));
-      if (!call || Date.now() - Date.parse(call.startedAt) > (session.durationMin + 10) * 60000)
-        throw AppError.forbidden('Không có cuộc gọi phù hợp.');
+      if (!call) throw AppError.forbidden('Không có cuộc gọi phù hợp.');
       const id = randomUUID();
       await db.insert(sessionRecordings).values({
         id,

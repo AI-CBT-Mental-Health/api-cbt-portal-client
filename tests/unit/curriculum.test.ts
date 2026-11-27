@@ -153,7 +153,9 @@ describe('scoreCurriculumForClient — trong so 40/30/20/10', () => {
 
   it('specialty trung 1 muc -> 20 diem', () => {
     // 40 + 20 + 20 + 5 = 85
-    expect(scoreCurriculumForClient(curriculum, { phq9Score: 18, specialtyNeeded: ['Trầm cảm'] })).toBe(85);
+    expect(
+      scoreCurriculumForClient(curriculum, { phq9Score: 18, specialtyNeeded: ['Trầm cảm'] }),
+    ).toBe(85);
   });
 
   it('specialty khong trung, client co nhieu -> chi 5 diem', () => {
@@ -175,9 +177,9 @@ describe('scoreCurriculumForClient — trong so 40/30/20/10', () => {
 
   it('format khong khop -> 0 diem', () => {
     // 40 + 15 + 20 + 0 = 75
-    expect(
-      scoreCurriculumForClient(curriculum, { phq9Score: 18, preferredFormat: 'group' }),
-    ).toBe(75);
+    expect(scoreCurriculumForClient(curriculum, { phq9Score: 18, preferredFormat: 'group' })).toBe(
+      75,
+    );
   });
 
   it('diem luon nam trong 0-100', () => {
@@ -228,7 +230,9 @@ describe('extractSessionObjectives', () => {
   });
 
   it('curriculum khong co objectives -> mang rong', () => {
-    expect(extractSessionObjectives({ ...curriculum, sessions: [{ number: 1, title: 'x' }] }, 1)).toEqual([]);
+    expect(
+      extractSessionObjectives({ ...curriculum, sessions: [{ number: 1, title: 'x' }] }, 1),
+    ).toEqual([]);
   });
 });
 
@@ -238,7 +242,9 @@ describe('nextSessionAfter — KHONG gan bai tap', () => {
   });
 
   it('da hoan thanh buoi 1 -> buoi 2', () => {
-    expect(nextSessionAfter(curriculum, [{ sessionNumber: 1, status: 'completed' }]).nextSession).toBe(2);
+    expect(
+      nextSessionAfter(curriculum, [{ sessionNumber: 1, status: 'completed' }]).nextSession,
+    ).toBe(2);
   });
 
   it('bo qua buoi chua hoan thanh, tra ve buoi dau tien chua lam', () => {
@@ -272,9 +278,9 @@ describe('nextSessionAfter — KHONG gan bai tap', () => {
   });
 
   it('reason co tieu de buoi', () => {
-    expect(nextSessionAfter(curriculum, [{ sessionNumber: 1, status: 'completed' }]).reason).toContain(
-      'Nhan thuc',
-    );
+    expect(
+      nextSessionAfter(curriculum, [{ sessionNumber: 1, status: 'completed' }]).reason,
+    ).toContain('Nhan thuc');
   });
 });
 
@@ -353,6 +359,7 @@ describe('enrollmentStatusAfterProgress', () => {
 
   it('da dropped -> giu dropped', () => {
     expect(enrollmentStatusAfterProgress('dropped', 50)).toBe('dropped');
+    expect(enrollmentStatusAfterProgress('dropped', 100)).toBe('dropped');
   });
 
   it('da completed thi giu completed', () => {

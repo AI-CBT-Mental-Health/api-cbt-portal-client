@@ -38,6 +38,7 @@ interface ThreadStub {
   counselorId: string | null;
   supervisorId: string | null;
   clientAlias: string;
+  encryptionMode?: 'plaintext';
 }
 
 const careThread: ThreadStub = {
@@ -47,6 +48,12 @@ const careThread: ThreadStub = {
   counselorId: COUNSELOR_ID,
   supervisorId: null,
   clientAlias: 'ABCD',
+};
+
+const learningThread: ThreadStub = {
+  ...careThread,
+  id: 'session-chat-1',
+  encryptionMode: 'plaintext',
 };
 
 const supervisionThread: ThreadStub = {
@@ -150,6 +157,15 @@ afterEach(() => {
 });
 
 describe('message:send — plaintext theo chinh sach ma hoa', () => {
+  it('phòng eLearning lưu trực tiếp dù forced và hai bên có khóa', async () => {
+    appEnv.CHAT_ENCRYPTION_MODE = 'forced';
+    const stubs = createStubs(learningThread);
+    stubs.cryptoKeyService.hasKey.mockResolvedValue(true);
+    const ack = await run(stubs, { threadId: learningThread.id, body: 'xin chao' });
+    expect(ack.ok).toBe(true);
+    expect(stubs.chatService.saveMessage).toHaveBeenCalled();
+    expect(stubs.cryptoKeyService.hasKey).not.toHaveBeenCalled();
+  });
   it('thread `care`, ca hai ben deu co key → chan plaintext (ENCRYPTION_REQUIRED)', async () => {
     const stubs = createStubs();
     stubs.cryptoKeyService.hasKey.mockResolvedValue(true);

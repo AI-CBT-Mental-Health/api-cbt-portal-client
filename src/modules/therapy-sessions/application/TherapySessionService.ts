@@ -218,6 +218,13 @@ export class TherapySessionService {
    *   (cột có FK — để DB raise sẽ thành 500).
    */
   async createOne(input: CreateSessionInput): Promise<TherapySessionRecord> {
+    return this.db.transaction(
+      async (tx) => new TherapySessionService(tx as unknown as Db).createOneInTransaction(input),
+      { isolationLevel: 'serializable' },
+    );
+  }
+
+  private async createOneInTransaction(input: CreateSessionInput): Promise<TherapySessionRecord> {
     await this.assertEnrollment(input);
     await this.assertUserExists(input.clientId, 'client');
     await this.assertUserExists(input.counselorId, 'counselor');
@@ -261,6 +268,20 @@ export class TherapySessionService {
    * sang đã-parse sẵn ở đây. Xem `listRecurringRules()`.
    */
   async createRecurring(
+    input: CreateSessionInput,
+    recurringRuleId: string,
+  ): Promise<TherapySessionRecord[]> {
+    return this.db.transaction(
+      async (tx) =>
+        new TherapySessionService(tx as unknown as Db).createRecurringInTransaction(
+          input,
+          recurringRuleId,
+        ),
+      { isolationLevel: 'serializable' },
+    );
+  }
+
+  private async createRecurringInTransaction(
     input: CreateSessionInput,
     recurringRuleId: string,
   ): Promise<TherapySessionRecord[]> {
@@ -311,6 +332,16 @@ export class TherapySessionService {
    * @throws 404 nếu buổi hẹn không tồn tại.
    */
   async update(id: string, input: UpdateSessionInput): Promise<TherapySessionRecord> {
+    return this.db.transaction(
+      async (tx) => new TherapySessionService(tx as unknown as Db).updateInTransaction(id, input),
+      { isolationLevel: 'serializable' },
+    );
+  }
+
+  private async updateInTransaction(
+    id: string,
+    input: UpdateSessionInput,
+  ): Promise<TherapySessionRecord> {
     const existing = await this.getById(id);
     if (!existing) throw AppError.notFound('session');
     if (Object.keys(input).length === 0) {
@@ -324,7 +355,9 @@ export class TherapySessionService {
       input.clientId !== undefined ||
       input.courseId !== undefined ||
       input.sessionNumber !== undefined ||
-      input.scheduledAt !== undefined
+      input.scheduledAt !== undefined ||
+      input.counselorId !== undefined ||
+      input.status === 'scheduled'
     ) {
       await this.assertEnrollment({ ...existing, ...input });
     }

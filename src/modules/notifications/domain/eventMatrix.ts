@@ -21,6 +21,7 @@ export const NOTIFICATION_EVENTS = [
   'chat_message_new',
   'crisis_alert',
   'crypto_setup_required',
+  'enrollment_cancelled',
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
@@ -40,6 +41,7 @@ interface ChannelSelection {
  * Matrix event × channels. Tu PLAN-002 §2 Q4 (updated, khong co SMS).
  */
 export const NOTIFICATION_MATRIX: Record<NotificationEvent, ChannelSelection> = {
+  enrollment_cancelled: { inApp: true, email: false, webPush: false, urgent: false },
   connection_request_new: { inApp: true, email: true, webPush: true, urgent: false },
   connection_accepted: { inApp: true, email: true, webPush: true, urgent: false },
   connection_declined: { inApp: true, email: true, webPush: false, urgent: false },

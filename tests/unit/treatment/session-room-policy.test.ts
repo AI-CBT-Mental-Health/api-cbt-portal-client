@@ -9,9 +9,16 @@ describe('session room appointment window', () => {
   it('opens exactly at the appointment', () => {
     expect(resolveRoomWindow(session, new Date(session.scheduledAt)).canInteract).toBe(true);
   });
-  it('closes exactly at the end without grace time', () => {
-    expect(resolveRoomWindow(session, new Date('2026-11-27T08:50:00Z')).status).toBe('closed');
-  });
+  it.each(['2026-11-27T08:50:00Z', '2026-11-27T11:00:00Z'])(
+    'remains open past the planned duration at %s until explicitly ended',
+    (time) => {
+      expect(resolveRoomWindow(session, new Date(time))).toMatchObject({
+        status: 'open',
+        canInteract: true,
+        closesAt: null,
+      });
+    },
+  );
   it.each(['completed', 'cancelled', 'no-show', 'proposed'])('blocks %s appointments', (status) => {
     expect(
       resolveRoomWindow({ ...session, status }, new Date('2026-11-27T08:20:00Z')).canInteract,

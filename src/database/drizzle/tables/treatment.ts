@@ -219,6 +219,17 @@ export const enrollments = mssqlTable(
     status: nvarchar({ length: 20 }).default('active').notNull(),
     progress: int().default(0).notNull(),
     startedAt: datetime2('started_at', { mode: 'string', precision: 7 }),
+    /**
+     * Lý do khách hàng hủy chương trình (bắt buộc khi hủy).
+     *
+     * NULL = chưa bị hủy. Giữ lại sau khi hủy để tham vấn viên và giám sát
+     * viên đọc được lý do — không xóa ghi danh.
+     */
+    cancellationReason: nvarchar('cancellation_reason', { length: 2000 }),
+    /** Thời điểm hủy (ISO). */
+    cancelledAt: datetime2('cancelled_at', { mode: 'string', precision: 7 }),
+    /** Người thực hiện hủy — hiện chỉ khách hàng. */
+    cancelledBy: nvarchar('cancelled_by', { length: 64 }),
   },
   (table) => [
     primaryKey({ columns: [table.id], name: 'PK_7c0f752f9fb68bf6ed7367ab00f' }),

@@ -765,7 +765,7 @@ export class TreatmentService {
         status: enrollmentStatusAfterProgress(enrollment.status, progress),
         updatedAt: now,
       })
-      .where(eq(enrollments.id, enrollment.id));
+      .where(and(eq(enrollments.id, enrollment.id), eq(enrollments.status, enrollment.status)));
 
     return progress;
   }

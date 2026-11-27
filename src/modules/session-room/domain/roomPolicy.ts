@@ -17,11 +17,10 @@ export function resolveRoomWindow(
   closed = false,
 ): RoomWindow {
   const start = session.scheduledAt ? Date.parse(session.scheduledAt) : NaN;
-  const end = start + session.durationMin * 60_000;
   const valid = Number.isFinite(start) && session.durationMin > 0;
   const terminal = ['completed', 'cancelled', 'no-show'].includes(session.status);
   const status =
-    closed || terminal || (valid && now.getTime() >= end)
+    closed || terminal
       ? 'closed'
       : valid && ['scheduled', 'in_progress'].includes(session.status) && now.getTime() >= start
         ? 'open'
@@ -30,6 +29,6 @@ export function resolveRoomWindow(
     status,
     canInteract: status === 'open',
     opensAt: valid ? new Date(start).toISOString() : null,
-    closesAt: valid ? new Date(end).toISOString() : null,
+    closesAt: null,
   };
 }

@@ -221,6 +221,10 @@ export function createTherapySessionsRouter(db: Db): Router {
       const existing = await service.getById(id);
       if (!existing) throw AppError.notFound('session');
 
+      if (body.status === 'completed' && existing.counselorId !== req.user?.id) {
+        throw AppError.forbidden('Chỉ tham vấn viên phụ trách mới được kết thúc phiên.');
+      }
+
       // `courseId`/`clientId`/`scheduledAt` không nằm trong `updateSchema` —
       // buổi đã gửi cho client thì khoá counselor. Khớp hành vi route cũ.
       const patch: UpdateSessionInput = {

@@ -31,6 +31,9 @@ import {
   redactSessionContent,
 } from '../domain/sessionContent.js';
 import { REVIEW_GRADES } from '../domain/sessionReview.js';
+import { cancelEnrollment } from '../application/cancelEnrollment.js';
+import { NotificationService } from '../../notifications/domain/notificationService.js';
+import { logger } from '../../../core/logger/logger.js';
 import { cachedRead, cacheInvalidate, queryHash } from '../../../core/cache/index.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
@@ -283,7 +286,7 @@ export function createTreatmentRouter(db: Db): Router {
     validate({ params: sessionParamsSchema }),
     asyncHandler(async (req, res) => {
       const { id, number } = req.params as unknown as z.infer<typeof sessionParamsSchema>;
-      if (req.user!.role === 'client') await study.assertClientEnrolled(req.user!.id, id);
+      if (req.user!.role === 'client') await study.assertClientEnrolled(req.user!.id, id, true);
       res.json(await study.getStudyContent(id, number));
     }),
   );
@@ -295,7 +298,7 @@ export function createTreatmentRouter(db: Db): Router {
     roleGuard('client'),
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
-      await study.assertClientEnrolled(req.user!.id, id);
+      await study.assertClientEnrolled(req.user!.id, id, true);
       res.json({ reviews: await study.listReviews(req.user!.id, id) });
     }),
   );
@@ -545,6 +548,51 @@ export function createTreatmentRouter(db: Db): Router {
     }),
   );
 
+  router.post(
+    '/enrollments/:id/cancel',
+    requireAuth,
+    roleGuard('client'),
+    validate({ body: z.object({ reason: z.string().trim().min(1).max(2000) }) }),
+    asyncHandler(async (req, res) => {
+      const result = await cancelEnrollment(
+        db,
+        req.params.id as string,
+        req.user!.id,
+        (req.body as { reason: string }).reason,
+      );
+      if (result.changed) {
+        await audit.record({
+          actorId: req.user!.id,
+          action: 'update',
+          entity: 'enrollment',
+          entityId: result.enrollment.id,
+          metadata: { action: 'client_cancel', cancelledSessionIds: result.cancelledSessionIds },
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        if (result.enrollment.counselorId) {
+          try {
+            await new NotificationService(db).dispatch('enrollment_cancelled', {
+              userId: result.enrollment.counselorId,
+              actorId: req.user!.id,
+              actionUrl: `/therapist/clients/${encodeURIComponent(req.user!.id)}/courses/${encodeURIComponent(result.enrollment.curriculumId)}`,
+              data: {
+                enrollmentId: result.enrollment.id,
+                cancelledCount: result.cancelledSessionIds.length,
+              },
+            });
+          } catch {
+            logger.warn(
+              { enrollmentId: result.enrollment.id },
+              'Cancellation committed; realtime notification failed',
+            );
+          }
+        }
+      }
+      res.json(result);
+    }),
+  );
+
   /** GET /api/v1/curricula/enrollments/client/:clientId. */
   router.get(
     '/enrollments/client/:clientId',
@@ -554,7 +602,12 @@ export function createTreatmentRouter(db: Db): Router {
       if (req.user!.role === 'client' && req.params.clientId !== req.user!.id)
         throw AppError.forbidden();
       const enrollments = await service.listEnrollmentsByClient(req.params.clientId as string);
-      res.json({ enrollments });
+      res.json({
+        enrollments:
+          req.user!.role === 'therapist'
+            ? enrollments.filter((e) => e.counselorId === req.user!.id)
+            : enrollments,
+      });
     }),
   );
 

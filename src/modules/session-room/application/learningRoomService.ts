@@ -4,6 +4,7 @@ import type { Db } from '../../../database/db.js';
 import {
   sessionRooms,
   sessionRecordings,
+  sessionCalls,
   therapySessions,
   enrollments,
   chatThreads,
@@ -16,6 +17,7 @@ import { resolveRoomWindow, type RoomWindow } from '../domain/roomPolicy.js';
 type LearningRoom = typeof sessionRooms.$inferSelect &
   RoomWindow & {
     observer: boolean;
+    calls: Array<typeof sessionCalls.$inferSelect>;
     session: Pick<
       typeof therapySessions.$inferSelect,
       | 'id'
@@ -64,7 +66,7 @@ export class LearningRoomService {
             isNull(enrollments.deletedAt),
           ),
         );
-      if (!enrollment || !['active', 'completed', 'paused'].includes(enrollment.status))
+      if (!enrollment || !['active', 'completed', 'paused', 'dropped'].includes(enrollment.status))
         throw AppError.forbidden('Bạn chưa tham gia chương trình này.');
     }
     return { session, observer };
@@ -81,6 +83,7 @@ export class LearningRoomService {
           .from(sessionRooms)
           .where(eq(sessionRooms.therapySessionId, id));
         if (existing) return existing;
+        if (observer) throw AppError.notFound('Phiên chưa có phòng hội thoại');
         const [enrollment] = session.courseId
           ? await tx
               .select()
@@ -116,7 +119,7 @@ export class LearningRoomService {
       { isolationLevel: 'serializable' },
     );
     const window = resolveRoomWindow(session, new Date(), !!room.closedAt);
-    if (window.status === 'closed' && !room.closedAt) {
+    if (!observer && window.status === 'closed' && !room.closedAt) {
       await this.db
         .update(sessionRooms)
         .set({ closedAt: new Date().toISOString() })
@@ -143,6 +146,11 @@ export class LearningRoomService {
       ...window,
       canInteract: window.canInteract && !observer,
       observer,
+      calls: await this.db
+        .select()
+        .from(sessionCalls)
+        .where(eq(sessionCalls.roomId, room.id))
+        .orderBy(desc(sessionCalls.startedAt)),
       session: {
         id: session.id,
         title: session.title,

@@ -89,6 +89,7 @@ export type { ChatSenderRole };
 /** Thread chat — shape tương đương entity `ChatThread` cũ. */
 export interface ChatThreadRecord {
   id: string;
+  encryptionMode?: 'plaintext';
   clientId: string;
   counselorId: string | null;
   /** NULL với thread `care`. Có giá trị với thread `supervision`. */
@@ -297,7 +298,15 @@ export class ChatService {
         throw AppError.forbidden('Phòng phiên chỉ cho phép tương tác trong thời gian lịch hẹn.');
       }
     }
-    return thread;
+    return room ? { ...thread, encryptionMode: 'plaintext' } : thread;
+  }
+
+  async isLearningThread(threadId: string): Promise<boolean> {
+    const [room] = await this.db
+      .select({ id: sessionRooms.id })
+      .from(sessionRooms)
+      .where(eq(sessionRooms.chatThreadId, threadId));
+    return !!room;
   }
 
   /**

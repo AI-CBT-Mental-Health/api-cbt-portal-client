@@ -115,6 +115,7 @@ function getUrgency(event: NotificationEvent): 'normal' | 'high' {
 
 function getPushTitle(event: NotificationEvent): string {
   const map: Record<NotificationEvent, string> = {
+    enrollment_cancelled: 'Chương trình đã hủy',
     connection_request_new: 'Yeu cau ket noi moi',
     connection_accepted: 'Chap nhan ket noi',
     connection_declined: 'Yeu cau chua duoc chap nhan',
@@ -133,6 +134,8 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
   const d = ctx.data;
   const safe = (k: string): string => (d[k] != null ? String(d[k]) : '');
   switch (event) {
+    case 'enrollment_cancelled':
+      return 'Mở ứng dụng để xem thông tin chương trình.';
     case 'connection_request_new':
       return `${safe('actorName')} vua gui yeu cau ket noi.`;
     case 'connection_accepted':

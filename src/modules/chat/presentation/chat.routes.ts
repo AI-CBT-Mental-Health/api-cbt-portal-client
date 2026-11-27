@@ -135,7 +135,13 @@ export function createChatRouter(db: Db): Router {
 
       const { thread } = await chatService.assertCanRead(id, userId, role);
       const [named] = await chatService.withParticipantNames([thread]);
-      res.json({ thread: serializeThreadFor(named!, userId, role) });
+      const isLearning = await chatService.isLearningThread(id);
+      res.json({
+        thread: {
+          ...serializeThreadFor(named!, userId, role),
+          ...(isLearning ? { encryptionMode: 'plaintext' } : {}),
+        },
+      });
     }),
   );
 

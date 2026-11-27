@@ -424,7 +424,8 @@ export async function handleMessageSend({
     }
 
     // ── Phase 7: plaintext fallback ─────────────────────────────────────────
-    if (appEnv.CHAT_ENCRYPTION_MODE === 'forced') {
+    const isLearning = thread.encryptionMode === 'plaintext';
+    if (!isLearning && appEnv.CHAT_ENCRYPTION_MODE === 'forced') {
       if (ack)
         ack({
           ok: false,
@@ -436,7 +437,9 @@ export async function handleMessageSend({
 
     // Chinh sach E2E: thread `care` khi CA HAI ben da setup key → phai ma hoa.
     // Quyet dinh nay KHONG phu thuoc `CHAT_ENCRYPTION_MODE`.
-    const verdict = await resolveSendPolicy(thread, userId, cryptoKeyService);
+    const verdict = isLearning
+      ? { allowPlaintext: true, code: undefined, reason: undefined }
+      : await resolveSendPolicy(thread, userId, cryptoKeyService);
     if (!verdict.allowPlaintext) {
       if (ack)
         ack({

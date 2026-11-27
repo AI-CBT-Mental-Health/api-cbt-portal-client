@@ -76,9 +76,7 @@ export function validateCurriculumForClient(
   const warnings: string[] = [];
 
   if (client?.hasCrisis) {
-    reasons.push(
-      'Client dang trong tinh trang khung hoang. Can giao thoa ke hoach an toan truoc.',
-    );
+    reasons.push('Client dang trong tinh trang khung hoang. Can giao thoa ke hoach an toan truoc.');
   }
 
   const clientSeverity =
@@ -205,7 +203,10 @@ export function nextSessionAfter(
     };
   }
 
-  return { nextSession: nextSession.number, reason: `Buoi ${nextSession.number} - ${nextSession.title}` };
+  return {
+    nextSession: nextSession.number,
+    reason: `Buoi ${nextSession.number} - ${nextSession.title}`,
+  };
 }
 
 /** % completion cua curriculum. */
@@ -251,12 +252,9 @@ export function enrollmentStatusAfterProgress(
   currentStatus: string,
   progress: number,
 ): 'active' | 'completed' | 'paused' | 'dropped' {
+  if (currentStatus === 'dropped') return 'dropped';
   if (progress >= 100) return 'completed';
-  if (
-    currentStatus === 'paused' ||
-    currentStatus === 'dropped' ||
-    currentStatus === 'completed'
-  ) {
+  if (currentStatus === 'paused' || currentStatus === 'dropped' || currentStatus === 'completed') {
     return currentStatus;
   }
   return 'active';

@@ -24,6 +24,7 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AuditService } from '../../audit/application/AuditService.js';
 import { getSessionRoom } from '../application/getSessionRoom.js';
+import { listSessionInspections, inspectSession } from '../application/sessionInspection.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
@@ -36,6 +37,40 @@ export function createSessionRoomRouter(db: Db): Router {
   router.use(recordingRouter(db));
   const audit = new AuditService(db);
   const learning = new LearningRoomService(db);
+  const inspectionQuery = z.object({
+    search: z.string().trim().max(200).optional(),
+    status: z.enum(['scheduled', 'in_progress', 'completed', 'cancelled', 'no-show']).optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  });
+  router.get(
+    '/inspections',
+    requireAuth,
+    roleGuard('supervisor', 'admin'),
+    validate({ query: inspectionQuery }),
+    asyncHandler(async (req, res) => {
+      const q = (req as unknown as { validatedQuery: z.infer<typeof inspectionQuery> })
+        .validatedQuery;
+      res.json(
+        await listSessionInspections(db, req.user!, {
+          ...q,
+          from: q.from?.toISOString(),
+          to: q.to?.toISOString(),
+        }),
+      );
+    }),
+  );
+  router.get(
+    '/inspections/:id',
+    requireAuth,
+    roleGuard('supervisor', 'admin'),
+    validate({ params: paramsSchema }),
+    asyncHandler(async (req, res) => {
+      res.json(await inspectSession(db, req.params.id as string, req.user!));
+    }),
+  );
   router.get(
     '/thread/:threadId/context',
     requireAuth,

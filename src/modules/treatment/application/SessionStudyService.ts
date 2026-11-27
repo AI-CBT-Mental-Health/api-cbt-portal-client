@@ -52,7 +52,11 @@ export class SessionStudyService {
   constructor(private readonly db: Db) {}
 
   /** Client phải có enrollment (chưa xoá, không `dropped`) mới được học. */
-  async assertClientEnrolled(clientId: string, curriculumId: string): Promise<void> {
+  async assertClientEnrolled(
+    clientId: string,
+    curriculumId: string,
+    readOnly = false,
+  ): Promise<void> {
     const rows = await this.db
       .select({ status: enrollments.status })
       .from(enrollments)
@@ -63,7 +67,11 @@ export class SessionStudyService {
           isNull(enrollments.deletedAt),
         ),
       );
-    if (!rows.some((r) => ['active', 'completed', 'paused'].includes(r.status))) {
+    if (
+      !rows.some((r) =>
+        ['active', 'completed', 'paused', ...(readOnly ? ['dropped'] : [])].includes(r.status),
+      )
+    ) {
       throw AppError.forbidden('Ban chua duoc giao chuong trinh nay');
     }
   }

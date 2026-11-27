@@ -270,20 +270,6 @@ export function createChatSocket({
             return;
           }
           const closesAt = await trackSessionCall(db, data.threadId, data.callId, event);
-          if (event === 'call:invite' && closesAt) {
-            const closeCall = () => {
-              for (const participant of [userId, data.toUserId]) {
-                io.to(userRoom(participant)).emit('call:end', {
-                  callId: data.callId,
-                  threadId: data.threadId,
-                  fromUserId: participant === userId ? data.toUserId : userId,
-                  reason: 'session-ended',
-                });
-              }
-            };
-            const timer = setTimeout(closeCall, Math.max(0, Date.parse(closesAt) - Date.now()));
-            timer.unref();
-          }
           io.to(userRoom(data.toUserId)).emit(event, {
             closesAt,
             callId: data.callId,

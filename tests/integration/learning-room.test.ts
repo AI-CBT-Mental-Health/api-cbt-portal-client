@@ -60,6 +60,17 @@ describe('learning room persistence and chat permissions', () => {
   });
   afterAll(async () => {
     if (db) {
+      const rooms = await db
+        .select()
+        .from(sessionRooms)
+        .where(eq(sessionRooms.therapySessionId, sessionId));
+      if (rooms.length)
+        await db.delete(sessionCalls).where(
+          inArray(
+            sessionCalls.roomId,
+            rooms.map((room) => room.id),
+          ),
+        );
       await db.delete(sessionRooms).where(eq(sessionRooms.therapySessionId, sessionId));
       if (threadId) await db.delete(chatThreads).where(eq(chatThreads.id, threadId));
       await db.delete(therapySessions).where(eq(therapySessions.id, sessionId));
@@ -79,7 +90,9 @@ describe('learning room persistence and chat permissions', () => {
     expect(inbox.threads.some((t) => t.id === threadId)).toBe(false);
     await expect(new ChatService(db).assertCanMessage(threadId, clientId)).resolves.toMatchObject({
       id: threadId,
+      encryptionMode: 'plaintext',
     });
+    await expect(new ChatService(db).isLearningThread(threadId)).resolves.toBe(true);
   });
   it('rejects outsiders and gives supervisors read-only access', async () => {
     const service = new LearningRoomService(db);
@@ -101,6 +114,10 @@ describe('learning room persistence and chat permissions', () => {
     });
     const callId = randomUUID();
     await trackSessionCall(db, threadId, callId, 'call:invite');
+    await db
+      .update(sessionCalls)
+      .set({ startedAt: new Date(Date.now() - 120 * 60000).toISOString() })
+      .where(eq(sessionCalls.id, callId));
     const uploaded = await request(app)
       .post(`/sessions/${sessionId}/recordings`)
       .set('Authorization', `Bearer ${token}`)
@@ -129,7 +146,7 @@ describe('learning room persistence and chat permissions', () => {
   it('tracks isolated call lifetime and ignores general inbox calls', async () => {
     const callId = randomUUID();
     const deadline = await trackSessionCall(db, threadId, callId, 'call:invite');
-    expect(deadline).toBeTruthy();
+    expect(deadline).toBeNull();
     await trackSessionCall(db, threadId, callId, 'call:invite');
     const calls = await db.select().from(sessionCalls).where(eq(sessionCalls.id, callId));
     expect(calls).toHaveLength(1);
@@ -138,6 +155,30 @@ describe('learning room persistence and chat permissions', () => {
     expect(ended?.endedAt).toBeTruthy();
     expect(await trackSessionCall(db, 'general', randomUUID(), 'call:invite')).toBeNull();
     await db.delete(sessionCalls).where(eq(sessionCalls.id, callId));
+  });
+  it('allows both participants to work after the planned end without closing the room', async () => {
+    await db
+      .update(therapySessions)
+      .set({ scheduledAt: new Date(Date.now() - 120 * 60000).toISOString() })
+      .where(eq(therapySessions.id, sessionId));
+    const service = new LearningRoomService(db);
+    for (const actor of [
+      { id: clientId, role: 'client' as const },
+      { id: therapistId, role: 'therapist' as const },
+    ]) {
+      expect(await service.get(sessionId, actor)).toMatchObject({
+        canInteract: true,
+        status: 'open',
+        closesAt: null,
+      });
+      await expect(new ChatService(db).assertCanMessage(threadId, actor.id)).resolves.toBeTruthy();
+    }
+    const [room] = await db
+      .select()
+      .from(sessionRooms)
+      .where(eq(sessionRooms.therapySessionId, sessionId));
+    expect(room).toBeDefined();
+    expect(room?.closedAt).toBeNull();
   });
   it('blocks chat at completion while preserving history access', async () => {
     await db

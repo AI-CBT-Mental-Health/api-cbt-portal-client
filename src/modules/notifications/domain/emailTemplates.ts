@@ -59,6 +59,10 @@ const TEMPLATES: Record<
   NotificationEvent,
   { subject: string; body: (ctx: NotificationContext) => string }
 > = {
+  enrollment_cancelled: {
+    subject: 'Chương trình điều trị đã được hủy',
+    body: () => WRAPPER('Chương trình đã hủy', '<p>Mở ứng dụng để xem thông tin.</p>'),
+  },
   connection_request_new: {
     subject: 'Yeu cau ket noi moi tu {{actorName}}',
     body: (ctx) =>
