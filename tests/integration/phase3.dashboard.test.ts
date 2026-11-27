@@ -432,12 +432,67 @@ describe('Pha 3 — dashboard (Drizzle)', () => {
       expect(clientB?.severity).toBeNull();
       expect(clientB?.severityLabel).toBeNull();
 
-      // 3 buổi của counselor, sắp xếp `scheduledAt` tăng dần.
-      expect(data.upcomingSessions).toHaveLength(3);
+      // Only future scheduled sessions belong in the upcoming list.
+      expect(data.upcomingSessions).toHaveLength(1);
       expect(data.upcomingSessions[0]?.id).toBe('ses-test-1');
-      expect(data.counts.upcomingSessions).toBe(3);
+      expect(data.counts.upcomingSessions).toBe(1);
       // 2 alert pending của 2 client đều thuộc counselor này.
       expect(data.counts.pendingAlerts).toBe(2);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('therapistDashboard: excludes past and inactive sessions and counts beyond the display limit', async () => {
+    if (!dbOk) return;
+    const db = await getDb();
+    await cleanup();
+    try {
+      await seedFixtures();
+      const now = new Date().toISOString();
+      await db.insert(therapySessions).values([
+        ...Array.from({ length: 11 }, (_, index) => ({
+          id: `ses-dash-future-${index}`,
+          clientId: CLIENT_A,
+          counselorId: COUNSELOR,
+          scheduledAt: `2099-12-${String(index + 4).padStart(2, '0')}T09:00:00.000Z`,
+          status: 'scheduled',
+          createdAt: now,
+          updatedAt: now,
+        })),
+        ...[
+          { id: 'ses-dash-past', status: 'scheduled', scheduledAt: '2000-01-01T09:00:00.000Z' },
+          {
+            id: 'ses-dash-cancelled',
+            status: 'cancelled',
+            scheduledAt: '2099-01-01T09:00:00.000Z',
+          },
+          {
+            id: 'ses-dash-deleted',
+            status: 'scheduled',
+            scheduledAt: '2099-01-01T09:00:00.000Z',
+            deletedAt: now,
+          },
+        ].map((session) => ({
+          ...session,
+          clientId: CLIENT_A,
+          counselorId: COUNSELOR,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      ]);
+      const data = await new DashboardService(db).therapistDashboard(COUNSELOR);
+      expect(data.counts.upcomingSessions).toBe(12);
+      expect(data.upcomingSessions).toHaveLength(10);
+      expect(data.upcomingSessions[0]?.id).toBe('ses-test-1');
+      expect(
+        data.upcomingSessions.every(
+          (session) =>
+            session.status === 'scheduled' &&
+            session.scheduledAt !== null &&
+            session.scheduledAt >= now,
+        ),
+      ).toBe(true);
     } finally {
       await cleanup();
     }

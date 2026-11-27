@@ -254,14 +254,24 @@ export class DashboardService {
   async therapistDashboard(counselorId: string): Promise<TherapistDashboardData> {
     const clients = await this.listAssignedClients(counselorId);
 
+    const upcomingCondition = and(
+      eq(therapySessions.counselorId, counselorId),
+      isNull(therapySessions.deletedAt),
+      eq(therapySessions.status, 'scheduled'),
+      gte(therapySessions.scheduledAt, new Date().toISOString()),
+    );
     const upcomingSessions = (
       await this.db
         .select()
         .top(10)
         .from(therapySessions)
-        .where(and(eq(therapySessions.counselorId, counselorId), isNull(therapySessions.deletedAt)))
+        .where(upcomingCondition)
         .orderBy(asc(therapySessions.scheduledAt))
     ).map(mapSession);
+    const [upcomingCount] = await this.db
+      .select({ total: count() })
+      .from(therapySessions)
+      .where(upcomingCondition);
 
     const clientIds = clients.map((c) => c.userId);
     // `IN ()` không hợp lệ với MSSQL — counselor chưa có client phải trả mảng rỗng.
@@ -288,7 +298,7 @@ export class DashboardService {
       counts: {
         clients: clients.length,
         pendingAlerts: pendingAlerts.length,
-        upcomingSessions: upcomingSessions.length,
+        upcomingSessions: upcomingCount?.total ?? 0,
       },
     };
   }
