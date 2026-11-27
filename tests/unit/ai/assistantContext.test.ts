@@ -186,15 +186,13 @@ describe('assistant context authorization', () => {
     expect(sources[0]?.data).toBe('Đoạn được chọn');
   });
   it('includes upcoming sessions and enrollment progress in client overviews', async () => {
-    const clientDashboard = vi
-      .fn()
-      .mockResolvedValue({
-        phq9History: [],
-        gad7History: [],
-        counts: {},
-        upcomingSessions: [{ id: 's1', scheduledAt: '2026-12-01' }],
-        enrollments: [{ id: 'en1' }],
-      });
+    const clientDashboard = vi.fn().mockResolvedValue({
+      phq9History: [],
+      gad7History: [],
+      counts: {},
+      upcomingSessions: [{ id: 's1', scheduledAt: '2026-12-01' }],
+      enrollments: [{ id: 'en1' }],
+    });
     Object.assign(dashboards, { clientDashboard });
     const where = vi
       .fn()
@@ -210,6 +208,30 @@ describe('assistant context authorization', () => {
     expect(sources.find((item) => item.id === 'next-steps')?.data).toMatchObject({
       upcomingSessions: [{ id: 's1', scheduledAt: '2026-12-01' }],
     });
+  });
+  it('includes pending assignments when preparing an assigned client session', async () => {
+    dashboards.clientDashboard.mockResolvedValue({ phq9History: [], gad7History: [], counts: {} });
+    const where = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 't1', status: 'active', role: 'therapist' }])
+      .mockResolvedValueOnce([{ assignedCounselorId: 't1' }])
+      .mockReturnValueOnce({ orderBy: () => Promise.resolve([]) })
+      .mockReturnValueOnce({ orderBy: () => Promise.resolve([]) })
+      .mockReturnValueOnce({
+        orderBy: () =>
+          Promise.resolve([
+            { id: 'e1', title: 'Nhật ký suy nghĩ', status: 'assigned', dueDate: '2026-12-01' },
+          ]),
+      });
+    const query = { from: vi.fn().mockReturnThis(), top: vi.fn().mockReturnThis(), where };
+    const context = new AssistantContext({ select: () => query } as unknown as Db);
+    const sources = await context.load(
+      { id: 't1', role: 'therapist' },
+      { capability: 'overview', clientId: 'c1' },
+    );
+    expect(sources.find((item) => item.id === 'pending-exercises')?.data).toEqual([
+      { id: 'e1', title: 'Nhật ký suy nghĩ', status: 'assigned', dueDate: '2026-12-01' },
+    ]);
   });
   it('requires an actual profile', async () => {
     await expect(

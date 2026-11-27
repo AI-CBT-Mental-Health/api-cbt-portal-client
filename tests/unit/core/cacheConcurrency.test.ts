@@ -57,6 +57,65 @@ describe('cache concurrency', () => {
     await cacheInvalidate('cross-instance:*');
     expect(mocks.incr).toHaveBeenCalledWith('v1:cache:epoch');
   });
+  it('does not serve a cached value invalidated while its read was pending', async () => {
+    let release!: (value: string) => void;
+    mocks.get.mockResolvedValueOnce('0').mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loader = vi.fn().mockResolvedValue('fresh');
+    const reading = cachedRead('race:read', loader, 60);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await cacheInvalidate('race:*');
+    release('"outdated"');
+    expect(await reading).toEqual({ data: 'fresh', hit: false });
+    expect(loader).toHaveBeenCalledOnce();
+  });
+  it('does not serve a cached value invalidated by another instance during its read', async () => {
+    mocks.get
+      .mockResolvedValueOnce('0')
+      .mockResolvedValueOnce('"outdated"')
+      .mockResolvedValueOnce('1');
+    const loader = vi.fn().mockResolvedValue('fresh');
+    expect(await cachedRead('race:remote', loader, 60)).toEqual({ data: 'fresh', hit: false });
+    expect(loader).toHaveBeenCalledOnce();
+  });
+  it('uses a cache hit only while its version remains unchanged', async () => {
+    mocks.get
+      .mockResolvedValueOnce('4')
+      .mockResolvedValueOnce('"cached"')
+      .mockResolvedValueOnce('4');
+    const loader = vi.fn();
+    expect(await cachedRead('race:stable', loader, 60)).toEqual({ data: 'cached', hit: true });
+    expect(loader).not.toHaveBeenCalled();
+  });
+  it('falls back to SQL when the hit version cannot be rechecked', async () => {
+    mocks.get
+      .mockResolvedValueOnce('0')
+      .mockResolvedValueOnce('"outdated"')
+      .mockRejectedValueOnce(new Error('disconnected'));
+    const loader = vi.fn().mockResolvedValue('fresh');
+    expect(await cachedRead('race:disconnect', loader, 60)).toEqual({ data: 'fresh', hit: false });
+    expect(loader).toHaveBeenCalledOnce();
+  });
+  it('never trusts cache hits when the initial version lookup fails', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('disconnected')).mockResolvedValueOnce('"outdated"');
+    expect(await cachedRead('race:no-version', () => Promise.resolve('fresh'), 60)).toEqual({
+      data: 'fresh',
+      hit: false,
+    });
+  });
+  it('propagates source failures without repeating the loader', async () => {
+    mocks.get
+      .mockResolvedValueOnce('0')
+      .mockResolvedValueOnce('"outdated"')
+      .mockResolvedValueOnce('1');
+    const loader = vi.fn().mockRejectedValue(new Error('SQL unavailable'));
+    await expect(cachedRead('race:source-failure', loader, 60)).rejects.toThrow('SQL unavailable');
+    expect(loader).toHaveBeenCalledOnce();
+  });
   it('merges concurrent loads for the same key', async () => {
     let resolve!: (value: string) => void;
     const deferred = new Promise<string>((done) => {

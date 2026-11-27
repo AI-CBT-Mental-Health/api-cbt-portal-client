@@ -240,7 +240,21 @@ export async function cachedRead<T>(
       logger.warn('Cache version unavailable; reading source directly');
     }
     const cached = await cacheGet<T>(key);
-    if (cached.hit && cached.value !== null) return { data: cached.value, hit: true };
+    if (cached.hit && cached.value !== null) {
+      let currentVersion: string | null = null;
+      if (redis && version !== null) {
+        try {
+          currentVersion = (await redis.get(CACHE_EPOCH_KEY)) ?? '0';
+        } catch {
+          logger.warn('Cache version recheck failed; reading source directly');
+        }
+      }
+      if (version === null || currentVersion !== version || epoch !== invalidationEpoch) {
+        const data = await loader();
+        return { data, hit: false };
+      }
+      return { data: cached.value, hit: true };
+    }
     const data = await loader();
     if (
       data !== null &&

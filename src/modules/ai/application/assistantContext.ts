@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../../database/db.js';
 import {
   articles,
@@ -183,6 +183,33 @@ export class AssistantContext {
             moods,
           ),
         );
+      if (input.capability === 'overview') {
+        const pendingExercises = await this.db
+          .select({
+            id: exercises.id,
+            title: exercises.title,
+            status: exercises.status,
+            dueDate: exercises.dueDate,
+          })
+          .top(20)
+          .from(exercises)
+          .where(
+            and(
+              eq(exercises.clientId, clientId),
+              inArray(exercises.status, ['assigned', 'in_progress']),
+              isNull(exercises.deletedAt),
+            ),
+          )
+          .orderBy(asc(exercises.dueDate), asc(exercises.id));
+        sources.push(
+          source(
+            'pending-exercises',
+            'Bài tập đang chờ hoàn thành',
+            `${base}/sessions`,
+            pendingExercises,
+          ),
+        );
+      }
       if (input.capability === 'intake') {
         const intake = await new IntakeService(this.db).findByClientId(clientId);
         if (intake)
