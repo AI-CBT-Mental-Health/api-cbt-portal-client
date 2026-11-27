@@ -30,6 +30,8 @@ import {
   TherapySessionService,
   type UpdateSessionInput,
 } from '../application/TherapySessionService.js';
+import { NotificationService } from '../../notifications/domain/notificationService.js';
+import { logger } from '../../../core/logger/logger.js';
 import { TreatmentService } from '../../treatment/application/TreatmentService.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
@@ -173,6 +175,34 @@ export function createTherapySessionsRouter(db: Db): Router {
         userAgent: req.headers['user-agent'],
       });
 
+      for (const session of saved) {
+        if (!session.clientId || !session.scheduledAt || !session.courseId) continue;
+        try {
+          await new NotificationService(db).dispatch('session_confirmed', {
+            userId: session.clientId,
+            actorId: req.user!.id,
+            actionUrl: `/client/sessions/courses/${encodeURIComponent(session.courseId)}?sessionNumber=${session.sessionNumber}&appointmentId=${encodeURIComponent(session.id)}`,
+            data: {
+              sessionId: session.id,
+              scheduledAt: session.scheduledAt,
+              title: 'Bạn có lịch hẹn mới',
+              proposedAt: new Date(session.scheduledAt).toLocaleString('vi-VN', {
+                timeZone: 'Asia/Ho_Chi_Minh',
+              }),
+              recipientName: 'bạn',
+              counselorName: 'Tham vấn viên của bạn',
+              sessionType: `Buổi điều trị ${session.sessionNumber}`,
+              format: 'Trực tuyến',
+              sessionNumber: session.sessionNumber,
+            },
+          });
+        } catch (error) {
+          logger.error(
+            { err: error, sessionId: session.id },
+            'Failed to notify client of new appointment',
+          );
+        }
+      }
       res.status(201).json({ sessions: saved });
     }),
   );
