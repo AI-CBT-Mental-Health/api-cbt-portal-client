@@ -1,103 +1,64 @@
-/**
- * @file presenceStore — trạng thái online/offline của user trong chat (in-memory).
- *
- * ## VÌ SAO IN-MEMORY
- *
- * Presence là dữ liệu "sống" — mất khi restart server là chấp nhận được.
- * Ghi vào DB sẽ tạo write mỗi lần connect/disconnect (và cần cron dọn stale
- * rows) mà không đổi trải nghiệm người dùng. Vì vậy store này là `Map` thuần
- * trong RAM của tiến trình Node.
- *
- * ## MÔ HÌNH
- *
- * Mỗi user có thể có Nhiều socket (nhiều tab / nhiều thiết bị) → đếm số
- * socket đang mở. Chỉ khi số socket về 0 mới coi là offline.
- *
- * `lastSeenAt` là ISO string — dùng để FE hiển thị "Hoạt động X phút trước".
- *
- * ## SINGLETON
- *
- * Module này được import bởi cả `chatSocket.ts` (ghi) và `chat.routes.ts`
- * (đọc) — cả hai phải dùng CHUNG một instance, nên state đặt ở cấp module.
- */
+import { getCoordinationRedis } from '../../../core/cache/coordinationRedis.js';
 
-/** 1 entry của user trong store. */
-interface PresenceEntry {
-  /** Số socket đang mở. */
-  sockets: number;
-  /** ISO string — lần cuối user còn online. */
-  lastSeenAt: string;
-}
-
-/** Kết quả trả về cho FE. */
 export interface PresenceSnapshot {
   online: boolean;
-  /** ISO string — lần cuối user còn online (null nếu chưa từng online). */
   lastSeenAt: string | null;
 }
 
-const presenceByUser = new Map<string, PresenceEntry>();
+export const PRESENCE_HEARTBEAT_MS = 30_000;
+const SOCKET_TTL_MS = 90_000;
+const LAST_SEEN_TTL_MS = 7 * 24 * 60 * 60_000;
 
-/**
- * Ghi nhận user vừa kết nối socket.
- *
- * @param userId
- */
-export function markOnline(userId: string): void {
-  if (!userId) return;
-  const existing = presenceByUser.get(userId);
-  const now = new Date().toISOString();
-  if (existing) {
-    existing.sockets += 1;
-    existing.lastSeenAt = now;
-    return;
+const PRESENCE = `
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+if ARGV[1] == 'online' then
+  redis.call('ZADD', KEYS[1], now + tonumber(ARGV[3]), ARGV[2])
+  redis.call('PEXPIRE', KEYS[1], ARGV[3])
+  redis.call('SET', KEYS[2], tostring(now), 'PX', ARGV[4])
+elseif ARGV[1] == 'offline' then
+  if redis.call('ZREM', KEYS[1], ARGV[2]) == 1 then
+    redis.call('SET', KEYS[2], tostring(now), 'PX', ARGV[4])
+  end
+end
+return { redis.call('ZCARD', KEYS[1]), redis.call('GET', KEYS[2]) or '' }
+`;
+
+async function presence(
+  userId: string,
+  action: 'read' | 'online' | 'offline',
+  socketId = '',
+): Promise<PresenceSnapshot> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(userId)) throw new Error('INVALID_PRESENCE_ID');
+  if (action !== 'read' && !/^[a-zA-Z0-9_-]{1,128}$/.test(socketId)) {
+    throw new Error('INVALID_SOCKET_ID');
   }
-  presenceByUser.set(userId, { sockets: 1, lastSeenAt: now });
+  const redis = await getCoordinationRedis();
+  const result = (await redis.eval(
+    PRESENCE,
+    2,
+    `v1:presence:{${userId}}:sockets`,
+    `v1:presence:{${userId}}:last-seen`,
+    action,
+    socketId,
+    String(SOCKET_TTL_MS),
+    String(LAST_SEEN_TTL_MS),
+  )) as [number, string];
+  return {
+    online: Number(result[0]) > 0,
+    lastSeenAt: result[1] ? new Date(Number(result[1])).toISOString() : null,
+  };
 }
 
-/**
- * Ghi nhận 1 socket của user đã đóng.
- *
- * User vẫn online nếu còn socket khác. Khi hết socket cuối → giữ lại
- * `lastSeenAt` để FE hiện "Hoạt động X phút trước".
- *
- * @param userId
- */
-export function markOffline(userId: string): void {
-  if (!userId) return;
-  const existing = presenceByUser.get(userId);
-  if (!existing) return;
-  existing.sockets = Math.max(0, existing.sockets - 1);
-  existing.lastSeenAt = new Date().toISOString();
-  if (existing.sockets === 0) {
-    existing.lastSeenAt = new Date().toISOString();
-  }
+export async function markOnline(userId: string, socketId: string): Promise<void> {
+  await presence(userId, 'online', socketId);
 }
 
-/**
- * User đang online không?
- *
- * @param userId
- */
-export function isOnline(userId: string): boolean {
-  const entry = presenceByUser.get(userId);
-  return !!entry && entry.sockets > 0;
+export async function markOffline(userId: string, socketId: string): Promise<void> {
+  await presence(userId, 'offline', socketId);
 }
 
-/**
- * Snapshot presence của 1 user.
- *
- * @param userId
- */
-export function getPresence(userId: string): PresenceSnapshot {
-  const entry = presenceByUser.get(userId);
-  if (!entry) return { online: false, lastSeenAt: null };
-  return { online: entry.sockets > 0, lastSeenAt: entry.lastSeenAt };
-}
-
-/**
- * Xoá toàn bộ state — chỉ dùng cho test.
- */
-export function resetPresence(): void {
-  presenceByUser.clear();
+export function getPresence(userId: string): Promise<PresenceSnapshot> {
+  return presence(userId, 'read');
 }

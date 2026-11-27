@@ -28,7 +28,7 @@ import { logger } from '../../../core/logger/logger.js';
 import { CryptoKeyService } from '../../crypto/domain/cryptoKeyService.js';
 import { MessageKeyService } from '../../crypto/application/messageKeyService.js';
 import { callPeersOf } from '../domain/chatSupervision.js';
-import { getPresence, markOffline, markOnline } from './presenceStore.js';
+import { getPresence, markOffline, markOnline, PRESENCE_HEARTBEAT_MS } from './presenceStore.js';
 import { handleMessageSend, type AckResponse, type MessageSendPayload } from './chatMessageSend.js';
 
 // Re-export cho consumer cu (server.ts / test) — nguon suy luat duy nhat
@@ -146,8 +146,20 @@ export function createChatSocket({
 
     // Presence: user vừa online → báo cho các phòng thread đã join.
     socketData.joinedThreadIds = [];
-    markOnline(userId);
-    broadcastPresence(io, socketData.joinedThreadIds, userId);
+    let disconnected = false;
+    let presencePending = Promise.resolve();
+    const refreshPresence = (): void => {
+      presencePending = presencePending
+        .then(async () => {
+          if (disconnected) return;
+          await markOnline(userId, socket.id);
+          if (!disconnected) await broadcastPresence(io, socketData.joinedThreadIds, userId);
+        })
+        .catch((err: unknown) => logger.warn({ err }, 'Presence heartbeat failed'));
+    };
+    refreshPresence();
+    const presenceTimer = setInterval(refreshPresence, PRESENCE_HEARTBEAT_MS);
+    presenceTimer.unref();
 
     // ── Join thread room ────────────────────────────────────────────────────
     // Supervisor/admin được join thread không phải của mình ở chế độ quan sát
@@ -162,7 +174,7 @@ export function createChatSocket({
           const joined = socketData.joinedThreadIds;
           if (joined && !joined.includes(threadId)) joined.push(threadId);
           // Báo presence của user này cho các peer đang ở trong phòng.
-          broadcastPresence(io, [threadId], userId);
+          await presencePending.then(() => broadcastPresence(io, [threadId], userId));
           logger.debug({ socketId: socket.id, threadId, access }, 'WS joined thread');
 
           if (ack) {
@@ -297,9 +309,15 @@ export function createChatSocket({
     // ── Disconnect ─────────────────────────────────────────────────────────
     socket.on('disconnect', (reason: string) => {
       logger.info({ socketId: socket.id, userId, reason }, 'WS client disconnected');
-      // Presence: user offline → báo cho các phòng thread socket này đã join.
-      markOffline(userId);
-      broadcastPresence(io, socketData.joinedThreadIds, userId);
+      disconnected = true;
+      clearInterval(presenceTimer);
+      // Finish any in-flight heartbeat before removing this socket's presence.
+      void presencePending
+        .then(async () => {
+          await markOffline(userId, socket.id);
+          await broadcastPresence(io, socketData.joinedThreadIds, userId);
+        })
+        .catch((err: unknown) => logger.warn({ err }, 'Presence disconnect cleanup failed'));
     });
   });
 
@@ -316,19 +334,19 @@ function userRoom(userId: string): string {
  *
  * Chỉ emit vào những phòng ĐÃ join — không rò sang thread user không mở.
  */
-function broadcastPresence(
+async function broadcastPresence(
   io: IOServer,
   joinedThreadIds: string[] | undefined,
   userId: string,
-): void {
+): Promise<void> {
   if (!joinedThreadIds || joinedThreadIds.length === 0) return;
-  const snapshot = getPresence(userId);
-  for (const threadId of joinedThreadIds) {
-    io.to(`thread:${threadId}`).emit('presence:update', {
-      userId,
-      online: snapshot.online,
-      lastSeenAt: snapshot.lastSeenAt,
-    });
+  try {
+    const snapshot = await getPresence(userId);
+    for (const threadId of joinedThreadIds) {
+      io.to(`thread:${threadId}`).emit('presence:update', { userId, ...snapshot });
+    }
+  } catch (err) {
+    logger.warn({ err }, 'Presence broadcast failed');
   }
 }
 

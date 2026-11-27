@@ -15,6 +15,7 @@
 
 import { and, count, eq, gte, isNotNull, isNull, lt } from 'drizzle-orm';
 import { logger } from '../../../core/logger/logger.js';
+import { withDistributedLease } from '../../../core/cache/distributedLease.js';
 import { type Db } from '../../../database/db.js';
 import { notificationLogs, therapySessions, users } from '../../../database/drizzle/schema.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
@@ -24,6 +25,7 @@ const CRON_INTERVAL_MS = 5 * 60 * 1000;
 const DEDUPE_WINDOW_MS = 10 * 60 * 1000; // 10 phut
 
 let intervalHandle: NodeJS.Timeout | null = null;
+let initialHandle: NodeJS.Timeout | null = null;
 
 interface UpcomingSession {
   id: string;
@@ -112,6 +114,7 @@ async function dispatchReminder(
   service: NotificationService,
   session: UpcomingSession,
   eventType: 'session_reminder_1h' | 'session_reminder_15m' | 'session_proposed',
+  assertOwned: () => Promise<void>,
 ): Promise<number> {
   if (!session.counselorId && !session.clientId) return 0;
 
@@ -139,6 +142,7 @@ async function dispatchReminder(
       if (found) counterpartName = formatDisplayIdentity(found.nickname, found.uniqueCode);
     }
 
+    await assertOwned();
     await service.dispatch(eventType, {
       userId: t.userId,
       actorId: null,
@@ -157,7 +161,7 @@ async function dispatchReminder(
   return sent;
 }
 
-async function tick(db: Db): Promise<void> {
+async function tick(db: Db, assertOwned: () => Promise<void>): Promise<void> {
   const service = new NotificationService(db);
   const now = new Date();
 
@@ -177,11 +181,11 @@ async function tick(db: Db): Promise<void> {
 
   let totalSent = 0;
   for (const s of oneHourSessions)
-    totalSent += await dispatchReminder(db, service, s, 'session_reminder_1h');
+    totalSent += await dispatchReminder(db, service, s, 'session_reminder_1h', assertOwned);
   for (const s of fifteenSessions)
-    totalSent += await dispatchReminder(db, service, s, 'session_reminder_15m');
+    totalSent += await dispatchReminder(db, service, s, 'session_reminder_15m', assertOwned);
   for (const s of proposedSessions)
-    totalSent += await dispatchReminder(db, service, s, 'session_proposed');
+    totalSent += await dispatchReminder(db, service, s, 'session_proposed', assertOwned);
 
   if (totalSent > 0) {
     logger.info(
@@ -211,18 +215,21 @@ export function startReminderCron(db: Db): void {
     return;
   }
 
-  setTimeout(
-    () => void tick(db).catch((err) => logger.error({ err }, 'Reminder cron tick error')),
-    15_000,
-  );
-  intervalHandle = setInterval(
-    () => void tick(db).catch((err) => logger.error({ err }, 'Reminder cron tick error')),
-    CRON_INTERVAL_MS,
-  );
+  const run = (): void => {
+    void withDistributedLease('session-reminders', 60_000, (assertOwned) =>
+      tick(db, assertOwned),
+    ).catch((err: unknown) => logger.error({ err }, 'Reminder cron tick error'));
+  };
+  initialHandle = setTimeout(run, 15_000);
+  intervalHandle = setInterval(run, CRON_INTERVAL_MS);
   logger.info({ intervalMs: CRON_INTERVAL_MS }, 'Reminder cron started');
 }
 
 export function stopReminderCron(): void {
+  if (initialHandle !== null) {
+    clearTimeout(initialHandle);
+    initialHandle = null;
+  }
   if (intervalHandle !== null) {
     clearInterval(intervalHandle);
     intervalHandle = null;

@@ -14,6 +14,7 @@
  * REST chi dung cho initial load + fallback.
  */
 import { Router } from 'express';
+import { logger } from '../../../core/logger/logger.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '../../../database/db.js';
@@ -348,7 +349,13 @@ export function createChatRouter(db: Db): Router {
 
       for (const member of members) {
         if (!member.userId || member.userId === userId) continue;
-        const snapshot = getPresence(member.userId);
+        let snapshot: { online: boolean; lastSeenAt: string | null };
+        try {
+          snapshot = await getPresence(member.userId);
+        } catch (err) {
+          logger.warn({ err }, 'Thread presence unavailable; returning offline fallback');
+          snapshot = { online: false, lastSeenAt: null };
+        }
         peers.push({
           userId: member.userId,
           role: member.role,

@@ -18,6 +18,7 @@ import { logger } from './core/logger/logger.js';
 import { env, isProduction, corsOrigins } from './config/env.js';
 import { ChatService } from './modules/chat/domain/chatService.js';
 import { createChatSocket } from './modules/chat/infrastructure/chatSocket.js';
+import { attachChatRedisAdapter } from './modules/chat/infrastructure/chatRedisAdapter.js';
 // `createNotificationsRouter` chi import o app.ts (mount vao v1 router);
 // server.ts khong can dung truc tiep. Comment de tranh unused-var warning.
 import { bindInAppChannel } from './modules/notifications/infrastructure/inAppChannel.js';
@@ -117,12 +118,6 @@ async function bootstrap(): Promise<void> {
   }, 60_000);
   rlExpireTimer.unref();
 
-  httpServer.listen(env.PORT, () => {
-    logger.info(`API ready at http://localhost:${env.PORT}${env.API_PREFIX}`);
-    logger.info(`Swagger at http://localhost:${env.PORT}/api/docs`);
-    logger.info(`WebSocket at ws://localhost:${env.PORT}/chat`);
-  });
-
   // ─── Socket.io ──────────────────────────────────────────────────────────────
   const chatService = new ChatService(getDbSync());
   const chatIo = createChatSocket({
@@ -131,7 +126,14 @@ async function bootstrap(): Promise<void> {
     chatService,
     corsOrigins,
   });
-  logger.info('Socket.io started at /chat');
+  const chatAdapter = await attachChatRedisAdapter(chatIo);
+  logger.info({ redisAdapter: chatAdapter.enabled }, 'Socket.io started at /chat');
+
+  httpServer.listen(env.PORT, () => {
+    logger.info(`API ready at http://localhost:${env.PORT}${env.API_PREFIX}`);
+    logger.info(`Swagger at http://localhost:${env.PORT}/api/docs`);
+    logger.info(`WebSocket at ws://localhost:${env.PORT}/chat`);
+  });
 
   // ─── Notification channels (Phase 9) ────────────────────────────────────
   bindInAppChannel(chatIo);
@@ -168,6 +170,7 @@ async function bootstrap(): Promise<void> {
 
     // Dong socket.io (co the dang publish)
     void chatIo.close();
+    chatAdapter.close();
 
     // Dong Redis SAU socket.io (tranh race), TRUOC HTTP server (request
     // dang xu ly co the goi cacheGet cuoi cung).
