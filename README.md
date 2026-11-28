@@ -19,6 +19,7 @@ realtime cho SPA [`cbt-portal-client`](https://github.com/ai-cbt-mental-health/c
   - [B. Chạy tất cả trên host (không Docker)](#b-chạy-tất-cả-trên-host-không-docker)
 - [Biến môi trường](#biến-môi-trường)
 - [Database & migration](#database--migration)
+- [Redis: cache, coordination & single-flight](#redis-cache-coordination--single-flight)
 - [Seed dữ liệu](#seed-dữ-liệu)
 - [Scripts tiện ích](#scripts-tiện-ích)
 - [Cron jobs & background](#cron-jobs--background)
@@ -37,8 +38,8 @@ realtime cho SPA [`cbt-portal-client`](https://github.com/ai-cbt-mental-health/c
 | HTTP framework | Express | `5.2.1` |
 | ORM | Drizzle ORM | `1.0.0-rc.5` (driver `mssql`, dialect `mssql`) |
 | Database | MS SQL Server | 2022 Express (image `mcr.microsoft.com/mssql/server:2022-latest`) |
-| Cache | Redis | `7-alpine` |
-| Realtime | Socket.IO | `^4.8.1` (mount tại `/chat`) |
+| Cache | Redis | `7-alpine` — **2 instance**: cache (chưa đặt policy eviction — xem `docs/AI_REDIS.md`) + coordination (`noeviction` + AOF) |
+| Realtime | Socket.IO | `^4.8.1` (mount tại `/chat`) + `@socket.io/redis-adapter` `8.3.0` |
 | Validation | Zod | `4.6.5` (cả schema nghiệp vụ lẫn env) |
 | Logging | Pino + pino-http + pino-pretty | `10.x` / `11.x` / `13.x` |
 | Security | helmet, cors, csrf-csrf, express-rate-limit | – |
@@ -46,6 +47,7 @@ realtime cho SPA [`cbt-portal-client`](https://github.com/ai-cbt-mental-health/c
 | Web Push | web-push | `^3.6.7` |
 | Upload | multer + Cloudinary SDK | `^2.4.0` / `^2.11.0` |
 | Background job | node-cron (in-process) | race-timeout / reminder / retention / deletion |
+| Hàng đợi nền | BullMQ | `5.81.6` (queue `cbt-outbox-v1`, chạy trên Redis coordination) |
 | Test | Vitest + Supertest | `5.0.3` / `7.3.1` |
 | TS executor | tsx | `4.23.15` |
 | Migrations | drizzle-kit (`src/database/drizzle/migrations/`) | `1.0.0-rc.5` |
@@ -87,14 +89,25 @@ api-cbt-portal-client/
 │   │   ├── logger/                     # Pino instance + redact rules
 │   │   ├── http/                       # rate-limit, logging, Fetch Metadata, error handler
 │   │   ├── errors/                     # AppError + ERROR_CODES + notFoundHandler/errorHandler
-│   │   └── cache/                      # Redis client + budget tracking + periodic log
+│   │   ├── cache/                      # Redis client + budget tracking + periodic log
+│   │   │   ├── redisClient.ts          # Cache Redis — lớp gọi getRedis()
+│   │   │   ├── coordinationRedis.ts    # Redis coordination (noeviction + AOF) — lease/single-flight/queue
+│   │   │   ├── cacheService.ts         # cache-aside + write-through invalidation + epoch chống stale
+│   │   │   ├── distributedSingleFlight.ts # Lease token + auto-renew + atomic release
+│   │   │   ├── distributedLease.ts      # Lease phân tán (cron định kỳ)
+│   │   │   └── writeCacheInvalidation.ts
+│   │   └── queue/                      # Outbox SQL ↔ BullMQ bridge
+│   │       ├── outbox.ts               # Dispatcher (claim → enqueue → mark dispatched)
+│   │       ├── outboxSqlStore.ts       # Claim/lease/next_attempt trên outbox_events
+│   │       ├── outboxWorker.ts         # BullMQ Worker (queue `cbt-outbox-v1`)
+│   │       └── outboxRuntime.ts        # Khởi động worker + handler soap.approved
 │   ├── database/
 │   │   ├── db.ts                       # Drizzle client (getDb/getDbSync/closeDb/withTx)
 │   │   ├── drizzle/                    # schema Drizzle (tables/*, relations.ts, enum-checks.ts)
 │   │   ├── drizzle/migrations/         # migration drizzle-kit
 │   │   ├── seeds/                      # run-seeds.ts, seed-domain.ts, seed-demo-users.ts (Drizzle)
 │   │   └── cli/                        # CLI scripts (db-clear, db-reset, reset-course-images)
-│   ├── modules/                        # 24 module — mỗi module = domain + application + infrastructure + presentation
+│   ├── modules/                        # 30 module — mỗi module = domain + application + infrastructure + presentation
 │   │   ├── auth/                       # Login / register / cookie session / CSRF
 │   │   ├── matching/                   # AI therapist matching (PHQ-9 scoring)
 │   │   ├── connection-requests/        # Race-request flow + cron timeout
@@ -107,14 +120,18 @@ api-cbt-portal-client/
 │   │   ├── account/                    # Account deletion cron (Phase 10)
 │   │   ├── audit/                      # Audit log
 │   │   ├── dashboard/                  # Role-based dashboard metrics
-│   │   ├── ai/                         # AI chat / Vilao LLM proxy
+│   │   ├── ai/                         # AI chat / Vilao LLM proxy + assistant + SOAP draft
+│   │   │   ├── domain/                 # llmClient, prompts, assistantPolicy, validators, redaction
+│   │   │   ├── application/            # aiService, aiBudget, aiUsageLedger, assistantContext/Service,
+│   │   │   │                           #   scheduleDraftService, soapDraftService
+│   │   │   └── presentation/           # ai.routes, assistant.routes, soapDraft.routes
 │   │   ├── uploads/                    # Cloudinary media upload
 │   │   ├── home-videos/                # Video trang chủ (public + admin CRUD)
 │   │   ├── handout-catalog/            # Catalog handout cho therapist
 │   │   ├── content/, content-admin/, counselors/, clients/
 │   │   ├── treatment/, exercises/, quizzes/, crisis/, alerts/
 │   │   └── admin/                      # admins + admin/sessions + admin/reports + admin/users
-│   ├── routes/index.ts                 # Gom 27 mount point → /api/v1/*
+│   ├── routes/index.ts                 # Gom 33 mount point → /api/v1/*
 │   ├── types/                          # Shared TypeScript types
 │   └── docs/openapi.ts                 # Spec OpenAPI phục vụ Swagger UI
 │
@@ -124,7 +141,7 @@ api-cbt-portal-client/
 │   └── setup/env.ts                    # Load .env.test trước khi run test
 │
 ├── docker/
-│   ├── docker-compose.infra.yml        # Stack INFRA: mssql + redis (KHÔNG có API container)
+│   ├── docker-compose.infra.yml        # Stack INFRA: mssql + redis + redis-coordination
 │   └── .env.fresh.example              # Template cho docker/.env.fresh
 │
 ├── .env.development.example            # Template — copy thành .env.development
@@ -136,11 +153,22 @@ api-cbt-portal-client/
 └── vitest.config.ts
 ```
 
-> **Lưu ý về `docker-compose.infra.yml`**: stack này chỉ chứa `mssql` + `redis`.
+> **Lưu ý về `docker-compose.infra.yml`**: stack này chứa `mssql` + **2 Redis**
+> (`redis` cho cache, `redis-coordination` cho lease/hàng đợi).
 > Không có `api` service. Lý do: dev cycle của API cần `tsx watch` (hot reload)
 > và IDE debugger gắn trực tiếp vào process Node — không thể làm điều đó
 > với container. Khi deploy production thì `Dockerfile` (nếu có) build image
 > riêng cho API và chạy bằng `node dist/server.js`.
+>
+> **Vì sao tách 2 Redis**:
+>
+> | Instance | Chính sách | Persistence | Dùng cho |
+> | --- | --- | --- | --- |
+> | `redis` (host `6380`) | **Chưa đặt** — `docker-compose.infra.yml` không truyền `--maxmemory-policy`, nên Redis dùng mặc định `noeviction` | RDB snapshot | Cache nội dung/báo cáo — **ý định** là `allkeys-lru` để eviction an toàn, nhưng cần tự thêm cờ (xem `docs/AI_REDIS.md`) |
+> | `redis-coordination` (host `6381`) | `noeviction` | AOF `everysec` | Lease single-flight, claim outbox, BullMQ queue — **không được evict** |
+>
+> Hai logical database trong **cùng một instance** không tách được chính
+> sách eviction, nên phải tách thành 2 container.
 
 ---
 
@@ -160,15 +188,19 @@ Copy-Item D:\Sources\ai-cbt-mental-health\api-cbt-portal-client\docker\.env.fres
           D:\Sources\ai-cbt-mental-health\api-cbt-portal-client\docker\.env.fresh
 ```
 
-Mở `docker/.env.fresh` và đặt 2 giá trị:
+Mở `docker/.env.fresh` và đặt 3 giá trị:
 
 - `MSSQL_SA_PASSWORD` — mật khẩu mạnh, **không chứa `#` hay `$`** (dotenv
   sẽ cắt `#` thành comment, kết nối fail).
-- `REDIS_PASSWORD` — mật khẩu Redis, >= 32 ký tự.
+- `REDIS_PASSWORD` — mật khẩu Redis, >= 32 ký tự. **Dùng chung cho cả 2
+  instance** `redis` và `redis-coordination` (compose truyền cùng
+  `REDIS_PASSWORD` cho `--requirepass`).
+- `REDIS_COORDINATION_HOST_PORT` — host port cho instance coordination,
+  mặc định `6381` (không trùng `REDIS_HOST_PORT`).
 
 Mặc định host port: **MSSQL `1434` → container `1433`**, **Redis `6380` →
-container `6379`** (cố ý tránh xung đột với SQL Server Express / Redis
-native trên Windows).
+container `6379`**, **Redis coordination `6381` → container `6379`**
+(cố ý tránh xung đột với SQL Server Express / Redis native trên Windows).
 
 #### Bước 2 — Khởi động MSSQL + Redis
 
@@ -177,9 +209,16 @@ docker compose -f D:\Sources\ai-cbt-mental-health\api-cbt-portal-client\docker\d
 docker ps
 ```
 
-Lần đầu mất 1-2 phút để pull images. Đợi tới khi cả `cbt-mssql` và
-`mind-redis` chuyển sang `healthy` / `Up`. MSSQL thường mất 30-60s mới
-thật sự sẵn sàng auth sau lần cold-start đầu tiên.
+Lần đầu mất 1-2 phút để pull images. Đợi tới khi `cbt-mssql`,
+`mind-redis` và `mind-redis-coordination` chuyển sang `healthy` / `Up`.
+MSSQL thường mất 30-60s mới thật sự sẵn sàng auth sau lần cold-start
+đầu tiên.
+
+> **Nếu `mind-redis-coordination` không healthy**: kiểm tra
+> `docker logs mind-redis-coordination`. Instance này bắt buộc dùng
+> `--maxmemory-policy noeviction` + `--appendonly yes`; nếu Redis coordination
+> không chạy, các tính năng cần lease (single-flight AI, outbox worker) sẽ
+> degrade về trạng thái `unavailable` thay vì trả kết quả sai.
 
 #### Bước 3 — Chuẩn bị file env cho BE
 
@@ -197,6 +236,10 @@ Mở `.env.development` và sửa các biến sau cho khớp với `docker/.env.
 - `DB_PASSWORD=<giá trị MSSQL_SA_PASSWORD vừa đặt ở bước 1>`
 - `REDIS_URL=redis://:REDIS_PASSWORD@localhost:6380` — lưu ý khi Redis có
   AUTH, format là `redis://:<password>@host:port`.
+- `REDIS_COORDINATION_URL=redis://:REDIS_PASSWORD@localhost:6381` — Redis
+  coordination (lease / single-flight / BullMQ). Cùng `REDIS_PASSWORD` với
+  `docker/.env.fresh`. Nếu để trống, BE sẽ lấy `REDIS_URL` và đổi sang
+  `REDIS_COORDINATION_PORT` (mặc định `6381`).
 - `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CSRF_SECRET`,
   `KEY_SERVER_SECRET` — sinh bằng `openssl rand -hex 32` (xem chi tiết
   trong [Biến môi trường](#biến-môi-trường)).
@@ -355,7 +398,11 @@ npx web-push generate-vapid-keys
 | AI | `VILAO_API_KEY` | – | Bearer từ Vilao console (dạng `pat-xxx...`) |
 | AI | `VILAO_API_URL` | `https://api.vilao.ai/v1` | OpenAI-compatible base URL |
 | AI | `VILAO_MODEL` | `kimi-k3` | Model mặc định |
-| AI | `AI_MONTHLY_BUDGET_VND` | `100000` | Ngân sách/tháng. `0` = unlimited |
+| AI | `AI_MONTHLY_BUDGET_VND` | `5000000` | Ngân sách/tháng. `0` = unlimited. Guard chặn **trước** khi gọi provider |
+| AI | `AI_ASSISTANT_ENABLED` | `true` | Cờ bật trợ lý AI theo ngữ cảnh (`/ai/assist`). `false` → mọi request trả `status: 'disabled'` |
+| AI | `AI_ASSISTANT_DISABLED_CAPABILITIES` | (rỗng) | Danh sách capability tắt, phân cách bằng dấu phẩy. Xem `AssistantCapabilitySchema` trong `src/modules/ai/domain/assistantPolicy.ts` |
+| AI | `AI_ASSISTANT_DISABLED_ROLES` | (rỗng) | Danh sách role tắt (`client,therapist,supervisor,admin`), phân cách bằng dấu phẩy |
+| Queue | `OUTBOX_ENABLED` | `false` | Bật BullMQ worker + dispatcher outbox (`soap.approved`). `false` → outbox vẫn ghi vào SQL nhưng không dispatch |
 | E2E (Phase 8) | `KEY_SERVER_SECRET` | – | **Bắt buộc** >= 32 byte, dùng cho HMAC ký challenge + audit. **KHÔNG** dùng để derive user key |
 | Notification (Phase 9) | `SMTP_HOST` | `smtp.gmail.com` | – |
 | Notification | `SMTP_PORT` | `587` | – |
@@ -368,9 +415,11 @@ npx web-push generate-vapid-keys
 | Cloudinary | `CLOUDINARY_API_KEY` | – | – |
 | Cloudinary | `CLOUDINARY_API_SECRET` | – | – |
 | Cloudinary | `CLOUDINARY_UPLOAD_FOLDER` | `mind-portal` | Folder gốc mọi upload |
-| Redis | `REDIS_URL` | `redis://localhost:6380` | Trong Docker network: `redis://redis:6379`. Có AUTH: `redis://:<password>@host:port` |
-| Redis | `REDIS_ENABLED` | `true` | `false` = tắt cache (debug) |
-| Redis | `REDIS_DEFAULT_TTL_SECONDS` | `300` | TTL mặc định |
+| Redis | `REDIS_URL` | `redis://localhost:6380` | Trong Docker network: `redis://redis:6379`. Có AUTH: `redis://:<password>@host:port`. Cache — instance chưa đặt policy eviction |
+| Redis | `REDIS_ENABLED` | `true` | `false` = tắt cache (debug). Không tắt Redis coordination (lease/outbox vẫn cần) |
+| Redis | `REDIS_COORDINATION_URL` | (rỗng) | URL Redis coordination. Rỗng → dựng từ `REDIS_URL` + `REDIS_COORDINATION_PORT`. Instance `noeviction` + AOF |
+| Redis | `REDIS_COORDINATION_PORT` | `6381` | Port coordination khi `REDIS_COORDINATION_URL` rỗng |
+| Redis | `REDIS_DEFAULT_TTL_SECONDS` | `300` | TTL mặc định cho cache key |
 | Redis | `REDIS_MONTHLY_BUDGET_VND` | `500000` | `0` = unlimited |
 | Redis | `REDIS_INSTANCE_COUNT` | `1` | 1 cho standalone, 3/6 cho Sentinel/Cluster |
 | Redis | `REDIS_HOST_PORT` | `6380` | Host port cho Redis container (tránh 6379) |
@@ -435,6 +484,164 @@ npm run migration:check
 `src/database/drizzle/migrations/` theo thứ tự tên. Chỉ cần
 `npm run migration:generate` → file mới tự động được pick up, **không
 cần sửa config**.
+
+### Bảng AI & outbox
+
+Migration `20261128040820_ai_drafts_outbox` tạo 4 bảng:
+
+| Bảng | Mục đích |
+| --- | --- |
+| `ai_drafts` | Bản nháp SOAP hiện tại: `version`, `status` (`draft`/`approved`), `generated_content` (bản AI sinh), `content` (bản đã sửa), `approved_by`, `approved_at` |
+| `ai_draft_versions` | Lịch sử bất biến mỗi version của một draft |
+| `outbox_events` | Event chờ dispatch (claim token + lease + retry) |
+| `outbox_receipts` | Bằng chứng event đã xử lý → idempotency bền vững |
+
+Index: `IX_ai_drafts_session (session_id, actor_id)` và
+`IX_outbox_pending (status, next_attempt_at)`.
+
+Migration `20261127095657_ai_usage_ledger` tạo `ai_usage_ledger` — sổ sử
+dụng AI bền vững trong SQL (reserve trước, đối soát sau, tách chi phí
+ước tính vs thực tế).
+
+---
+
+## Redis: cache, coordination & single-flight
+
+Hệ thống dùng **2 instance Redis** với vai trò khác nhau, không dùng chung
+một connection pool:
+
+```
+┌────────────────────────┐         ┌─────────────────────────────┐
+│ Redis CACHE            │         │ Redis COORDINATION          │
+│ host :6380             │         │ host :6381                  │
+│ chưa đặt policy       │         │ noeviction + AOF everysec   │
+│ RDB snapshot           │         │                             │
+├────────────────────────┤         ├─────────────────────────────┤
+│ getRedis()             │         │ getCoordinationRedis()      │
+│ core/cache/redisClient │         │ core/cache/coordinationRedis│
+├────────────────────────┤         ├─────────────────────────────┤
+│ cache-aside            │         │ • lease single-flight AI    │
+│ • content công khai    │         │ • claim outbox (BullMQ)     │
+│ • báo cáo / dashboard  │         │ • quota/limiter store       │
+│ • kết quả AI (TTL ≤0  │         │ • Socket.IO redis-adapter   │
+│   cho dữ liệu nhạy cảm)│         │                             │
+└────────────────────────┘         └─────────────────────────────┘
+```
+
+**Vì sao tách**: cache thì được eviction bất cứ lúc nào (an toàn vì luôn
+đọc lại SQL khi miss). Coordination thì **không được evict** — mất lease
+nghĩa là mất tính đúng đắn của cơ chế single-flight. Hai logical database
+trong cùng một instance không tách được chính sách eviction, nên compose
+tách thành 2 container.
+
+### Cache-aside + write-through invalidation
+
+`src/core/cache/cacheService.ts` cung cấp:
+
+| Hàm | Cơ chế |
+| --- | --- |
+| `cacheGet(key)` | Đọc 1 key. **Không throw** — Redis lỗi → `{ hit: false }` và caller đọc SQL |
+| `cacheSet(key, value, ttl?)` | Ghi kèm TTL (mặc định `REDIS_DEFAULT_TTL_SECONDS`) |
+| `cacheInvalidate(pattern)` | `SCAN` + `DEL` theo pattern. Tăng `v1:cache:epoch` trước khi xoá |
+| `cachedRead(key, loader, ttl?)` | Cache-aside có **epoch check**: đọc epoch trước khi get, đọc lại sau; nếu epoch đổi (có invalidation xảy ra giữa chừng) → bỏ cache, đọc loader |
+| `queryHash(obj)` | SHA-1 base64url 16 ký tự từ JSON đã sort key → cache key ngắn & ổn định |
+
+**Vì sao có epoch**: nếu một loader cũ đang chạy và ghi cache *sau* khi
+invalidation đã xoá key, dữ liệu cũ quay lại cache. Cơ chế epoch + Lua
+`PUBLISH_IF_CURRENT` đảm bảo chỉ publish khi epoch chưa đổi.
+
+**Ghi sau commit**: `src/core/cache/writeCacheInvalidation.ts` (middleware
+`invalidateReportsAfterWrite` trong `src/routes/index.ts`) và các write
+handler gọi `cacheInvalidate` **sau khi** transaction đã commit.
+
+### Single-flight phân tán (chống gọi AI trùng)
+
+`src/core/cache/distributedSingleFlight.ts` — dùng cho trợ lý AI để nhiều
+request cùng ngữ cảnh **không** gọi provider song song:
+
+| Cơ chế | Chi tiết |
+| --- | --- |
+| Khóa | `v1:singleflight:<sha256(resource)>` — không chứa prompt hay response |
+| Token | `randomUUID()` mỗi lần giành quyền |
+| Giành | `SET key token PX leaseMs NX` — mặc định lease 15s, chờ tối đa 60s |
+| **Auto-renew** | Timer mỗi `leaseMs / 3` gọi Lua `RENEW` (chỉ extend nếu token vẫn khớp). Mất lease → `AI_SINGLE_FLIGHT_LEASE_LOST` |
+| **Atomic release** | Lua `RELEASE` chỉ `DEL` khi token khớp → **không bao giờ xoá lease của người kế nhiệm**, kể cả sau sự cố Redis |
+| Kiểm tra sở hữu | `assertOwned()` được truyền vào `work()` — gọi trước khi trả kết quả và trước khi ghi cache |
+| Hết thời gian | `AI_SINGLE_FLIGHT_TIMEOUT` — **không** trả kết quả giả thành công |
+
+### Quota / ngân sách AI
+
+Cơ chế budget gồm **2 lớp**, cùng một reservation:
+
+**Lớp 1 — chặn cứng theo tháng (Redis coordination, atomic).**
+`src/modules/ai/application/aiBudget.ts` dùng Lua script trên **Redis
+coordination** để reserve/settle nguyên tử:
+
+| Bước | Script | Tác động |
+| --- | --- | --- |
+| Reserve | `RESERVE` | `GET ai:budget:{YYYY-MM}`; nếu `used + amount > limit` → trả `0` → ném `AI_BUDGET_EXCEEDED`. Ngược lại `INCRBY` + tạo token `…:reservation:<uuid>` |
+| Settle | `SETTLE` | `INCRBY` phần chênh (`actual - reserved`), `HINCRBY` hash usage (`spent`, `calls`), xoá token |
+
+Key theo tháng UTC, TTL ~62 ngày. Vượt hạn mức → HTTP **429**
+(`BudgetExceededError` → `RATE_LIMITED`).
+
+**Lớp 2 — sổ sử dụng bền vững (SQL).**
+`src/modules/ai/application/aiUsageLedger.ts` ghi vào `ai_usage_ledger`:
+
+- `reserved_vnd` — số tiền đã reserve trước khi gọi.
+- `charged_vnd` — số tiền thực tế sau khi đối soát.
+- `estimated` — `1` nghĩa là còn là ước tính (chưa đối soát).
+- `status` — `completed` / `failed`.
+- Insert idempotent: `WHERE NOT EXISTS (... WITH (UPDLOCK, HOLDLOCK))` trên
+  `reservation_id` → replay không tạo dòng trùng.
+
+`GET /ai/status` đọc từ SQL: `costMonthVnd`, `callCount`, `estimatedCalls`
+(theo `created_at >= đầu tháng UTC`).
+
+> **Điểm vận hành**: nếu Redis coordination không sẵn sàng, `reserveAiBudget`
+> ném `AI_COORDINATION_UNAVAILABLE` → request AI fail (fail-closed), **không**
+> bypass quota. Vì vậy Redis coordination là thành phần bắt buộc, không
+> phải tuỳ chọn.
+
+### TTL của cache kết quả AI
+
+`callWithSchema` (`src/modules/ai/application/aiService.ts`) cache theo key
+`ai:result:v1:<hash>` với hash gồm `feature`, `userId`, **toàn bộ messages**,
+`model`, `temperature`, `max_tokens`, `jsonMode`.
+
+| Feature | TTL mặc định |
+| --- | --- |
+| `crisis_detect`, `soap_note`, `thought_record` | **0** (không cache) |
+| Feature khác | 300s |
+
+Ngoài ra còn có **in-flight dedupe trong 1 process** (`AI_IN_FLIGHT`) cho key
+có TTL > 0 — chặn gọi trùng khi nhiều request cùng process. Dedupe **qua
+nhiều process** dùng `distributedSingleFlight` ở tầng assistant.
+
+> Lưu ý: `assistant` và `schedule_draft` gọi `callWithSchema` với
+> `cacheTtl: 0` — không ghi cache AI dùng chung, để tránh lưu prompt/response
+> nhạy cảm vào cache dùng chung.
+
+### Đo lường cache
+
+`getCacheStats()` trả về `metricsScope: 'shared' | 'local'` và
+`costBasis: 'heuristic'`. Bộ đếm tháng nằm trong Redis
+(`v1:metrics:cache:<YYYY-MM>`), fallback về bộ đếm in-process nếu Redis
+lỗi. **Chi phí VND là ước tính heuristic** (0.5 VND / 1K ops, 0.05 VND /
+delete), không phải hóa đơn nhà cung cấp — không dùng làm số liệu tài
+chính.
+
+### Health check
+
+- `GET /api/v1/health/ready` — 503 **chỉ** khi DB down. Redis lỗi chỉ log
+  warning (cache là best-effort).
+- `GET /api/v1/health/redis` — probe riêng cache: 503 khi Redis thật sự
+  down, 200 với `redis: 'disabled'` khi `REDIS_ENABLED=false`. Có
+  `latencyMs` để cảnh báo PING chậm.
+
+> **Lưu ý vận hành**: `REDIS_ENABLED=false` chỉ tắt **cache**, **không** tắt
+> Redis coordination. Lease/outbox vẫn cần coordination Redis để hoạt
+> động đúng.
 
 ---
 
@@ -524,9 +731,12 @@ Hoặc nếu script này được wrap thành npm script trong tương lai → s
 | `npm run migration:run` | Apply toàn bộ migration chưa apply (`drizzle-kit migrate`) |
 | `npm run migration:generate` | Tạo migration từ diff schema Drizzle ↔ DB (`drizzle-kit generate`) |
 | `npm run migration:check` | Kiểm tra snapshot migration (`drizzle-kit check`) |
+| `npm run db:migrate` | Apply migration qua CLI nội bộ (`src/database/cli/migrate.ts`) — không phải `drizzle-kit` |
 | `npm run seed` | FULL RESET + nạp dữ liệu demo (4 account + domain data) |
+| `npm run seed:run` | Chỉ nạp dữ liệu (không clear) — `src/database/seeds/run-seeds.ts` |
 | `npm run seed:users` | Chỉ tạo/đồng bộ 4 tài khoản demo (reset password) |
 | `npm run seed:accounts` | Đồng bộ 4 tài khoản demo, không đụng bảng khác |
+| `npm run seed:counselors` | Nạp chuyên gia demo |
 | `npm run db:clear` | Xoá sạch data, KHÔNG reseed (DEV ONLY) |
 | `npm run db:reset` | Xoá sạch + reseed (DEV ONLY) |
 | `npm test` | Vitest 1 lần (CI mode) |
@@ -560,9 +770,46 @@ Ngoài ra `core/cache/index.ts` có `startPeriodicLog()` — log 1 dòng
 JSON/giờ gồm `hitRate`, `vndSpentMonth`, `opCountMonth` để monitoring
 tool (Datadog/Loki) scrape từ log stream.
 
-Thứ tự shutdown (trong `shutdown()` của `server.ts`): dừng cron →
-đóng socket.io → đóng Redis → đóng HTTP server → đóng DB. Có timeout
-10s ép `process.exit(1)` nếu có request treo.
+### Outbox + BullMQ (SQL outbox → hàng đợi)
+
+Cơ chế **transactional outbox**: ghi event vào SQL **cùng transaction** với
+thay đổi nghiệp vụ, sau đó dispatcher đọc SQL và đẩy sang BullMQ. Nhờ vậy
+không mất event khi Redis/BullMQ gián đoạn.
+
+| Thành phần | File | Vai trò |
+| --- | --- | --- |
+| Bảng event | `src/database/drizzle/tables/ai.ts` → `outbox_events` | Event chờ dispatch: `status`, `attempts`, `claim_token`, `lease_expires_at`, `next_attempt_at`, `last_error` |
+| Bảng receipt | cùng file → `outbox_receipts` | Bằng chứng event đã xử lý xong (idempotency bền vững) |
+| SQL store | `src/core/queue/outboxSqlStore.ts` | Claim event bằng `claim_token` + `lease_expires_at`, đặt `next_attempt_at` cho retry |
+| Dispatcher | `src/core/queue/outbox.ts` | Poll mỗi 1s → enqueue vào BullMQ, đánh dấu dispatched |
+| Worker | `src/core/queue/outboxWorker.ts` | BullMQ `Worker` trên queue `cbt-outbox-v1`, concurrency 4 |
+| Handler | `src/core/queue/outboxRuntime.ts` → `applySoapApproved` | Handler `soap.approved`: kiểm tra quyền lại + ghi audit + receipt trong **1 transaction** `serializable` |
+| Runtime | `src/core/queue/outboxRuntime.ts` → `startOutboxRuntime` | Dựng queue + worker + dispatcher; chỉ chạy khi `OUTBOX_ENABLED=true` |
+
+Bật/tắt:
+
+```powershell
+# .env.development
+OUTBOX_ENABLED=true
+```
+
+**Job data chỉ chứa ID, không chứa hồ sơ lâm sàng**: `{ eventId, aggregateId }`.
+Worker validate lại `job.id === eventId` và `job.name` phải nằm trong danh
+sách handler cho phép (`OUTBOX_EVENT_NOT_ALLOWED` nếu không).
+
+**Chống xử lý trùng**: handler chạy trong transaction `serializable`, kiểm tra
+`outbox_receipts` với `WITH (UPDLOCK, HOLDLOCK)` — nếu receipt đã tồn tại
+thì return im lặng, không audit lại.
+
+**Job hoàn thành muộn sau khi mất quyền**: `applySoapApproved` kiểm tra lại
+tài khoản (`status = 'active'`, `role = 'therapist'`, chưa `deleted_at`) và
+quan hệ phụ trách client trước khi áp dụng. Nếu quyền đã bị thu hồi →
+ghi receipt và **không** đưa nội dung lâm sàng ra ngoài.
+
+Thứ tự shutdown (trong `shutdown()` của `server.ts`): dừng cron + timer →
+đóng socket.io → đóng outbox runtime → đóng Redis cache + Redis
+coordination → đóng HTTP server → đóng DB. Có timeout 10s ép
+`process.exit(1)` nếu có request treo.
 
 ---
 
@@ -581,6 +828,41 @@ Cấu hình `vitest.config.ts`:
 - Coverage threshold **80%** trên `src/modules/*/domain/`, `src/core/`,
   `src/config/`.
 
+> **Giới hạn đã biết**: ngưỡng coverage 80% hiện **chỉ áp dụng** cho
+> `domain/`, `core/`, `config/`. Tầng `application/` (nơi chứa phần lớn
+> logic AI mới: `assistantService`, `assistantContext`, `soapDraftService`,
+> `scheduleDraftService`) **chưa nằm trong ngưỡng**. Vì vậy không thể khẳng
+> định toàn bộ mã AI/Redis mới đã đạt 80% — cần mở rộng phạm vi đo riêng.
+
+### Bộ test AI & Redis
+
+| Nhóm | File | Phạm vi |
+| --- | --- | --- |
+| Assistant | `tests/unit/ai/assistant.routes.test.ts` | Validate body + capability bắt buộc |
+| Assistant | `tests/unit/ai/assistantPolicy.test.ts` | Ma trận quyền theo vai trò/capability, TTL theo capability |
+| Assistant | `tests/unit/ai/assistantContext.test.ts` | Nạp nguồn theo ngữ cảnh, chặn lệch vai trò |
+| Assistant | `tests/unit/ai/assistantService.test.ts` | Status trả về, từ chối output không hợp lệ |
+| Lịch | `tests/unit/ai/scheduleDraftService.test.ts` | Đề xuất lịch + từ chối lịch quá khứ |
+| Budget | `tests/unit/ai/aiBudget.test.ts` | Reserve/settle nguyên tử |
+| Sổ sử dụng | `tests/unit/ai/aiUsageLedger.test.ts`, `tests/integration/aiUsageLedger.test.ts` | Ghi/đọc ledger, idempotent |
+| AI service | `tests/unit/ai/aiService.test.ts` | Schema, quota, fallback |
+| Single-flight | `tests/integration/distributedSingleFlight.test.ts` | Lease token, atomic release, timeout |
+| Coordination | `tests/unit/core/coordinationRedis.test.ts` | Endpoint coordination, reconnect |
+| Cache | `tests/unit/core/cacheService.test.ts`, `cacheConcurrency.test.ts`, `cacheService.smoke.ts` | Cache-aside, epoch, dedupe in-flight |
+| Cache | `tests/unit/core/publicContentCache.test.ts`, `reportCache.test.ts` | TTL nội dung công khai / báo cáo |
+| Invalidation | `tests/unit/core/writeCacheInvalidation.test.ts` | Invalidate sau ghi |
+| Redis rate-limit | `tests/unit/core/redisRateLimitStore.test.ts` | Store limiter trên Redis |
+| AI + Redis | `tests/integration/aiRedisMechanisms.test.ts` | Cơ chế AI dùng Redis |
+| Outbox | `tests/unit/outbox.test.ts`, `outboxSqlStore.test.ts`, `outboxWorker.test.ts` | Dispatcher, claim/lease, worker validation |
+| Outbox | `tests/integration/outboxRecovery.test.ts` | Khôi phục khi Redis gián đoạn |
+| SOAP + outbox | `tests/integration/soapDraftOutbox.test.ts` | Luồng duyệt SOAP → outbox → receipt |
+| Redis cache | `tests/integration/redisCache.test.ts` | Cache + invalidation với Redis thật |
+| Socket.IO | `tests/unit/chat-redis-adapter.test.ts` | Redis adapter multi-instance |
+
+> **Còn thiếu / chưa xác minh đầy đủ** (xem [`docs/AI_REDIS.md`](./docs/AI_REDIS.md)):
+> test single-flight **qua nhiều tiến trình**, purge cache đầy đủ khi xoá
+> tài khoản, đổi phân công trong lúc AI đang chạy, và xung đột lịch đầy đủ.
+
 ### Test tích hợp cần MSSQL thật
 
 `tests/integration/` chạy Supertest + ioredis-mock nhưng vẫn cần MSSQL
@@ -598,7 +880,7 @@ E2E test thuộc repo FE: xem
 
 ## API & WebSocket
 
-### Mount point (27 route, 24 module)
+### Mount point (33 route, 30 module)
 
 Tất cả route mount dưới prefix `/api/v1` (xem `src/routes/index.ts`).
 Một số module có 2 router tách biệt (public/admin) → tổng mount point
@@ -608,12 +890,14 @@ nhiều hơn số module.
 | --- | --- | --- |
 | `GET /api/v1/health` | (inline) | Liveness — không auth |
 | `GET /api/v1/health/ready` | (inline) | Readiness — kiểm tra DB + Redis (503 nếu DB down) |
+| `GET /api/v1/health/redis` | (inline) | Probe riêng cache Redis (503 khi Redis down, 200 khi `REDIS_ENABLED=false`) |
 | `GET /api/docs` | (inline) | Swagger UI (HTML) |
 | `GET /api/docs.json` | (inline) | OpenAPI spec (JSON) |
-| `WS /chat` | `chat/infrastructure/chatSocket.ts` | Socket.IO realtime chat |
+| `WS /chat` | `chat/infrastructure/chatSocket.ts` | Socket.IO realtime chat (+ Redis adapter multi-instance) |
 | `* /content` | `content` | 11 resource GET public (khoá học, article, FAQ, ...) |
 | `* /content-admin` | `content-admin` | Ghi nội dung (Express 5 tách riêng tránh merge) |
 | `* /counselors` | `counselors` | – |
+| `* /intake` | `intake` | Intake + duyệt của supervisor |
 | `* /clients` | `clients` | – |
 | `* /curricula` | `treatment` | Mount `/curricula` cho therapist giao chương trình |
 | `* /schedule` | `therapy-sessions` | CRUD phiên trị liệu |
@@ -625,9 +909,10 @@ nhiều hơn số module.
 | `* /admins` | `admin` | – |
 | `* /admin/sessions` | `admin` | Thống kê + danh sách phiên trị liệu (Phase 6) |
 | `* /admin/reports` | `admin` | Báo cáo tổng hợp (Phase 6) |
-| `* /admin/users` | `admin` | Quản lý user (Phase 6) |
+| `* /admin/users` | `admin` | Quản lý user + user detail (Phase 5/6) |
+| `* /admin/rate-limit` | `admin` | Bật/tắt limiter runtime |
 | `* /exercises` | `exercises` | – |
-| `* /ai` | `ai` | – |
+| `* /ai` | `ai` | 3 router: AI chat/proxy + assistant + SOAP draft (xem bảng dưới) |
 | `* /sessions` | `session-room` | REST phòng trị liệu (khác `/schedule`) |
 | `* /auth` | `auth` | – |
 | `* /connection-requests` | `connection-requests` | Race request flow |
@@ -639,6 +924,62 @@ nhiều hơn số module.
 | `* /handout-catalog` | `handout-catalog` | – |
 | `GET /home-videos` | `home-videos` | Public: video trên landing |
 | `* /content-admin/home-videos` | `home-videos` | Admin: CRUD video |
+| `* /content-admin/courses` | `content-admin` | Admin: CRUD chương trình landing |
+
+### Nhóm endpoint AI (`/api/v1/ai`)
+
+Gồm 3 router mount cùng prefix `/ai` — xem `src/modules/ai/presentation/`.
+
+#### 1. AI trực tiếp (`ai.routes.ts`)
+
+| Method/Path | Quyền | Mô tả |
+| --- | --- | --- |
+| `GET /ai/status` | staff (therapist/supervisor/admin) | Quota + chi phí tháng |
+| `POST /ai/crisis/detect` | 4 vai trò | Phân loại crisis ngữ nghĩa. Lỗi → `{ result: null, fallback: 'keyword-only' }` |
+| `POST /ai/chat/analyze` | 4 vai trò | Sentiment + distortions + gợi ý đồng cảm |
+| `POST /ai/thought-records/coach` | 4 vai trò | Coach thought record (Socratic) |
+| `POST /ai/matching/suggest` | 4 vai trò | Chuyên môn/nhóm khách hàng đề xuất từ intake |
+| `POST /ai/soap-note/draft` | staff | Soạn SOAP **không lưu** (luồng có version ở `/ai/soap-drafts`) |
+| `POST /ai/quiz/generate` | staff | Sinh câu hỏi quiz |
+
+> Quota vượt → **429** (`BudgetExceededError` → `RATE_LIMITED`). Lỗi provider
+> khác → **200** với `result: null` để tính năng gốc vẫn dùng được.
+
+#### 2. Trợ lý theo ngữ cảnh (`assistant.routes.ts`)
+
+| Method/Path | Quyền | Mô tả |
+| --- | --- | --- |
+| `POST /ai/assist` | 4 vai trò (theo capability) | Trợ lý AI theo ngữ cảnh. Capability: `overview`, `progress`, `intake`, `lesson`, `worksheet`, `feedback`, `soap`, `article`, `content`, `operations`, `safety`, `conversation` |
+| `POST /ai/schedule-draft` | therapist | Yêu cầu lịch bằng tiếng Việt → đề xuất lịch (chưa lưu) |
+
+Response `/ai/assist` có `status` phân biệt rõ các trường hợp:
+`disabled` (tắt theo cờ) · `insufficient_data` (chưa đủ nguồn) ·
+`quota_exceeded` (hết hạn mức) · `unavailable` (provider lỗi / output bị từ
+chối) · `stale` (dữ liệu đổi trong lúc gọi) · `ready` (thành công).
+`ready` kèm `sources[]` (id/label/href/updatedAt) và `result.sourceIds` chỉ
+chứa id trong danh sách nguồn hợp lệ.
+
+#### 3. Bản nháp SOAP có version (`soapDraft.routes.ts`)
+
+| Method/Path | Quyền | Mô tả |
+| --- | --- | --- |
+| `GET /ai/soap-drafts?sessionId=` | therapist (chủ phiên) | Danh sách bản nháp của buổi trị liệu |
+| `POST /ai/soap-drafts` | therapist (chủ phiên) | Tạo bản nháp từ transcript (version 1) |
+| `GET /ai/soap-drafts/:id/history` | therapist (chủ bản nháp) | Lịch sử version |
+| `POST /ai/soap-drafts/:id/save` | therapist | Lưu bản sửa (version tăng 1) |
+| `POST /ai/soap-drafts/:id/approve` | therapist | Duyệt → ghi `therapy_sessions.notes` + phát event `soap.approved` vào outbox |
+
+Quy tắc bản nháp:
+
+- **Optimistic lock**: request phải gửi `version` hiện tại. Lệch → **422**
+  (`VALIDATION_ERROR`, message "Bản nháp đã thay đổi. Hãy tải lại phiên bản mới.").
+- **Bản đã duyệt không sửa được** — trừ khi duyệt lại đúng nội dung cũ
+  (idempotent).
+- **Từ chối bản rỗng**: nội dung SOAP phải có ít nhất một trường chứa chữ
+  (`\p{L}`), nếu không → **422** với thông báo tiếng Việt.
+- **Người duyệt = người soạn**: `approved_by` ghi actor hiện tại; draft thuộc
+  `actor_id` và chỉ chủ phiên của buổi trị liệu mới đọc/sửa được.
+- Mỗi lần sửa/duyệt ghi 1 row vào `ai_draft_versions` (lịch sử bất biến).
 
 ### Middleware chain (thứ tự rất quan trọng — xem `src/app.ts`)
 
@@ -649,7 +990,7 @@ nhiều hơn số module.
 5. `generalLimiter` (rate limit chung 100 req/15min/IP, chỉ chạy khi admin bật).
 6. **Fetch Metadata check** — lớp chặn CSRF rẻ tiền, đọc `Sec-Fetch-Site`: `same-origin` / `same-site` / `none` pass; `cross-site` chỉ pass khi `Origin` thuộc `CORS_ORIGINS`; không có header (curl/test) → pass (CSRF token là lớp bảo vệ thật sự). Áp dụng cho mọi non-safe method.
 7. Swagger UI: `GET /api/docs` + `GET /api/docs.json`.
-8. **Router v1**: `app.use('/api/v1', createV1Router(db))`. Trong v1 router: `csrfProtection` (double-submit cookie, bỏ qua safe methods) **mount trước tất cả resource router**, sau đó `GET /health` + `GET /health/ready` + 24 resource router.
+8. **Router v1**: `app.use('/api/v1', createV1Router(db))`. Trong v1 router: `csrfProtection` (double-submit cookie, bỏ qua safe methods) **mount trước tất cả resource router**, sau đó `GET /health` + `GET /health/ready` + `GET /health/redis` + 33 resource router.
 9. `notFoundHandler` → `errorHandler` (LUÔN cuối cùng).
 
 Auth flow chi tiết xem `src/docs/openapi.ts` + Swagger UI.
@@ -697,6 +1038,46 @@ Kiểm tra:
 - Lỗi này **không block request** — Redis là best-effort cache, DB là
   source of truth. `/health/ready` chỉ trả 503 nếu DB down.
 
+### AI trả `status: 'unavailable'` liên tục
+
+- **Provider lỗi / timeout** → `unavailable`. Kiểm tra `VILAO_API_KEY`,
+  `VILAO_API_URL`, `VILAO_MODEL` và log `Assistant generation failed` (có
+  `providerStatus`, `providerCode`).
+- **Output bị từ chối** → log `Assistant output rejected` với
+  `reason: 'invalid_provider_output'` (provider trả sai schema) hoặc
+  `'invalid_sources_or_safety'` (`sourceIds` không thuộc danh sách nguồn
+  hợp lệ, hoặc chứa chữ Hán).
+- **Redis coordination không sẵn sàng** → `reserveAiBudget` ném
+  `AI_COORDINATION_UNAVAILABLE`. Kiểm tra container `mind-redis-coordination`
+  và `REDIS_COORDINATION_URL`.
+- **Quota hết** → `status: 'quota_exceeded'`; xem `GET /api/v1/ai/status`
+  (chỉ staff) và `ai_usage_ledger`.
+
+### `AI_SINGLE_FLIGHT_LEASE_LOST`
+
+Xảy ra khi tiến trình giữ lease mất quyền sở hữu giữa chừng (Redis restart,
+mạng chập chờn, hoặc lease hết hạn vì `work()` chạy quá lâu). Hệ thống
+**cố ý fail** thay vì trả kết quả có thể đã sai. Cách xử lý:
+
+- Tăng `leaseMs` nếu tác vụ thực sự dài (mặc định 15s).
+- Kiểm tra độ trễ mạng tới Redis coordination.
+- Log `Assistant coordination failed` với `reason: 'coordination_failed'`.
+
+### `AI_SINGLE_FLIGHT_TIMEOUT`
+
+Request chờ quá `waitMs` (mặc định 60s cho single-flight, assistant dùng
+160s) mà chưa có ai ghi cache. Thường do một tiến trình khác đang giữ
+lease và chậm. Response trả `status: 'unavailable'` — người dùng thử lại.
+
+### Outbox event không được dispatch
+
+- `OUTBOX_ENABLED` còn là `false` → worker không chạy. Event vẫn nằm trong
+  `outbox_events` với `status = 'pending'`.
+- Kiểm tra log `Outbox dispatch failed; SQL event retained` (lỗi khi
+  đẩy vào BullMQ) và `Outbox worker Redis error`.
+- Xem trạng thái event: `status`, `attempts`, `last_error`,
+  `next_attempt_at` trong `outbox_events`.
+
 ### Port 1433 bị chiếm trên Windows
 
 SQL Server Express cài local thường nghe 1433. `docker-compose.infra.yml`
@@ -717,7 +1098,17 @@ WSL có thể mount chậm qua `/mnt/d`. Nếu dev trên WSL: copy
   - [Frontend SPA (cbt-portal-client)](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/README.md)
     → repo này chứa SPA React 19 + Vite, mount 4 layout, kết nối vào BE này.
 - **Tài liệu nội bộ repo này**:
+  - [`docs/AI_REDIS.md`](./docs/AI_REDIS.md) — chuyên đề AI + Redis toàn hệ
+    thống: kiến trúc 2 instance, single-flight, quota, outbox/BullMQ, SOAP
+    version/approval, bảng AI, giới hạn chưa xác minh đầy đủ.
+  - [`docs/REPOSITORY.md`](./docs/REPOSITORY.md) — cấu trúc mono-repo + quy
+    tắc trỏ link giữa 2 repo.
   - [`src/docs/openapi.ts`](./src/docs/openapi.ts) — OpenAPI spec (Swagger).
+  - [`docs/vilao.ai/VilaoLLM.md`](./docs/vilao.ai/VilaoLLM.md) — tích hợp
+    provider Vilao LLM.
+- **Tài liệu ở repo FE**:
+  - [AI & Redis — hướng dẫn phía frontend](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/docs/AI_REDIS.md)
+    → bốn vai trò, `ContextAssistant`, `SoapDraftPanel`, `ScheduleAssistant`.
 - **E2E test** (nằm ở repo FE):
   - [Bộ E2E full-flow (Playwright)](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/tests/e2e-full-flow/README.md)
     → dùng BE này + `sqlcmd` qua WSL để reset DB trước mỗi run.

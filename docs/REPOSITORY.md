@@ -58,7 +58,7 @@ update link trong README của cả 2 repo.
 
 | Repo | Path local | URL GitHub | README |
 | --- | --- | --- | --- |
-| **BE — API** (repo này) | `api-cbt-portal-client/` | https://github.com/ai-cbt-mental-health/api-cbt-portal-client | [`./README.md`](./README.md) |
+| **BE — API** (repo này) | `api-cbt-portal-client/` | https://github.com/ai-cbt-mental-health/api-cbt-portal-client | [`../README.md`](../README.md) |
 | **FE — Portal** | `../cbt-portal-client/` | https://github.com/ai-cbt-mental-health/cbt-portal-client | [README trên GitHub](https://github.com/ai-cbt-mental-health/cbt-portal-client/blob/develop-v2/README.md) |
 
 ## Workflow dev khi cần cả 2 repo cùng lúc
@@ -72,6 +72,11 @@ update link trong README của cả 2 repo.
 
 ## Tài liệu nội bộ repo này
 
-- [`./README.md`](./README.md) — tổng quan BE.
-- [`./CHANGELOG.md`](./CHANGELOG.md) — lịch sử thay đổi (nếu có).
-- [`./SECURITY.md`](./SECURITY.md) — security policy (nếu có).
+- [`../README.md`](../README.md) — tổng quan BE.
+- `CHANGELOG.md` — lịch sử thay đổi (chưa có trong repo BE).
+- `SECURITY.md` — security policy (chưa có trong repo BE).
+- [`./AI_REDIS.md`](./AI_REDIS.md) — chuyên đề AI + Redis: nền AI
+  dùng chung, 2 instance Redis, single-flight, quota, outbox/BullMQ, bản nháp
+  SOAP có version + duyệt, bảng dữ liệu AI, giới hạn chưa xác minh đầy đủ.
+- [`./vilao.ai/VilaoLLM.md`](./vilao.ai/VilaoLLM.md) — tích hợp
+  provider Vilao LLM.
