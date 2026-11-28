@@ -275,52 +275,72 @@ export function createConnectionRequestsRouter(db: Db): Router {
         throw AppError.notFound('counselor');
       }
 
-      // Client pending count.
-      const pendingRows = await db
-        .select({ n: count() })
-        .from(connectionRequests)
-        .where(
-          and(
-            eq(connectionRequests.clientId, clientId),
-            eq(connectionRequests.status, 'pending'),
-            isNull(connectionRequests.deletedAt),
-          ),
-        );
-      const currentPendingCount = Number(pendingRows[0]?.n ?? 0);
+      const { id, now } = await db.transaction(
+        async (tx) => {
+          // Serialize requests for the same client, including concurrent browser tabs.
+          await tx.select({ id: users.id }).from(users).where(eq(users.id, clientId));
+          const existingRequests = await tx
+            .select()
+            .from(connectionRequests)
+            .where(
+              and(
+                eq(connectionRequests.clientId, clientId),
+                eq(connectionRequests.counselorId, body.counselorId),
+                isNull(connectionRequests.deletedAt),
+              ),
+            );
+          // Client pending count.
+          const pendingRows = await tx
+            .select({ n: count() })
+            .from(connectionRequests)
+            .where(
+              and(
+                eq(connectionRequests.clientId, clientId),
+                eq(connectionRequests.status, 'pending'),
+                isNull(connectionRequests.deletedAt),
+              ),
+            );
+          const currentPendingCount = Number(pendingRows[0]?.n ?? 0);
 
-      // Client profile (de lay currentAssignedCounselorId optional).
-      const profileRows = await db
-        .select({ assignedCounselorId: clientProfiles.assignedCounselorId })
-        .top(1)
-        .from(clientProfiles)
-        .where(and(eq(clientProfiles.userId, clientId), isNull(clientProfiles.deletedAt)));
-      const profile = profileRows[0];
+          // Client profile (de lay currentAssignedCounselorId optional).
+          const profileRows = await tx
+            .select({ assignedCounselorId: clientProfiles.assignedCounselorId })
+            .top(1)
+            .from(clientProfiles)
+            .where(and(eq(clientProfiles.userId, clientId), isNull(clientProfiles.deletedAt)));
+          const profile = profileRows[0];
 
-      const validationMsg = assertCanCreateRequest({
-        clientId,
-        counselorId: body.counselorId,
-        currentPendingCount,
-        currentAssignedCounselorId: profile?.assignedCounselorId ?? null,
-      });
-      if (validationMsg) {
-        throw new AppError(ERROR_CODES.CONFLICT, validationMsg);
-      }
+          const validationMsg = assertCanCreateRequest({
+            clientId,
+            counselorId: body.counselorId,
+            currentPendingCount,
+            currentAssignedCounselorId: profile?.assignedCounselorId ?? null,
+            existingRequests,
+          });
+          if (validationMsg) {
+            throw new AppError(ERROR_CODES.CONFLICT, validationMsg);
+          }
 
-      const id = generateConnectionRequestId();
-      const now = new Date().toISOString();
-      await db.insert(connectionRequests).values({
-        id,
-        clientId,
-        counselorId: body.counselorId,
-        status: 'pending',
-        message: body.message ?? null,
-        proposedAt: body.proposedAt ? body.proposedAt.toISOString() : null,
-        respondedAt: null,
-        declineReason: null,
-        sessionId: null,
-        createdAt: now,
-        updatedAt: now,
-      });
+          const id = generateConnectionRequestId();
+          const now = new Date().toISOString();
+          await tx.insert(connectionRequests).values({
+            id,
+            clientId,
+            counselorId: body.counselorId,
+            status: 'pending',
+            message: body.message ?? null,
+            proposedAt: body.proposedAt ? body.proposedAt.toISOString() : null,
+            respondedAt: null,
+            declineReason: null,
+            sessionId: null,
+            createdAt: now,
+            updatedAt: now,
+          });
+
+          return { id, now };
+        },
+        { isolationLevel: 'serializable' },
+      );
 
       // Alert cho counselor biet co yeu cau moi.
       // Tên người gọi phải là BIỆT DANH + mã định danh — therapist không
@@ -399,7 +419,11 @@ export function createConnectionRequestsRouter(db: Db): Router {
         terminateReason: row.request.terminateReason ?? null,
         terminatedBy: row.request.terminatedBy ?? null,
       }));
-      res.json({ requests: items });
+      const [profile] = await db
+        .select({ assignedCounselorId: clientProfiles.assignedCounselorId })
+        .from(clientProfiles)
+        .where(and(eq(clientProfiles.userId, req.user!.id), isNull(clientProfiles.deletedAt)));
+      res.json({ requests: items, assignedCounselorId: profile?.assignedCounselorId ?? null });
     }),
   );
 

@@ -9,21 +9,15 @@
  *  - 1 client co the gui nhieu request pending (marketplace style).
  *  - Khi 1 counselor accept → cancel cac pending khac CUNG CLIENT.
  *  - Hard cap 3 pending (open question Q1 user chot '<=3').
- *  - Client da co assigned_counselor_id van co the gui request moi (cho phep
- *    "doi counselor"). Server se canh bao UI neu muon.
+ *  - Không tạo lại yêu cầu với counselor đang được phân công hoặc còn yêu cầu mở.
+ *  - Sau từ chối: tối đa 2 lần gửi lại, chờ ít nhất 24 giờ sau mỗi quyết định.
  */
 import type { Role } from '../../../config/constants.js';
 
 export const MAX_PENDING_PER_CLIENT = 3;
 
 export type ConnectionStatus =
-  | 'pending'
-  | 'approved'
-  | 'awaiting_client'
-  | 'accepted'
-  | 'declined'
-  | 'cancelled'
-  | 'terminated';
+  'pending' | 'approved' | 'awaiting_client' | 'accepted' | 'declined' | 'cancelled' | 'terminated';
 
 /** Ai mở yêu cầu kết nối. */
 export type ConnectionOrigin = 'client' | 'supervisor';
@@ -48,6 +42,14 @@ export interface CreateRequestInput {
   currentPendingCount: number;
   /** Client co counselor hien tai khong (UI canh bao nhe). */
   currentAssignedCounselorId: string | null;
+  existingRequests?: {
+    status: string;
+    origin?: string | null;
+    respondedAt?: string | null;
+    reviewedAt?: string | null;
+    createdAt: string;
+  }[];
+  now?: number;
 }
 
 /**
@@ -67,6 +69,23 @@ export function assertCanCreateRequest(input: CreateRequestInput): string | null
   }
   if (input.currentAssignedCounselorId === input.counselorId) {
     return `Counselor nay da la counselor hien tai cua ban (${input.counselorId}). Khong can gui yeu cau moi.`;
+  }
+  const history = input.existingRequests ?? [];
+  if (
+    history.some((r) => ['pending', 'awaiting_client', 'approved', 'accepted'].includes(r.status))
+  ) {
+    return 'Bạn đã có yêu cầu đang xử lý hoặc kết nối được duyệt với tham vấn viên này. Vui lòng xem yêu cầu hiện tại.';
+  }
+  const declined = history.filter((r) => r.status === 'declined' && r.origin !== 'supervisor');
+  if (declined.length >= 3) {
+    return 'Bạn đã dùng hết 2 lần gửi lại sau từ chối với tham vấn viên này. Hãy trao đổi với giám sát viên hoặc chọn chuyên gia khác.';
+  }
+  const latestDecline = Math.max(
+    0,
+    ...declined.map((r) => Date.parse(r.respondedAt || r.reviewedAt || r.createdAt)),
+  );
+  if (latestDecline && (input.now ?? Date.now()) < latestDecline + 24 * 60 * 60 * 1000) {
+    return 'Bạn có thể gửi lại sau 24 giờ kể từ khi yêu cầu bị từ chối. Hãy xem lý do từ chối trước khi gửi lại.';
   }
   if (input.currentPendingCount >= MAX_PENDING_PER_CLIENT) {
     return `Ban da co ${input.currentPendingCount} yeu cau dang cho phan hoi (toi da ${MAX_PENDING_PER_CLIENT})`;
@@ -200,10 +219,7 @@ export function assertCounselorCannotSelfAccept(
  * Client co quyen cancel request khong.
  * Chi nguoi tao (clientId) moi duoc cancel.
  */
-export function assertCanCancel(
-  request: ConnectionRequestLike,
-  actorId: string,
-): string | null {
+export function assertCanCancel(request: ConnectionRequestLike, actorId: string): string | null {
   if (request.clientId !== actorId) {
     return 'Chi nguoi gui yeu cau moi duoc huy';
   }
