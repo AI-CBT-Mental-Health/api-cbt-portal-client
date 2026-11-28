@@ -6,7 +6,11 @@ import { createSqlOutboxStore } from '../../src/core/queue/outboxSqlStore.js';
 
 function fixture(result: unknown = { recordset: [] }) {
   const execute = vi.fn().mockResolvedValue(result);
-  const db = { execute } as unknown as Db;
+  const transaction = vi.fn(
+    async (callback: (tx: { execute: typeof execute }) => Promise<unknown>) =>
+      callback({ execute }),
+  );
+  const db = { execute, transaction } as unknown as Db;
   const store = createSqlOutboxStore(db);
   const query = () => new MsSqlDialect().sqlToQuery(execute.mock.calls.at(-1)![0] as SQL);
   return { execute, store, query };

@@ -88,8 +88,8 @@ describe('distributed cron lease', () => {
   });
 
   it('normalizes a non-Error rejection without hiding failure', async () => {
-    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- Verify normalization of external non-Error rejections.
     await expect(
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- Verify normalization of external non-Error rejections.
       withDistributedLease('reminders', 30_000, () => Promise.reject('failure')),
     ).rejects.toThrow('CRON_WORK_FAILED');
   });

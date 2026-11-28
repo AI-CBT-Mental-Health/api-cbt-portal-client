@@ -5,6 +5,7 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
 import { AssistantService } from '../application/assistantService.js';
+import { ScheduleDraftService } from '../application/scheduleDraftService.js';
 
 const inputSchema = z
   .object({
@@ -57,6 +58,25 @@ export function createAssistantRouter(db: Db): Router {
         inputSchema.parse(req.body),
       );
       res.json(result);
+    }),
+  );
+  const scheduleInput = z.object({
+    clientId: z.string().min(1).max(64),
+    request: z.string().trim().min(1).max(5000),
+  });
+  router.post(
+    '/schedule-draft',
+    requireAuth,
+    clinicalLimiter,
+    validate({ body: scheduleInput }),
+    asyncHandler(async (req, res) => {
+      const input = scheduleInput.parse(req.body);
+      const draft = await new ScheduleDraftService(db).generate(
+        req.user!,
+        input.clientId,
+        input.request,
+      );
+      res.json({ draft });
     }),
   );
   return router;

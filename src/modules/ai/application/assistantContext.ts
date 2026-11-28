@@ -114,6 +114,8 @@ export class AssistantContext {
       updatedAt: now,
     });
     const base = `/${actor.role}`;
+    const clientPath = (id: string) =>
+      actor.role === 'client' ? '/client/sessions' : `${base}/clients/${encodeURIComponent(id)}`;
     const sources: AssistantSource[] = [];
     if (['overview', 'operations'].includes(input.capability) && !clientId) {
       const data =
@@ -160,7 +162,7 @@ export class AssistantContext {
           )
           .orderBy(asc(therapySessions.scheduledAt));
         sources.push(
-          source('next-steps', 'Lịch sắp tới và bước tiếp theo', `${base}/sessions`, {
+          source('next-steps', 'Lịch sắp tới và bước tiếp theo', clientPath(clientId), {
             upcomingSessions,
             activeEnrollments: data.counts.activeEnrollments,
           }),
@@ -205,7 +207,7 @@ export class AssistantContext {
           source(
             'pending-exercises',
             'Bài tập đang chờ hoàn thành',
-            `${base}/sessions`,
+            clientPath(clientId),
             pendingExercises,
           ),
         );
@@ -214,12 +216,17 @@ export class AssistantContext {
         const intake = await new IntakeService(this.db).findByClientId(clientId);
         if (intake)
           sources.push(
-            source('intake', 'Đánh giá ban đầu', `${base}/clients`, {
-              broadGoal: intake.broadGoal,
-              intakeText: intake.intakeText,
-              phq9Score: intake.phq9Score,
-              gad7Score: intake.gad7Score,
-            }),
+            source(
+              'intake',
+              'Đánh giá ban đầu',
+              actor.role === 'client' ? '/client/intake' : clientPath(clientId),
+              {
+                broadGoal: intake.broadGoal,
+                intakeText: intake.intakeText,
+                phq9Score: intake.phq9Score,
+                gad7Score: intake.gad7Score,
+              },
+            ),
           );
       }
     }
@@ -271,14 +278,17 @@ export class AssistantContext {
           throw AppError.forbidden();
       }
       const lesson = await study.getStudyContent(input.resourceId, input.sessionNumber);
-      sources.push(
-        source(
-          'lesson',
-          'Nội dung buổi học',
-          `${base}/sessions/courses/${encodeURIComponent(input.resourceId)}?sessionNumber=${input.sessionNumber}`,
-          lesson,
-        ),
-      );
+      let lessonPath = '/admin/courses';
+      if (actor.role === 'client') {
+        lessonPath = `/client/sessions/courses/${encodeURIComponent(input.resourceId)}?sessionNumber=${input.sessionNumber}`;
+      } else if (clientId) {
+        lessonPath = `${clientPath(clientId)}/courses/${encodeURIComponent(input.resourceId)}?sessionNumber=${input.sessionNumber}`;
+      } else if (actor.role === 'therapist') {
+        lessonPath = `/therapist/courses/${encodeURIComponent(input.resourceId)}`;
+      } else if (actor.role === 'supervisor') {
+        lessonPath = '/supervisor/clients';
+      }
+      sources.push(source('lesson', 'Nội dung buổi học', lessonPath, lesson));
     }
     if (['worksheet', 'feedback'].includes(input.capability) && input.resourceId) {
       const [exercise] = await this.db
@@ -288,7 +298,7 @@ export class AssistantContext {
       if (!exercise) throw AppError.notFound('Bài tập');
       await this.assertClient(actor, exercise.clientId);
       sources.push(
-        source('exercise', exercise.title, `${base}/sessions`, {
+        source('exercise', exercise.title, clientPath(exercise.clientId), {
           title: exercise.title,
           description: exercise.description,
           ...(input.capability === 'feedback'

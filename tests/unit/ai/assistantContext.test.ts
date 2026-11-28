@@ -11,6 +11,13 @@ vi.mock('../../../src/modules/dashboard/application/DashboardService.js', () => 
     clientDashboard = dashboards.clientDashboard;
   },
 }));
+const study = vi.hoisted(() => ({ getStudyContent: vi.fn(), assertClientEnrolled: vi.fn() }));
+vi.mock('../../../src/modules/treatment/application/SessionStudyService.js', () => ({
+  SessionStudyService: class {
+    getStudyContent = study.getStudyContent;
+    assertClientEnrolled = study.assertClientEnrolled;
+  },
+}));
 import { AssistantContext } from '../../../src/modules/ai/application/assistantContext.js';
 import type { Db } from '../../../src/database/db.js';
 
@@ -140,6 +147,7 @@ describe('assistant context authorization', () => {
       { capability: 'feedback', resourceId: 'e1' },
     );
     expect(sources[0]?.data).toMatchObject({ answer: 'Bài làm', description: 'Đề bài' });
+    expect(sources[0]?.href).toBe('/therapist/clients/c1');
   });
   it('rejects a missing exercise', async () => {
     const context = contextWithResults([[{ id: 't1', status: 'active', role: 'therapist' }], []]);
@@ -229,9 +237,54 @@ describe('assistant context authorization', () => {
       { id: 't1', role: 'therapist' },
       { capability: 'overview', clientId: 'c1' },
     );
+    expect(sources.find((item) => item.id === 'next-steps')?.href).toBe('/therapist/clients/c1');
+    expect(sources.find((item) => item.id === 'pending-exercises')?.href).toBe(
+      '/therapist/clients/c1',
+    );
     expect(sources.find((item) => item.id === 'pending-exercises')?.data).toEqual([
       { id: 'e1', title: 'Nhật ký suy nghĩ', status: 'assigned', dueDate: '2026-12-01' },
     ]);
+  });
+  it.each([
+    ['client', '/client/sessions/courses/course-1?sessionNumber=1'],
+    ['therapist', '/therapist/courses/course-1'],
+    ['supervisor', '/supervisor/clients/c1/courses/course-1?sessionNumber=1'],
+    ['admin', '/admin/courses'],
+  ] as const)('uses an existing lesson route for %s', async (role, expected) => {
+    dashboards.clientDashboard.mockResolvedValue({ phq9History: [], gad7History: [], counts: {} });
+    study.getStudyContent.mockResolvedValue({ title: 'Lesson' });
+    const context = contextWithResults([
+      [{ id: 'actor', status: 'active', role }],
+      ...(role === 'supervisor'
+        ? [[{ assignedCounselorId: 't1' }], [{ id: 'relation' }]]
+        : role === 'client'
+          ? [[{ assignedCounselorId: 't1' }]]
+          : []),
+      ...(role === 'client' ? [] : [[{ id: 'course-1', scope: 'global' }]]),
+    ]);
+    const sources = await context.load(
+      { id: 'actor', role },
+      {
+        capability: 'lesson',
+        resourceId: 'course-1',
+        sessionNumber: 1,
+        ...(role === 'supervisor' ? { clientId: 'c1' } : {}),
+      },
+    );
+    expect(sources.find((source) => source.id === 'lesson')?.href).toBe(expected);
+  });
+  it('links client intake sources to the intake wizard', async () => {
+    dashboards.clientDashboard.mockResolvedValue({ phq9History: [], gad7History: [], counts: {} });
+    const where = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'c1', status: 'active', role: 'client' }])
+      .mockResolvedValueOnce([{ assignedCounselorId: 't1' }])
+      .mockReturnValueOnce({ orderBy: () => Promise.resolve([]) })
+      .mockResolvedValueOnce([{ intakeText: 'Story', broadGoal: 'Goal' }]);
+    const query = { from: vi.fn().mockReturnThis(), top: vi.fn().mockReturnThis(), where };
+    const context = new AssistantContext({ select: () => query } as unknown as Db);
+    const sources = await context.load({ id: 'c1', role: 'client' }, { capability: 'intake' });
+    expect(sources.find((source) => source.id === 'intake')?.href).toBe('/client/intake');
   });
   it('requires an actual profile', async () => {
     await expect(

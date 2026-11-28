@@ -225,9 +225,9 @@ export class TherapySessionService {
   }
 
   private async createOneInTransaction(input: CreateSessionInput): Promise<TherapySessionRecord> {
-    await this.assertEnrollment(input);
     await this.assertUserExists(input.clientId, 'client');
     await this.assertUserExists(input.counselorId, 'counselor');
+    await this.assertEnrollment(input);
 
     const rows = await this.db
       .insert(therapySessions)
@@ -288,9 +288,9 @@ export class TherapySessionService {
     const rule = await this.getRecurringRuleById(recurringRuleId);
     if (!rule) throw AppError.notFound('recurring rule');
 
-    await this.assertEnrollment(input);
     await this.assertUserExists(input.clientId, 'client');
     await this.assertUserExists(input.counselorId, 'counselor');
+    await this.assertEnrollment(input);
 
     const dates = expandRecurrence(new Date(input.scheduledAt), rule);
     const now = new Date().toISOString();

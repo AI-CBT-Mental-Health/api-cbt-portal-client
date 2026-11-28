@@ -23,6 +23,7 @@ import { createAdminUserDetailRouter } from '../modules/admin/presentation/userD
 import { createRateLimitAdminRouter } from '../modules/admin/presentation/rateLimitAdmin.routes.js';
 import { createExercisesRouter } from '../modules/exercises/presentation/exercises.routes.js';
 import { createAiRouter } from '../modules/ai/presentation/ai.routes.js';
+import { createSoapDraftRouter } from '../modules/ai/presentation/soapDraft.routes.js';
 import { createAssistantRouter } from '../modules/ai/presentation/assistant.routes.js';
 import { createConnectionRequestsRouter } from '../modules/connection-requests/presentation/connectionRequests.routes.js';
 import { createSessionRoomRouter } from '../modules/session-room/presentation/session-room.routes.js';
@@ -167,6 +168,7 @@ export function createV1Router(db: Db): Router {
   router.use('/exercises', createExercisesRouter(db));
   router.use('/ai', createAiRouter());
   router.use('/ai', createAssistantRouter(db));
+  router.use('/ai', createSoapDraftRouter(db));
   router.use('/sessions', createSessionRoomRouter(db));
   router.use('/auth', createAuthRouter(db));
   router.use('/connection-requests', createConnectionRequestsRouter(db));

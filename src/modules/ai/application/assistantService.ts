@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { VilaoError } from '../domain/llmClient.js';
 import type { Db } from '../../../database/db.js';
 import { env } from '../../../config/env.js';
 import { cacheGet, cacheSet, queryHash } from '../../../core/cache/index.js';
 import { AssistantContext, type AssistantInput } from './assistantContext.js';
 import { callWithSchema } from './aiService.js';
 import { logger } from '../../../core/logger/logger.js';
+import { distributedSingleFlight } from '../../../core/cache/distributedSingleFlight.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import {
   ASSISTANT_INSTRUCTIONS,
@@ -31,6 +34,14 @@ export class AssistantService {
   ) {}
 
   async run(actor: AssistantActor, input: AssistantInput): Promise<AssistantResponse> {
+    return this.runAuthorized(actor, input);
+  }
+
+  private async runAuthorized(
+    actor: AssistantActor,
+    input: AssistantInput,
+    assertOwned?: () => Promise<void>,
+  ): Promise<AssistantResponse> {
     if (
       !this.rollout.enabled ||
       env.AI_ASSISTANT_DISABLED_CAPABILITIES.split(',')
@@ -71,6 +82,23 @@ export class AssistantService {
         : null;
       if (result) return { ...base, status: 'ready', result };
     }
+    if (ttl > 0 && env.REDIS_ENABLED && !assertOwned) {
+      try {
+        // Every follower reloads authorization and context after acquiring ownership.
+        return await distributedSingleFlight(key, {
+          read: () => Promise.resolve(undefined),
+          work: (owned) => this.runAuthorized(actor, input, owned),
+          waitMs: 160_000,
+        });
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        logger.warn(
+          { capability: input.capability, reason: 'coordination_failed' },
+          'Assistant coordination failed',
+        );
+        return { ...base, status: 'unavailable', result: null };
+      }
+    }
     let parsed: unknown;
     try {
       ({ parsed } = await callWithSchema(
@@ -95,14 +123,40 @@ export class AssistantService {
       ));
     } catch (error) {
       const quotaExceeded = error instanceof Error && error.message === 'AI_BUDGET_EXCEEDED';
-      logger.warn({ capability: input.capability, quotaExceeded }, 'Assistant generation failed');
+      logger.warn(
+        {
+          correlationId: randomUUID(),
+          capability: input.capability,
+          role: actor.role,
+          quotaExceeded,
+          reason: quotaExceeded
+            ? 'quota_exceeded'
+            : error instanceof VilaoError
+              ? 'provider_error'
+              : 'generation_failed',
+          providerStatus: error instanceof VilaoError ? error.status : undefined,
+          providerCode: error instanceof VilaoError ? error.code : undefined,
+        },
+        'Assistant generation failed',
+      );
       return { ...base, status: quotaExceeded ? 'quota_exceeded' : 'unavailable', result: null };
     }
     const result = validateAssistantAnswer(
       parsed,
       sources.map((s) => s.id),
     );
-    if (!result) return { ...base, status: 'unavailable', result: null };
+    if (!result) {
+      logger.warn(
+        {
+          correlationId: randomUUID(),
+          capability: input.capability,
+          role: actor.role,
+          reason: parsed == null ? 'invalid_provider_output' : 'invalid_sources_or_safety',
+        },
+        'Assistant output rejected',
+      );
+      return { ...base, status: 'unavailable', result: null };
+    }
     // Repeat authorization and compare content after the external call.
     let current;
     try {
@@ -117,6 +171,7 @@ export class AssistantService {
       queryHash(items.map(({ updatedAt: _time, ...item }) => item));
     if (contentVersion(current) !== contentVersion(context))
       return { ...base, status: 'stale', result: null };
+    if (assertOwned) await assertOwned();
     if (ttl > 0) await cacheSet(key, result, ttl);
     return { ...base, status: 'ready', result };
   }

@@ -44,6 +44,14 @@ describe('assistant policy', () => {
       validateAssistantAnswer({ summary: '', suggestions: [], sourceIds: ['s1'] }, ['s1']),
     ).toBeNull();
   });
+  it('rejects non-Vietnamese Han script in summaries and suggestions', () => {
+    for (const output of [
+      { summary: 'Quan hệ nhân\u56e0\u679c', suggestions: [], sourceIds: ['s1'] },
+      { summary: 'Tóm tắt', suggestions: ['Theo dõi \u56e0'], sourceIds: ['s1'] },
+    ]) {
+      expect(validateAssistantAnswer(output, ['s1'])).toBeNull();
+    }
+  });
   it('does not cache crisis, clinical drafts or shared private conversations', () => {
     expect(assistantCacheTtl('safety')).toBe(0);
     expect(assistantCacheTtl('soap')).toBe(0);

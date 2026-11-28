@@ -31,7 +31,13 @@ import { eq, like, or } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb } from '../../src/database/db.js';
-import { recurringRules, therapySessions } from '../../src/database/drizzle/schema.js';
+import {
+  recurringRules,
+  therapySessions,
+  treatmentCurricula,
+  curriculumSessions,
+  enrollments,
+} from '../../src/database/drizzle/schema.js';
 import { TherapySessionService } from '../../src/modules/therapy-sessions/application/TherapySessionService.js';
 
 describe('Pha 3 — therapy-sessions (Drizzle)', () => {
@@ -51,6 +57,7 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
 
   const CLIENT = 'u-ses-test-client';
   const COUNSELOR = 'u-ses-test-counselor';
+  const COURSE = 'ses-test-curriculum';
 
   async function cleanup() {
     const db = await getDb();
@@ -64,6 +71,9 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
         ),
       );
     await db.delete(recurringRules).where(like(recurringRules.id, 'rr-test-%'));
+    await db.delete(enrollments).where(eq(enrollments.id, 'ses-test-enrollment'));
+    await db.delete(curriculumSessions).where(eq(curriculumSessions.curriculumId, COURSE));
+    await db.delete(treatmentCurricula).where(eq(treatmentCurricula.id, COURSE));
     await db.execute(`DELETE FROM users WHERE id IN ('${CLIENT}', '${COUNSELOR}')`);
   }
 
@@ -82,6 +92,22 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
 
     await seedUser(CLIENT, 'client');
     await seedUser(COUNSELOR, 'therapist');
+    await db
+      .insert(treatmentCurricula)
+      .values({ id: COURSE, title: 'Schedule test', sessionCount: 3 });
+    await db.insert(curriculumSessions).values({
+      id: 'ses-test-lesson',
+      curriculumId: COURSE,
+      number: 3,
+      title: 'Lesson 3',
+    });
+    await db.insert(enrollments).values({
+      id: 'ses-test-enrollment',
+      clientId: CLIENT,
+      counselorId: COUNSELOR,
+      curriculumId: COURSE,
+      status: 'active',
+    });
 
     await db.insert(therapySessions).values([
       {
@@ -97,6 +123,8 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
       },
       {
         id: 'ses-test-future',
+        courseId: COURSE,
+        sessionNumber: 3,
         clientId: CLIENT,
         counselorId: COUNSELOR,
         title: 'Buổi tương lai',
@@ -132,7 +160,7 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
         clientId: CLIENT,
         clientName: 'Bệnh nhân A',
         counselorId: COUNSELOR,
-        courseId: 'curriculum-depression-001',
+        courseId: COURSE,
         sessionNumber: 3,
         title: 'Buổi 3',
         scheduledAt: '2026-11-01T09:00:00.000Z',
@@ -145,7 +173,7 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
       expect(created.clientId).toBe(CLIENT);
       expect(created.clientName).toBe('Bệnh nhân A');
       expect(created.counselorId).toBe(COUNSELOR);
-      expect(created.courseId).toBe('curriculum-depression-001');
+      expect(created.courseId).toBe(COURSE);
       expect(created.sessionNumber).toBe(3);
       expect(created.scheduledAt).toBe('2026-11-01T09:00:00.000Z');
       expect(created.videoUrl).toBeNull();
@@ -167,6 +195,8 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
         service.createOne({
           clientId: 'u-khong-ton-tai-999',
           counselorId: COUNSELOR,
+          courseId: COURSE,
+          sessionNumber: 3,
           title: 'Lịch sai client',
           scheduledAt: '2026-11-01T09:00:00.000Z',
           type: 'video',
@@ -177,6 +207,8 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
         service.createOne({
           clientId: CLIENT,
           counselorId: 'u-khong-ton-tai-999',
+          courseId: COURSE,
+          sessionNumber: 3,
           title: 'Lịch sai counselor',
           scheduledAt: '2026-11-01T09:00:00.000Z',
           type: 'video',
@@ -316,6 +348,8 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
         {
           clientId: CLIENT,
           counselorId: COUNSELOR,
+          courseId: COURSE,
+          sessionNumber: 3,
           title: 'Buổi lặp',
           scheduledAt: '2026-11-02T09:00:00.000Z',
           type: 'video',
@@ -325,12 +359,14 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
 
       expect(created).toHaveLength(3);
       const dates = created.map((s) => s.scheduledAt ?? '').sort();
-      expect(dates).toEqual([
-        '2026-11-02T09:00:00.000Z',
-        '2026-11-23T09:00:00.000Z',
-        '2026-11-30T09:00:00.000Z',
-        // 5 lần: 02, 09, 16, 23, 30 → 09 + 16 bị loại ⇒ còn 3.
-      ].sort());
+      expect(dates).toEqual(
+        [
+          '2026-11-02T09:00:00.000Z',
+          '2026-11-23T09:00:00.000Z',
+          '2026-11-30T09:00:00.000Z',
+          // 5 lần: 02, 09, 16, 23, 30 → 09 + 16 bị loại ⇒ còn 3.
+        ].sort(),
+      );
       // Tất cả buổi đều trỏ về cùng rule + id có hậu tố thứ tự.
       expect(created.every((s) => s.recurringRuleId === ruleId)).toBe(true);
       expect(created[0]?.id).toMatch(/^ses-\d+-1$/);
@@ -368,6 +404,8 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
         {
           clientId: CLIENT,
           counselorId: COUNSELOR,
+          courseId: COURSE,
+          sessionNumber: 3,
           title: 'Buổi không giới hạn',
           scheduledAt: '2026-11-02T09:00:00.000Z',
           type: 'video',
@@ -404,6 +442,8 @@ describe('Pha 3 — therapy-sessions (Drizzle)', () => {
         {
           clientId: CLIENT,
           counselorId: COUNSELOR,
+          courseId: COURSE,
+          sessionNumber: 3,
           title: 'Buổi có hạn',
           scheduledAt: '2026-11-02T09:00:00.000Z',
           type: 'video',

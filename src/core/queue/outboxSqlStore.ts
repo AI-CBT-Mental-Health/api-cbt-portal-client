@@ -15,7 +15,9 @@ export function createSqlOutboxStore(db: Db): OutboxStore {
         throw new Error('INVALID_OUTBOX_BATCH_SIZE');
       }
       const token = randomUUID();
-      const result = await db.execute(sql`
+      const result = await db.transaction(
+        (tx) =>
+          tx.execute(sql`
         ;WITH pending AS (
           SELECT TOP (${limit}) * FROM outbox_events WITH (UPDLOCK, READPAST, ROWLOCK)
           WHERE (status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= SYSUTCDATETIME()))
@@ -27,7 +29,9 @@ export function createSqlOutboxStore(db: Db): OutboxStore {
             lease_expires_at = DATEADD(SECOND, ${CLAIM_LEASE_SECONDS}, SYSUTCDATETIME())
         OUTPUT inserted.id, inserted.event_type AS eventType, inserted.aggregate_id AS aggregateId,
                inserted.attempts, inserted.claim_token AS claimToken
-      `);
+      `),
+        { isolationLevel: 'read committed' },
+      );
       return rawRows<OutboxEvent>(result);
     },
     async markDispatched(id, claimToken) {

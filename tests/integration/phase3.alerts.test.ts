@@ -402,8 +402,18 @@ describe('Pha 3 — alerts (Drizzle)', () => {
       // Chỉ tính row test (DB có seed sẵn alert thật).
       expect(stats.byStatus.pending).toBeGreaterThanOrEqual(2);
       expect(stats.byStatus.acknowledged).toBeGreaterThanOrEqual(1);
-      // DB seed có sẵn alert `resolved` (alert-c-005-medium) nên `resolved` phải có mặt.
-      expect(stats.byStatus.resolved).toBeGreaterThanOrEqual(1);
+      // Resolved rows belong to this fixture; an empty verification DB has no demo seed.
+      await db
+        .insert(alerts)
+        .values({
+          id: 'al-test-resolved',
+          clientId: CLIENT,
+          severity: 'medium',
+          status: 'resolved',
+          title: 'Resolved test alert',
+        });
+      const withResolved = await service.stats();
+      expect(withResolved.byStatus.resolved).toBeGreaterThanOrEqual(1);
       expect(stats.bySeverity.high).toBeGreaterThanOrEqual(1);
       expect(stats.bySeverity.medium).toBeGreaterThanOrEqual(1);
       expect(stats.bySeverity.low).toBeGreaterThanOrEqual(1);

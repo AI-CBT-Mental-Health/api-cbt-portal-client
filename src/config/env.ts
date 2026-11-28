@@ -64,6 +64,10 @@ const envSchema = z
     VILAO_MODEL: z.string().min(1).default('kimi-k3'),
     /** Tổng quota VND/tháng để guard chi phí. 0 = unlimited. */
     AI_MONTHLY_BUDGET_VND: z.coerce.number().int().nonnegative().default(5_000_000),
+    OUTBOX_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
     AI_ASSISTANT_ENABLED: z
       .enum(['true', 'false'])
       .default('true')

@@ -78,6 +78,14 @@ describe('multi-instance reminder cron', () => {
     expect(assertOwned).toHaveBeenCalledTimes(6);
     expect(mocks.dispatch).toHaveBeenCalledWith('session_reminder_15m', expect.any(Object));
     expect(mocks.dispatch).toHaveBeenCalledWith('session_proposed', expect.any(Object));
+    expect(mocks.dispatch).toHaveBeenCalledWith(
+      'session_reminder_1h',
+      expect.objectContaining({ userId: 't1', actionUrl: '/therapist/schedule' }),
+    );
+    expect(mocks.dispatch).toHaveBeenCalledWith(
+      'session_reminder_1h',
+      expect.objectContaining({ userId: 'c1', actionUrl: '/client/sessions' }),
+    );
   });
   it('does not dispatch when the reminder already has a recent log', async () => {
     const { db } = leasedDatabase();

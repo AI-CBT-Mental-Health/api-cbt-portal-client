@@ -47,6 +47,7 @@ import { isRateLimitKey } from './database/rateLimitKeys.js';
 import { rateLimitSettings } from './database/drizzle/schema.js';
 import { AuditService } from './modules/audit/application/AuditService.js';
 import { getRedis } from './core/cache/redisClient.js';
+import { startOutboxRuntime } from './core/queue/outboxRuntime.js';
 
 async function bootstrap(): Promise<void> {
   // env.ts tu parse process.env va fail-fast neu secret sai.
@@ -129,6 +130,8 @@ async function bootstrap(): Promise<void> {
   const chatAdapter = await attachChatRedisAdapter(chatIo);
   logger.info({ redisAdapter: chatAdapter.enabled }, 'Socket.io started at /chat');
 
+  const outbox = env.OUTBOX_ENABLED ? await startOutboxRuntime(getDbSync()) : undefined;
+
   httpServer.listen(env.PORT, () => {
     logger.info(`API ready at http://localhost:${env.PORT}${env.API_PREFIX}`);
     logger.info(`Swagger at http://localhost:${env.PORT}/api/docs`);
@@ -174,21 +177,23 @@ async function bootstrap(): Promise<void> {
 
     // Dong Redis SAU socket.io (tranh race), TRUOC HTTP server (request
     // dang xu ly co the goi cacheGet cuoi cung).
-    void Promise.all([closeRedis(), closeCoordinationRedis()]).finally(() => {
-      // Dong HTTP server
-      void httpServer.close(() => {
-        // Dong Drizzle pool SAU cùng — mọi request đã dừng, cron đã clear,
-        // không còn ai giữ connection nào để bị cut giữa chừng.
-        void closeDb()
-          .catch((err: unknown) => {
-            logger.warn({ err }, 'Drizzle pool close failed');
-          })
-          .finally(() => {
-            logger.info('Database connection closed');
-            process.exit(0);
-          });
+    void (outbox?.close() ?? Promise.resolve())
+      .then(() => Promise.all([closeRedis(), closeCoordinationRedis()]))
+      .finally(() => {
+        // Dong HTTP server
+        void httpServer.close(() => {
+          // Dong Drizzle pool SAU cùng — mọi request đã dừng, cron đã clear,
+          // không còn ai giữ connection nào để bị cut giữa chừng.
+          void closeDb()
+            .catch((err: unknown) => {
+              logger.warn({ err }, 'Drizzle pool close failed');
+            })
+            .finally(() => {
+              logger.info('Database connection closed');
+              process.exit(0);
+            });
+        });
       });
-    });
 
     // Khong cho request treo lam server khong tat duoc.
     setTimeout(() => {

@@ -18,6 +18,7 @@ import type {
 } from '../../matching/application/recommendCounselors.js';
 import { logger } from '../../../core/logger/logger.js';
 import { cacheGet, cacheSet, queryHash } from '../../../core/cache/index.js';
+import { distributedSingleFlight } from '../../../core/cache/distributedSingleFlight.js';
 import {
   type CallOptions,
   type ChatCompletionResponse,
@@ -166,7 +167,9 @@ export async function callWithSchema<T>(
     return inFlight as Promise<{ raw: ChatCompletionResponse; parsed: T | null }>;
   }
 
-  const pending = (async (): Promise<{ raw: ChatCompletionResponse; parsed: T | null }> => {
+  const execute = async (
+    assertOwned: () => Promise<void> = () => Promise.resolve(),
+  ): Promise<{ raw: ChatCompletionResponse; parsed: T | null }> => {
     const cached =
       ttl > 0
         ? await cacheGet<{ raw: ChatCompletionResponse; parsed: T }>(cacheKey)
@@ -293,6 +296,7 @@ export async function callWithSchema<T>(
 
     const result = { raw: res, parsed };
     if (parsed !== null && ttl > 0) {
+      await assertOwned();
       await cacheSet(
         cacheKey,
         {
@@ -303,7 +307,18 @@ export async function callWithSchema<T>(
       );
     }
     return result;
-  })();
+  };
+  const pending =
+    ttl > 0 && env.REDIS_ENABLED
+      ? distributedSingleFlight(cacheKey, {
+          read: async () => {
+            const cached = await cacheGet<{ raw: ChatCompletionResponse; parsed: T }>(cacheKey);
+            return cached.hit && cached.value ? cached.value : undefined;
+          },
+          work: execute,
+          waitMs: (options.timeoutMs ?? 60_000) * (1 + (options.maxRetries ?? 2)),
+        })
+      : execute();
   if (ttl > 0) AI_IN_FLIGHT.set(cacheKey, pending);
   try {
     return await pending;

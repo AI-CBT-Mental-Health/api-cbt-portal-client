@@ -146,7 +146,7 @@ async function dispatchReminder(
     await service.dispatch(eventType, {
       userId: t.userId,
       actorId: null,
-      actionUrl: `/session/${session.id}`,
+      actionUrl: t.role === 'counselor' ? '/therapist/schedule' : '/client/sessions',
       data: {
         sessionId: session.id,
         sessionType: session.title ?? 'Buoi hop',
