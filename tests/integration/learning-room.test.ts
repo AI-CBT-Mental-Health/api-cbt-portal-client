@@ -5,6 +5,7 @@ import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb, type Db } from '../../src/database/db.js';
 import {
   users,
+  treatmentCurricula,
   therapySessions,
   sessionRooms,
   sessionCalls,
@@ -14,6 +15,7 @@ import {
 import { LearningRoomService } from '../../src/modules/session-room/application/learningRoomService.js';
 import { ChatService } from '../../src/modules/chat/domain/chatService.js';
 import { trackSessionCall } from '../../src/modules/session-room/application/sessionCallService.js';
+import { isRoomSuperseded } from '../../src/modules/session-room/application/roomSupersession.js';
 import { clientLearning } from '../../src/modules/session-room/application/clientLearning.js';
 import express from 'express';
 import request from 'supertest';
@@ -93,6 +95,60 @@ describe('learning room persistence and chat permissions', () => {
       encryptionMode: 'plaintext',
     });
     await expect(new ChatService(db).isLearningThread(threadId)).resolves.toBe(true);
+  });
+  it('closes older rooms after a later lesson completes, while allowing newly scheduled follow-ups', async () => {
+    const courseId = randomUUID();
+    const laterId = randomUUID();
+    const start = new Date(Date.now() - 120000).toISOString();
+    await db
+      .insert(treatmentCurricula)
+      .values({ id: courseId, title: 'Room sequence', sessionCount: 3 });
+    try {
+      await db
+        .update(therapySessions)
+        .set({ courseId, sessionNumber: 2, scheduledAt: start })
+        .where(eq(therapySessions.id, sessionId));
+      await db.insert(therapySessions).values({
+        id: laterId,
+        clientId,
+        counselorId: therapistId,
+        courseId,
+        sessionNumber: 3,
+        scheduledAt: new Date(Date.now() - 60000).toISOString(),
+        durationMin: 50,
+        status: 'completed',
+      });
+      await expect(new ChatService(db).assertCanMessage(threadId, clientId)).rejects.toMatchObject({
+        status: 403,
+      });
+      const room = await new LearningRoomService(db).get(sessionId, {
+        id: therapistId,
+        role: 'therapist',
+      });
+      expect(room.canInteract).toBe(false);
+      expect(room.status).toBe('closed');
+      const [session] = await db
+        .select()
+        .from(therapySessions)
+        .where(eq(therapySessions.id, sessionId));
+      expect(
+        await isRoomSuperseded(db, { ...session, scheduledAt: new Date().toISOString() }),
+      ).toBe(false);
+      expect(await isRoomSuperseded(db, { ...session, counselorId: 'different-therapist' })).toBe(
+        false,
+      );
+    } finally {
+      await db
+        .update(therapySessions)
+        .set({ courseId: null, sessionNumber: null })
+        .where(eq(therapySessions.id, sessionId));
+      await db
+        .update(sessionRooms)
+        .set({ closedAt: null })
+        .where(eq(sessionRooms.therapySessionId, sessionId));
+      await db.delete(therapySessions).where(eq(therapySessions.id, laterId));
+      await db.delete(treatmentCurricula).where(eq(treatmentCurricula.id, courseId));
+    }
   });
   it('rejects outsiders and gives supervisors read-only access', async () => {
     const service = new LearningRoomService(db);

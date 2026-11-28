@@ -9,6 +9,7 @@
  * - archiveThread: soft-archive thread khi counselor muon dong.
  */
 import { randomBytes } from 'node:crypto';
+import { isRoomSuperseded } from '../../session-room/application/roomSupersession.js';
 import { resolveRoomWindow } from '../../session-room/domain/roomPolicy.js';
 import { and, desc, eq, inArray, isNull, lt, or, sql, sum, type SQL } from 'drizzle-orm';
 import { getTableColumns } from 'drizzle-orm';
@@ -293,7 +294,8 @@ export class ChatService {
       if (
         !session ||
         session.deletedAt ||
-        !resolveRoomWindow(session, new Date(), !!room.closedAt).canInteract
+        !resolveRoomWindow(session, new Date(), !!room.closedAt).canInteract ||
+        (await isRoomSuperseded(this.db, session))
       ) {
         throw AppError.forbidden('Phòng phiên chỉ cho phép tương tác trong thời gian lịch hẹn.');
       }

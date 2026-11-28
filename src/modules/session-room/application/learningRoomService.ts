@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isRoomSuperseded } from './roomSupersession.js';
 import { and, eq, isNull, desc } from 'drizzle-orm';
 import type { Db } from '../../../database/db.js';
 import {
@@ -118,7 +119,8 @@ export class LearningRoomService {
       },
       { isolationLevel: 'serializable' },
     );
-    const window = resolveRoomWindow(session, new Date(), !!room.closedAt);
+    const superseded = !room.closedAt && (await isRoomSuperseded(this.db, session));
+    const window = resolveRoomWindow(session, new Date(), !!room.closedAt || superseded);
     if (!observer && window.status === 'closed' && !room.closedAt) {
       await this.db
         .update(sessionRooms)
