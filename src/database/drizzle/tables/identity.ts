@@ -48,6 +48,7 @@ export const users = mssqlTable(
      * hiển thị cho bên đối diện; biệt danh là tên hiển thị duy nhất.
      */
     nickname: nvarchar({ length: 100 }).notNull(),
+    identityConfirmedAt: datetime2('identity_confirmed_at', { mode: 'string', precision: 7 }),
     /**
      * Mã định danh toàn cục, kiểu handle TikTok (`@onoais`).
      *

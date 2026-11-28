@@ -137,10 +137,11 @@ describe('maskCounselorForAudience', () => {
     expect(maskCounselorForAudience(counselor, 'therapist')).toEqual(counselor);
   });
 
-  it('anonymous thấy tên/avatar nhưng không thấy liên hệ', () => {
+  it('anonymous chỉ thấy biệt danh, không lộ tên pháp lý hoặc liên hệ', () => {
     const out = maskCounselorForAudience(counselor, null);
-    expect(out.fullName).toBe(counselor.fullName);
-    expect(out.avatar).toBe(counselor.avatar);
+    expect(out.fullName).toBe(counselor.nickname);
+    expect(JSON.stringify(out)).not.toContain(counselor.fullName);
+    expect(out.avatar).toBeNull();
     expect(out.email).toBeNull();
     expect(out.phone).toBeNull();
     expect(out.location).toBe('TP. HCM');

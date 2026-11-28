@@ -165,7 +165,7 @@ export function createCounselorsRouter(db: Db): Router {
       // Mỗi role nhận cùng profile data, không phụ thuộc user id.
       // Anonymous: key 'public'. Client: key 'client:<id>'. Staff: key 'staff:<id>'.
       const viewerBucket = viewerRole ?? 'public';
-      const cacheKey = `counselors:list:${queryHash({ v: viewerBucket, identityVersion: 2 })}`;
+      const cacheKey = `counselors:list:${queryHash({ v: viewerBucket, identityVersion: 3 })}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
@@ -453,7 +453,7 @@ export function createCounselorsRouter(db: Db): Router {
       const viewerRole = req.user?.role ?? null;
       // Cache tách theo audience để không dùng nhầm response masked giữa role.
       const viewerBucket = viewerRole ?? 'public';
-      const cacheKey = `counselor:${id}:${queryHash({ v: viewerBucket, identityVersion: 2 })}`;
+      const cacheKey = `counselor:${id}:${queryHash({ v: viewerBucket, identityVersion: 3 })}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {

@@ -15,10 +15,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
-import {
-  notificationLogs,
-  notificationPreferences,
-} from '../../../database/drizzle/schema.js';
+import { notificationLogs, notificationPreferences } from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
 import { AppError } from '../../../core/errors/AppError.js';
@@ -29,9 +26,21 @@ const patchSchema = z.object({
   smsEnabled: z.boolean().optional(),
   webPushEnabled: z.boolean().optional(),
   inAppEnabled: z.boolean().optional(),
-  phoneNumber: z.string().regex(/^\+?[0-9]{8,15}$/).nullable().optional(),
-  quietHoursStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
-  quietHoursEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+  phoneNumber: z
+    .string()
+    .regex(/^\+?[0-9]{8,15}$/)
+    .nullable()
+    .optional(),
+  quietHoursStart: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullable()
+    .optional(),
+  quietHoursEnd: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullable()
+    .optional(),
   locale: z.enum(['vi', 'en']).optional(),
 });
 
@@ -95,7 +104,9 @@ export function createNotificationsRouter(db: Db): Router {
       // An toan: khong tra raw subscription JSON qua GET (no bi endpoint leak).
       const safe = {
         ...pref,
-        webPushSubscription: pref?.webPushSubscription ? { subscribed: true } : { subscribed: false },
+        webPushSubscription: pref?.webPushSubscription
+          ? { subscribed: true }
+          : { subscribed: false },
       };
       res.json(safe);
     }),
@@ -217,6 +228,63 @@ export function createNotificationsRouter(db: Db): Router {
         );
       }
       res.json({ publicKey: env.VAPID_PUBLIC_KEY });
+    }),
+  );
+
+  router.get(
+    '/inbox',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const items = await db
+        .select()
+        .top(100)
+        .from(notificationLogs)
+        .where(
+          and(
+            eq(notificationLogs.userId, req.user!.id),
+            eq(notificationLogs.channel, 'in_app'),
+            eq(notificationLogs.status, 'sent'),
+            isNull(notificationLogs.deletedAt),
+          ),
+        )
+        .orderBy(desc(notificationLogs.createdAt));
+      res.json({ items });
+    }),
+  );
+  router.post(
+    '/inbox/:id/read',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      await db
+        .update(notificationLogs)
+        .set({ readAt: new Date().toISOString() })
+        .where(
+          and(
+            eq(notificationLogs.id, String(req.params.id)),
+            eq(notificationLogs.userId, req.user!.id),
+            eq(notificationLogs.channel, 'in_app'),
+            isNull(notificationLogs.readAt),
+          ),
+        );
+      res.json({ saved: true });
+    }),
+  );
+  router.post(
+    '/inbox/read-all',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      await db
+        .update(notificationLogs)
+        .set({ readAt: new Date().toISOString() })
+        .where(
+          and(
+            eq(notificationLogs.userId, req.user!.id),
+            eq(notificationLogs.channel, 'in_app'),
+            eq(notificationLogs.status, 'sent'),
+            isNull(notificationLogs.readAt),
+          ),
+        );
+      res.json({ saved: true });
     }),
   );
 

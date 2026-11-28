@@ -52,6 +52,7 @@ export interface AuthUserResponse {
   nickname: string;
   /** Mã định danh toàn cục (`@bong-7x3k`) — phân biệt người trùng biệt danh. */
   uniqueCode: string;
+  identityConfirmedAt?: string | null;
   role: Role;
   avatar?: string;
 }
@@ -370,6 +371,7 @@ export class AuthService {
       fullName: user.fullName,
       nickname: user.nickname,
       uniqueCode: user.uniqueCode,
+      identityConfirmedAt: user.identityConfirmedAt ?? null,
       role: user.role as Role,
     };
     if (user.avatar) base.avatar = user.avatar;

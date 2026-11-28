@@ -107,7 +107,7 @@ export function maskCounselorForAudience<T extends Record<string, unknown>>(
   };
 
   // Use nickname only for profiles; chat builds its own identity label with code.
-  if (viewerRole === 'client') {
+  if (viewerRole === 'client' || !viewerRole) {
     const displayName =
       typeof counselor.nickname === 'string' && counselor.nickname.trim()
         ? counselor.nickname.trim()
@@ -121,7 +121,5 @@ export function maskCounselorForAudience<T extends Record<string, unknown>>(
     };
   }
 
-  // Anonymous (trang marketing công khai): giữ họ tên/avatar để hồ sơ hiển thị
-  // đúng, chỉ ẩn thông tin liên hệ.
   return hiddenContact;
 }

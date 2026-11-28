@@ -10,6 +10,7 @@
  * Tat ca can auth (CSRF + requireAuth).
  */
 import { Router } from 'express';
+import { AppError } from '../../../core/errors/AppError.js';
 import { z } from 'zod';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
@@ -54,6 +55,41 @@ export function createAccountRouter(db: Db): Router {
   const router = Router();
   const service = new DeletionService(db);
   const escrowDisclosure = new EscrowDisclosureService(db);
+
+  router.post(
+    '/identity',
+    requireAuth,
+    generalLimiter,
+    validate({
+      body: z.object({
+        nickname: z.string().trim().min(2).max(100),
+        uniqueCode: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^[a-z0-9][a-z0-9._-]{2,31}$/),
+      }),
+    }),
+    asyncHandler(async (req, res) => {
+      const { nickname, uniqueCode } = req.body as { nickname: string; uniqueCode: string };
+      const [existing] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.uniqueCode, uniqueCode));
+      if (existing && existing.id !== req.user!.id)
+        throw AppError.conflict('Mã @id đã được sử dụng. Hãy chọn mã khác.');
+      await db
+        .update(users)
+        .set({
+          nickname,
+          uniqueCode,
+          identityConfirmedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(users.id, req.user!.id));
+      res.json({ saved: true });
+    }),
+  );
 
   router.get(
     '/profile',
