@@ -14,6 +14,7 @@
  * REST chi dung cho initial load + fallback.
  */
 import { Router } from 'express';
+import { chatVoiceRouter } from './chatVoice.routes.js';
 import { logger } from '../../../core/logger/logger.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -84,6 +85,7 @@ const threadsQuery = z.object({
 
 export function createChatRouter(db: Db): Router {
   const router = Router();
+  router.use(chatVoiceRouter(db));
   const chatService = new ChatService(db);
   /** Quản lý wrap CK (multi-recipient E2E) — chỉ trả wrap của chính người gọi. */
   const messageKeys = new MessageKeyService(db);

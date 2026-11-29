@@ -10,6 +10,13 @@ import {
 } from '../../src/modules/chat/domain/chatPreview.js';
 
 describe('buildLastMessagePreview', () => {
+  it('hides voice metadata in the thread list', () => {
+    expect(
+      buildLastMessagePreview({
+        body: JSON.stringify({ type: 'voice', version: 1, id: 'file-1' }),
+      }),
+    ).toBe('Tin nhắn thoại');
+  });
   it('body ngắn → trả nguyên (trim)', () => {
     expect(buildLastMessagePreview({ body: '  Chào bác sĩ  ' })).toBe('Chào bác sĩ');
   });

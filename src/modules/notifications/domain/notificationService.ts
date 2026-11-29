@@ -25,7 +25,12 @@ import {
   users,
 } from '../../../database/drizzle/schema.js';
 import { AuditService } from '../../audit/application/AuditService.js';
-import { NOTIFICATION_MATRIX, type NotificationContext, type NotificationEvent, type NotificationChannel } from './eventMatrix.js';
+import {
+  NOTIFICATION_MATRIX,
+  type NotificationContext,
+  type NotificationEvent,
+  type NotificationChannel,
+} from './eventMatrix.js';
 import { sendInApp } from '../infrastructure/inAppChannel.js';
 import { sendEmail } from '../infrastructure/emailChannel.js';
 import { sendWebPush } from '../infrastructure/webPushChannel.js';
@@ -90,7 +95,11 @@ export class NotificationService {
     };
 
     // ── Step 2: quiet hours check (urgent bypass) ────────────────────────
-    const inQuietHours = this.isInQuietHours(prefs.quietHoursStart, prefs.quietHoursEnd, new Date());
+    const inQuietHours = this.isInQuietHours(
+      prefs.quietHoursStart,
+      prefs.quietHoursEnd,
+      new Date(),
+    );
 
     // ── Step 3: dispatch 3 channels (matrix ∩ user prefs ∩ quiet hours) ─
     const tasks: Array<Promise<void>> = [];
@@ -106,7 +115,15 @@ export class NotificationService {
           (async () => {
             const ok = await sendInApp(event, ctx);
             result.channels.in_app = { ok, error: ok ? null : 'socket_not_bound' };
-            this.writeLog(user.id, event, 'in_app', ok ? 'sent' : 'failed', null, ok ? null : 'socket_not_bound');
+            this.writeLog(
+              user.id,
+              event,
+              'in_app',
+              ok ? 'sent' : 'failed',
+              null,
+              ok ? null : 'socket_not_bound',
+              ctx,
+            );
           })(),
         );
       }
@@ -146,7 +163,14 @@ export class NotificationService {
           (async () => {
             const r = await sendWebPush(event, ctx, prefs.webPushSubscription!);
             result.channels.web_push = { ok: r.ok, error: r.error };
-            this.writeLog(user.id, event, 'web_push', r.ok ? 'sent' : 'failed', r.messageId, r.error);
+            this.writeLog(
+              user.id,
+              event,
+              'web_push',
+              r.ok ? 'sent' : 'failed',
+              r.messageId,
+              r.error,
+            );
             // 404/410 = subscription expired → clear
             if (r.subscriptionExpired) {
               await this.clearExpiredSubscription(user.id);
@@ -193,7 +217,10 @@ export class NotificationService {
   /**
    * Lay preferences: query DB, neu chua co → tao default (all enabled).
    */
-  private async resolvePreferences(userId: string, emailFallback: string | null): Promise<InternalPrefs> {
+  private async resolvePreferences(
+    userId: string,
+    emailFallback: string | null,
+  ): Promise<InternalPrefs> {
     const pref = await this.findPreference(userId);
     if (!pref) {
       const now = new Date().toISOString();
@@ -280,6 +307,7 @@ export class NotificationService {
     status: 'queued' | 'sent' | 'delivered' | 'failed' | 'bounced' | 'skipped',
     providerId: string | null,
     errorMessage: string | null,
+    context?: NotificationContext,
   ): void {
     const now = new Date().toISOString();
     void this.db
@@ -288,6 +316,9 @@ export class NotificationService {
         id: `nl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         userId,
         eventType: event,
+        context: context
+          ? JSON.stringify({ actionUrl: context.actionUrl, data: context.data })
+          : null,
         channel,
         status,
         providerId,

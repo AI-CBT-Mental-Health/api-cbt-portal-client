@@ -35,6 +35,7 @@ export const notificationLogs = mssqlTable(
     readAt: datetime2('read_at', { mode: 'string', precision: 7 }),
     userId: nvarchar('user_id', { length: 64 }).notNull(),
     eventType: nvarchar('event_type', { length: 64 }).notNull(),
+    context: nvarchar('context', { length: 4000 }),
     channel: nvarchar({ length: 16 }).notNull(),
     status: nvarchar({ length: 16 }).default('queued').notNull(),
     providerId: nvarchar('provider_id', { length: 256 }),

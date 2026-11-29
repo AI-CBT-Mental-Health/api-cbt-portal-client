@@ -43,6 +43,14 @@ export function buildLastMessagePreview({
   if (typeof body !== 'string') return null;
   const trimmed = body.trim();
   if (trimmed.length === 0) return null;
+  if (trimmed.startsWith('{')) {
+    try {
+      const payload = JSON.parse(trimmed) as { type?: string; version?: number };
+      if (payload.type === 'voice' && payload.version === 1) return 'Tin nhắn thoại';
+    } catch {
+      // Ordinary text may start with a brace.
+    }
+  }
 
   if (trimmed.length > LAST_MESSAGE_PREVIEW_MAX_LENGTH) {
     return (
