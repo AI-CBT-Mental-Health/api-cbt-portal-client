@@ -11,6 +11,8 @@
  */
 
 export const NOTIFICATION_EVENTS = [
+  'curriculum_invited',
+  'session_invited',
   'exercise_assigned',
   'exercise_due_soon',
   'curriculum_updated',
@@ -45,6 +47,8 @@ interface ChannelSelection {
  * Matrix event × channels. Tu PLAN-002 §2 Q4 (updated, khong co SMS).
  */
 export const NOTIFICATION_MATRIX: Record<NotificationEvent, ChannelSelection> = {
+  curriculum_invited: { inApp: true, email: true, webPush: true, urgent: false },
+  session_invited: { inApp: true, email: true, webPush: true, urgent: true },
   exercise_assigned: { inApp: true, email: true, webPush: true, urgent: false },
   exercise_due_soon: { inApp: true, email: true, webPush: true, urgent: false },
   curriculum_updated: { inApp: true, email: true, webPush: true, urgent: false },

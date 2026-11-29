@@ -124,6 +124,8 @@ function getPushTitle(event: NotificationEvent): string {
     session_confirmed: 'Buổi hẹn đã xác nhận',
     exercise_assigned: 'Bạn có bài tập mới',
     exercise_due_soon: 'Bài tập sắp đến hạn nộp',
+    curriculum_invited: 'Lời mời tham gia chương trình điều trị',
+    session_invited: 'Lời mời vào buổi trị liệu',
     curriculum_updated: 'Chương trình vừa được cập nhật',
     session_reminder_1h: 'Buổi hẹn trong 1 giờ',
     session_reminder_15m: 'Buổi hẹn trong 15 phút',
@@ -142,6 +144,10 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
       return 'Tham vấn viên vừa giao bài tập. Mở ứng dụng để xem tài liệu và hướng dẫn.';
     case 'exercise_due_soon':
       return 'Bạn có bài tập chưa nộp sẽ đến hạn trong 24 giờ tới.';
+    case 'curriculum_invited':
+      return 'Tham vấn viên mời bạn tham gia chương trình điều trị. Mở để xem lời mời.';
+    case 'session_invited':
+      return 'Tham vấn viên mời bạn vào phòng phiên. Mở để tham gia buổi trị liệu.';
     case 'curriculum_updated':
       return 'Nội dung hoặc học liệu chương trình của bạn vừa được cập nhật.';
     case 'session_cancelled':

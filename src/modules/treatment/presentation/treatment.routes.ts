@@ -550,6 +550,19 @@ export function createTreatmentRouter(db: Db): Router {
         userAgent: req.headers['user-agent'],
       });
 
+      try {
+        await new NotificationService(db).dispatch('curriculum_invited', {
+          userId: body.clientId,
+          actorId: req.user!.id,
+          actionUrl: `/client/sessions?invitation=${encodeURIComponent(enrollment.id)}`,
+          data: { enrollmentId: enrollment.id, curriculumId: enrollment.curriculumId },
+        });
+      } catch (error) {
+        logger.error(
+          { err: error, enrollmentId: enrollment.id },
+          'Failed to notify curriculum invitation',
+        );
+      }
       res.status(201).json(enrollment);
     }),
   );

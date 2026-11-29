@@ -75,6 +75,22 @@ const TEMPLATES: Record<
         `<p>Bạn có bài tập chưa nộp sẽ đến hạn trong 24 giờ tới.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở bài tập') : ''}`,
       ),
   },
+  curriculum_invited: {
+    subject: 'Lời mời tham gia chương trình điều trị',
+    body: (ctx) =>
+      WRAPPER(
+        'Lời mời tham gia chương trình',
+        `<p>Tham vấn viên mời bạn tham gia chương trình điều trị.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem lời mời') : ''}`,
+      ),
+  },
+  session_invited: {
+    subject: 'Tham vấn viên mời bạn vào buổi trị liệu',
+    body: (ctx) =>
+      WRAPPER(
+        'Lời mời vào phòng phiên',
+        `<p>Tham vấn viên đang mời bạn vào buổi trị liệu.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Vào phòng phiên') : ''}`,
+      ),
+  },
   curriculum_updated: {
     subject: 'Chương trình của bạn vừa được cập nhật',
     body: (ctx) =>

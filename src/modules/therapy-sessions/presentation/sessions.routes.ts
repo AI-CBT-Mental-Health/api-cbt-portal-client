@@ -245,11 +245,11 @@ export function createTherapySessionsRouter(db: Db): Router {
         createdAt: new Date().toISOString(),
         createdBy: req.user!.id,
       });
-      await new NotificationService(db).dispatch('chat_message_new', {
+      await new NotificationService(db).dispatch('session_invited', {
         userId: session.clientId,
         actorId: req.user!.id,
-        actionUrl: `/client/chat/${encodeURIComponent(thread.id)}`,
-        data: { title: 'Tham vấn viên mời bạn vào phòng phiên', body: event.title },
+        actionUrl: `/client/sessions/courses/${encodeURIComponent(session.courseId)}?sessionNumber=${session.sessionNumber}&appointmentId=${encodeURIComponent(session.id)}&tab=room`,
+        data: { sessionId: session.id, sessionNumber: session.sessionNumber, title: event.title },
       });
       res.status(201).json({ threadId: thread.id, event });
     }),
