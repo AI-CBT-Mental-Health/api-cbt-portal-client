@@ -10,7 +10,6 @@ import { createIntakeRouter } from '../modules/intake/presentation/intake.routes
 import { createClientsRouter } from '../modules/clients/presentation/clients.routes.js';
 import { createTreatmentRouter } from '../modules/treatment/presentation/treatment.routes.js';
 import { createTherapySessionsRouter } from '../modules/therapy-sessions/presentation/sessions.routes.js';
-import { createQuizRouter } from '../modules/quiz/presentation/quiz.routes.js';
 import { createCrisisRouter } from '../modules/crisis/presentation/crisis.routes.js';
 import { createAlertsRouter } from '../modules/alerts/presentation/alerts.routes.js';
 import { createAuditRouter } from '../modules/audit/presentation/audit.routes.js';
@@ -149,7 +148,6 @@ export function createV1Router(db: Db): Router {
   router.use('/clients', createClientsRouter(db));
   router.use('/curricula', createTreatmentRouter(db));
   router.use('/schedule', createTherapySessionsRouter(db));
-  router.use('/quizzes', createQuizRouter(db));
   router.use('/crisis', createCrisisRouter(db));
   router.use('/alerts', createAlertsRouter(db));
   router.use('/dashboard', createDashboardRouter(db));

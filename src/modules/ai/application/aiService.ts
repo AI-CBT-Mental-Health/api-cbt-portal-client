@@ -34,13 +34,11 @@ import {
   CounselorSelectionLlmSchema,
   CrisisLlmSchema,
   MatchingLlmSchema,
-  QuizGenLlmSchema,
   SoapNoteLlmSchema,
   ThoughtRecordLlmSchema,
   type ChatAnalyzeValidated,
   type CrisisLlmValidated,
   type MatchingValidated,
-  type QuizGenValidated,
   type SoapNoteValidated,
   type ThoughtRecordValidated,
 } from '../domain/validators.js';
@@ -48,7 +46,6 @@ import {
   chatAnalyzePrompt,
   crisisPrompt,
   matchingPrompt,
-  quizGenPrompt,
   soapNotePrompt,
   thoughtRecordPrompt,
   type ChatAnalyzeInput,
@@ -57,8 +54,6 @@ import {
   type CrisisPromptInput,
   type MatchingInput,
   type MatchingResult,
-  type QuizGenInput,
-  type QuizGenResult,
   type SoapNoteInput,
   type SoapNoteResult,
   type ThoughtRecordInput,
@@ -517,34 +512,6 @@ export async function draftSoapNote(
   }
 }
 
-export async function generateQuiz(
-  input: QuizGenInput,
-  meta: ServiceInput = {},
-): Promise<QuizGenValidated | null> {
-  try {
-    const { parsed } = await callWithSchema(
-      quizGenPrompt(input),
-      {
-        feature: 'quiz_gen',
-        userId: meta.userId,
-      },
-      {
-        schema: QuizGenLlmSchema,
-        // Quiz gen tạo nhiều câu (mặc định 5, max 20) với content + options +
-        // explanation — output dễ vượt 2K token. Cho 4K để an toàn.
-        max_tokens: 4096,
-        // 60s vì quiz gen output lớn, model kimi-k3 chậm với prompt dài.
-        timeoutMs: 60_000,
-      },
-    );
-    return parsed;
-  } catch (error) {
-    if (error instanceof BudgetExceededError) throw error;
-    logger.error({ err: error, feature: 'quiz_gen' }, 'AI quiz gen failed');
-    return null;
-  }
-}
-
 // ─── Re-exports for back-compat with prompt types ──────────────────
 
 export type {
@@ -553,6 +520,5 @@ export type {
   ThoughtRecordResult,
   MatchingResult,
   SoapNoteResult,
-  QuizGenResult,
 };
 export { VilaoError };

@@ -36,9 +36,6 @@ import {
   phq9Responses,
   problemLists,
   problemSolvingRecords,
-  quizzes,
-  quizAssignments,
-  quizQuestions,
   relaxationPracticeLogs,
   recurringRules,
   safetyPlans,
@@ -148,38 +145,6 @@ interface MoodFixture {
   sleep: number;
   note: string;
 }
-interface QuizFixture {
-  id: string;
-  title: string;
-  description: string;
-  passingScore: number;
-  showFeedback: string;
-  questions: Array<Record<string, unknown>>;
-}
-
-/**
- * Một assignment trong fixture `quiz-assignments.json`.
- *
- * Kiểu rõ ràng (không phải `Record<string, unknown>`) để các chỗ đọc field
- * không phải ép kiểu `String(...)` trên giá trị chưa biết kiểu — lint
- * `no-base-to-string` chặn đúng cách ép sai này.
- */
-interface QuizAssignmentFixture {
-  id: string;
-  therapistId: string;
-  clientId: string;
-  clientName?: string;
-  courseId?: string;
-  sessionId?: number;
-  quizId: string;
-  quizTitle?: string;
-  dueDate?: string;
-  status?: string;
-  score?: number | null;
-  maxScore?: number | null;
-  completedAt?: string | null;
-}
-
 export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const timestamp = now();
   const passwordHash = await hash(env.SEED_DEMO_PASSWORD, env.BCRYPT_ROUNDS);
@@ -187,9 +152,6 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const counselors = read<{ counselors: CounselorFixture[] }>('counselors').counselors;
   const sessions = read<{ sessions: SessionFixture[] }>('sessions').sessions;
   const moods = read<{ moods: MoodFixture[] }>('moods').moods;
-  const quizFixture = read<{ quizzes: QuizFixture[]; assignments: QuizAssignmentFixture[] }>(
-    'quiz-assignments',
-  );
   const clientUserIds = clients.map((client) => `seed-user-${client.id}`);
   const supervisorId = DEMO_SUPERVISOR_ID;
   // Account demo phải là CHÍNH các user mang dữ liệu lâm sàng, nên email/tên
@@ -627,79 +589,6 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     );
   }
 
-  const existingQuizzes = await db.select({ id: quizzes.id }).from(quizzes);
-  if (!existingQuizzes.length) {
-    await db.insert(quizzes).values(
-      quizFixture.quizzes.map((quiz) => ({
-        id: quiz.id,
-        title: quiz.title,
-        description: quiz.description,
-        passingScore: quiz.passingScore,
-        showFeedback: quiz.showFeedback,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      })),
-    );
-    await db.insert(quizQuestions).values(
-      quizFixture.quizzes.flatMap((quiz) =>
-        quiz.questions.map((question) => ({
-          id: String(question.id),
-          quizId: quiz.id,
-          type: String(question.type),
-          prompt: String(question.prompt),
-          points: Number(question.points ?? 1),
-          explanation: question.explanation
-            ? typeof question.explanation === 'string'
-              ? question.explanation
-              : null
-            : null,
-          topic: quiz.title,
-          scope: 'global',
-          payload: json(question),
-          createdBy: 'demo-admin',
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        })),
-      ),
-    );
-    await db.insert(quizAssignments).values(
-      quizFixture.assignments.map((assignment) => {
-        // Fixture dùng id client kiểu `client-001` — quy về user id thật
-        // (`seed-user-c-001`) để tên bệnh nhân trong `/therapist/assignments`
-        // khớp hồ sơ, thay vì hiển thị tên trong fixture ("Nguyễn Văn A").
-        const fixtureClientId = assignment.clientId ?? '';
-        const clientSuffix = fixtureClientId.replace(/^client-/, '');
-        const clientId = `seed-user-${clientSuffix.startsWith('c-') ? clientSuffix : `c-${clientSuffix}`}`;
-        const client = clients.find((item) => `seed-user-${item.id}` === clientId);
-        const status = assignment.status ?? 'assigned';
-        const isDone = status === 'completed';
-        return {
-          id: assignment.id,
-          therapistId: 'seed-t-001',
-          clientId,
-          clientName: client?.fullName ?? 'Client demo',
-          courseId: curriculumId,
-          sessionId: assignment.sessionId ?? 1,
-          quizId: assignment.quizId,
-          // Hạn nộp tương đối so với lúc seed: bài đã xong ở quá khứ, bài còn
-          // lại ở tương lai — nếu giữ ngày cứng 2026-10-xx thì sau vài tuần
-          // toàn bộ danh sách hiện "Quá hạn" và không còn bài "Sắp tới".
-          dueDate: isDone
-            ? new Date(new Date(timestamp).getTime() - 3 * DAY_MS).toISOString()
-            : new Date(new Date(timestamp).getTime() + 4 * DAY_MS).toISOString(),
-          status: status === 'overdue' ? 'assigned' : status,
-          score: assignment.score ?? null,
-          maxScore: assignment.maxScore ?? null,
-          completedAt: isDone
-            ? new Date(new Date(timestamp).getTime() - 4 * DAY_MS).toISOString()
-            : null,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        };
-      }),
-    );
-  }
-
   const existingExercises = await db.select({ id: exercises.id }).from(exercises);
   if (!existingExercises.length) {
     const base = new Date(timestamp).getTime();
@@ -1100,7 +989,6 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     therapySessions: sessions.length,
     moods: moods.length,
     phq9Assessments: clients.length,
-    quizzes: quizFixture.quizzes.length,
     exercises: clients.length * 3,
     chatThreads: 4,
     supervisionThreads: supervisionThreadIds.length,

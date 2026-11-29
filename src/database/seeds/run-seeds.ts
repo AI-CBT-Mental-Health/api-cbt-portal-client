@@ -70,7 +70,6 @@ import {
   howItWorks,
   partners,
   platformStats,
-  quizQuestions,
   testimonials,
   treatmentCurricula,
 } from '../drizzle/schema.js';
@@ -141,27 +140,6 @@ const CONTENT_TABLES = [
 ] as const;
 
 /* ─── main seed function ────────────────────────────────────────────── */
-
-/**
- * 15 giá trị mà CHECK constraint `CK_qqp_type` của bảng `quiz_questions`
- * cho phép (xem `drizzle/tables/quizzes.ts`).
- */
-const QUIZ_QUESTION_TYPES = new Set([
-  'wheel',
-  'memory',
-  'video',
-  'audio',
-  'likert',
-  'hotspot',
-  'flashcard',
-  'wordbank',
-  'ordering',
-  'fillblank',
-  'matching',
-  'truefalse',
-  'multi',
-  'mcq',
-]);
 
 /**
  * Chốt chặn: DB ứng dụng phải RỖNG trước khi seed.
@@ -541,65 +519,6 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
     }
   }
   counts.curriculumTemplates = feTemplates.length;
-
-  // ─── 13. Question bank (kho câu hỏi độc lập, không thuộc quiz nào) ──
-  //
-  // `question-bank.json` là kho câu hỏi dùng chung cho admin/bác sĩ tự soạn
-  // (ví dụ bộ "cognitive distortions"). Những câu này KHÔNG thuộc quiz cụ
-  // thể nào → `quiz_id` NULL. Trước đây bước này thiếu nên `quiz_questions`
-  // luôn có 0 dòng `quiz_id IS NULL` dù fixture đã có sẵn 29 câu.
-  const feQuestionBank = readFe<{
-    questions: Array<
-      Record<string, unknown> & {
-        id: string;
-        type: string;
-        prompt: string;
-        points?: number;
-        explanation?: string | null;
-        topic?: string | null;
-        createdBy?: string | null;
-      }
-    >;
-  }>('question-bank').questions;
-
-  // Fail-fast: `type` bị CHECK constraint `CK_qqp_type` chặn → báo rõ câu
-  // nào sai thay vì để SQL báo lỗi chung chung giữa lúc seed.
-  const invalidQuestions = feQuestionBank.filter((q) => !QUIZ_QUESTION_TYPES.has(q.type));
-  if (invalidQuestions.length > 0) {
-    const details = invalidQuestions.map((q) => `${q.id} (type="${q.type}")`).join(', ');
-    throw new Error(
-      `Invalid question type in fixture "question-bank": ${details}. ` +
-        `Allowed values: ${[...QUIZ_QUESTION_TYPES].join(', ')}.`,
-    );
-  }
-
-  // Idempotent: bỏ qua nếu đã có câu hỏi độc lập trong DB (bảng này không
-  // nằm trong CONTENT_TABLES nên không bị xoá ở bước 2).
-  const existingBankQuestions = await db
-    .select({ id: quizQuestions.id })
-    .from(quizQuestions)
-    .where(isNull(quizQuestions.quizId));
-  let insertedBankQuestions = 0;
-  if (existingBankQuestions.length === 0 && feQuestionBank.length > 0) {
-    const bankRows = feQuestionBank.map((q) => ({
-      id: toText(q.id),
-      quizId: null,
-      type: toText(q.type),
-      prompt: toText(q.prompt),
-      points: Number(q.points ?? 1),
-      explanation: toText(q.explanation) || null,
-      topic: toText(q.topic) || null,
-      scope: 'global',
-      // Cùng helper JSON với `seed-domain.ts` (`encodeJson`).
-      payload: encodeJson(q),
-      createdBy: toText(q.createdBy) || 'demo-admin',
-      createdAt: now,
-      updatedAt: now,
-    }));
-    await db.insert(quizQuestions).values(bankRows);
-    insertedBankQuestions = bankRows.length;
-  }
-  counts.questionBank = insertedBankQuestions;
 
   // ─── 14. Full domain data + operational data + local media assets ──
   const domain = await seedDomain(db);

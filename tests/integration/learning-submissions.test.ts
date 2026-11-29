@@ -34,19 +34,17 @@ describe('private versioned homework and published feedback', () => {
   beforeAll(async () => {
     expect(await ensureDatabase()).toBe(true);
     db = await getDb();
-    await db
-      .insert(users)
-      .values(
-        [clientId, therapistId, strangerId].map((id, index) => ({
-          id,
-          email: `${id}@test.local`,
-          fullName: 'Test',
-          nickname: 'Test',
-          uniqueCode: `@${id.slice(0, 12)}`,
-          passwordHash: 'test',
-          role: index ? 'therapist' : 'client',
-        })),
-      );
+    await db.insert(users).values(
+      [clientId, therapistId, strangerId].map((id, index) => ({
+        id,
+        email: `${id}@test.local`,
+        fullName: 'Test',
+        nickname: 'Test',
+        uniqueCode: `@${id.slice(0, 12)}`,
+        passwordHash: 'test',
+        role: index ? 'therapist' : 'client',
+      })),
+    );
     await db
       .insert(exercises)
       .values({ id: exerciseId, clientId, counselorId: therapistId, title: 'Private practice' });
@@ -163,12 +161,28 @@ describe('private versioned homework and published feedback', () => {
             .send([])
         ).status,
       ).toBe(200);
+      const upload = await request(app)
+        .post(`/exercises/${id}/files`)
+        .set('Authorization', auth(clientId, 'client'))
+        .attach('file', Buffer.from('Practice'), {
+          filename: 'practice.txt',
+          contentType: 'text/plain',
+        });
+      expect(upload.status).toBe(201);
       expect(
         (
           await request(app)
             .post(`/exercises/${id}/work`)
             .set('Authorization', auth(clientId, 'client'))
             .send({ text: 'Practice' })
+        ).status,
+      ).toBe(422);
+      expect(
+        (
+          await request(app)
+            .post(`/exercises/${id}/work`)
+            .set('Authorization', auth(clientId, 'client'))
+            .send({ attachments: [{ id: upload.body.id }] })
         ).status,
       ).toBe(201);
       const result = await request(app)
@@ -177,6 +191,7 @@ describe('private versioned homework and published feedback', () => {
         .send({ version: 1, action: 'publish', score: 82 });
       expect(result.status).toBe(200);
     } finally {
+      await db.delete(exerciseFiles).where(eq(exerciseFiles.exerciseId, id));
       await db.delete(exerciseVersions).where(eq(exerciseVersions.exerciseId, id));
       await db.delete(exerciseRubrics).where(eq(exerciseRubrics.exerciseId, id));
       await db.delete(exercises).where(eq(exercises.id, id));

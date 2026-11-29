@@ -9,8 +9,6 @@ import {
   users,
   clientProfiles,
   phq9Assessments,
-  quizAssignments,
-  quizzes,
 } from '../../../database/drizzle/schema.js';
 import { AppError } from '../../../core/errors/AppError.js';
 
@@ -38,7 +36,7 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
     if (profile?.assignedCounselorId !== viewer.id) throw AppError.forbidden();
   }
   const ids = enrolled.map((e) => e.curriculumId);
-  const [courses, lessons, appointments, assignments, identity, scores, quizRows, profileRows] =
+  const [courses, lessons, appointments, assignments, identity, scores, profileRows] =
     await Promise.all([
       ids.length
         ? db
@@ -89,27 +87,7 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
             .where(and(eq(phq9Assessments.clientId, clientId), isNull(phq9Assessments.deletedAt)))
             .orderBy(desc(phq9Assessments.assessedAt))
         : [],
-      db
-        .select({
-          id: quizAssignments.id,
-          title: quizzes.title,
-          courseId: quizAssignments.courseId,
-          sessionNumber: quizAssignments.sessionId,
-          status: quizAssignments.status,
-          score: quizAssignments.score,
-          maxScore: quizAssignments.maxScore,
-          dueDate: quizAssignments.dueDate,
-          allowLateSubmission: quizAssignments.allowLateSubmission,
-        })
-        .from(quizAssignments)
-        .innerJoin(quizzes, eq(quizzes.id, quizAssignments.quizId))
-        .where(
-          and(
-            eq(quizAssignments.clientId, clientId),
-            isNull(quizAssignments.deletedAt),
-            viewer.role === 'therapist' ? eq(quizAssignments.therapistId, viewer.id) : undefined,
-          ),
-        ),
+
       db
         .select({
           age: clientProfiles.age,
@@ -122,7 +100,6 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
     ]);
   return {
     client: { ...identity[0], ...profileRows[0] },
-    quizzes: quizRows,
     phq9: scores[0] ? { score: scores[0].score, severity: scores[0].severity } : null,
     programs: enrolled.map((enrollment) => ({
       enrollment,

@@ -5,7 +5,6 @@ import {
   curriculumSessions,
   enrollments,
   therapySessions,
-  quizAssignments,
   sessionReviews,
 } from '../drizzle/schema.js';
 
@@ -66,12 +65,6 @@ export async function seedDemoCurriculumOwnership(
         .set({ courseId: id })
         .where(
           and(eq(therapySessions.courseId, sourceId), eq(therapySessions.counselorId, ownerId)),
-        );
-      await tx
-        .update(quizAssignments)
-        .set({ courseId: id })
-        .where(
-          and(eq(quizAssignments.courseId, sourceId), eq(quizAssignments.therapistId, ownerId)),
         );
       await tx
         .update(enrollments)

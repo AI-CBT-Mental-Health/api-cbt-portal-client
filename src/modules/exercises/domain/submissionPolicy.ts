@@ -10,10 +10,7 @@ export const submissionSchema = z
       .max(10)
       .default([]),
   })
-  .refine(
-    (answer) => !!answer.text?.trim() || answer.attachments.length > 0,
-    'Bài làm phải có nội dung hoặc tệp đính kèm.',
-  );
+  .refine((answer) => answer.attachments.length > 0, 'Vui lòng tải lên ít nhất một tệp bài làm.');
 
 export const rubricSchema = z
   .array(

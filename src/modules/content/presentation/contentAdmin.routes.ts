@@ -27,7 +27,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { cacheInvalidate } from '../../../core/cache/index.js';
@@ -45,53 +45,11 @@ import {
   howItWorks,
   partners,
   platformStats,
-  quizQuestions,
   testimonials,
 } from '../../../database/drizzle/schema.js';
-import { QUIZ_QUESTION_TYPES, type Role } from '../../../config/constants.js';
 
 /** Chi quan tri vien va giam sat duoc sua noi dung dung chung. */
 const CONTENT_EDITOR = roleGuard('admin', 'supervisor');
-
-/**
- * Shape 1 cau hoi ngan hang tra ve frontend.
- */
-type BankQuestionRow = {
-  id: string;
-  type: string;
-  prompt: string;
-  points: number;
-  explanation: string | null;
-  topic: string | null;
-  scope: string;
-  createdBy: string | null;
-  /** Cột `ntext` — chuỗi JSON thô, parse trước khi trả. */
-  payload: string | null;
-};
-
-/**
- * Chuẩn hoá row `quiz_questions` → shape FE đọc.
- *
- * `payload` được `...spread` **cuối cùng** để các key trong payload có thể
- * ghi đè field gốc — giữ đúng hành vi của bản TypeORM (cũng spread cuối).
- */
-function toBankQuestion(q: BankQuestionRow): Record<string, unknown> {
-  const payload = parseJsonObject(q.payload);
-  return {
-    id: q.id,
-    type: q.type,
-    prompt: q.prompt,
-    points: q.points,
-    explanation: q.explanation,
-    topic: q.topic,
-    scope: q.scope,
-    // Entity TypeORM gọi cột `created_by` là `createdById`; FE đọc `createdBy`.
-    createdBy: q.createdBy ?? null,
-    status: payload.status ?? 'published',
-    clonedFrom: payload.clonedFrom ?? null,
-    ...payload,
-  };
-}
 
 /**
  * Schema 1 field trong handout: FE trao đổi với dạng array of
@@ -764,199 +722,6 @@ export function createContentAdminRouter(db: Db): Router {
     );
   }
 
-  /**
-   * ─── Ngan hang cau hoi ────────────────────────────────────────────
-   *
-   * Khong dua vao `CONTENT_TABLES` vi co quy tac so huu rieng.
-   */
-  const questionPayload = z.object({
-    type: z.enum(QUIZ_QUESTION_TYPES),
-    prompt: z.string().min(1).max(2000),
-    points: z.number().int().min(1).max(100).default(1),
-    explanation: z.string().max(4000).nullable().optional(),
-    topic: z.string().max(100).nullable().optional(),
-    payload: z.record(z.string(), z.unknown()).default({}),
-    scope: z.enum(['global', 'personal']).default('global'),
-    status: z.enum(['draft', 'published', 'archived']).default('published'),
-    createdBy: z.string().max(64).nullable().optional(),
-    clonedFrom: z.string().max(64).nullable().optional(),
-  });
-
-  router.get(
-    '/question-bank',
-    requireAuth,
-    roleGuard('therapist', 'supervisor', 'admin'),
-    asyncHandler(async (req, res) => {
-      const actorId = req.user!.id;
-      const rows = await db
-        .select()
-        .from(quizQuestions)
-        .where(
-          and(
-            isNull(quizQuestions.quizId),
-            isNull(quizQuestions.deletedAt),
-            or(eq(quizQuestions.scope, 'global'), eq(quizQuestions.createdBy, actorId)),
-          ),
-        )
-        .orderBy(desc(quizQuestions.createdAt));
-
-      res.json({ questions: (rows as BankQuestionRow[]).map(toBankQuestion) });
-    }),
-  );
-
-  const assertCanWriteQuestion = (
-    question: { scope?: string | null; createdBy?: string | null },
-    actorId: string | undefined,
-    actorRole: Role | undefined,
-  ): void => {
-    const scope: 'global' | 'personal' = question.scope === 'global' ? 'global' : 'personal';
-    if (scope === 'global' && actorRole !== 'admin') {
-      throw AppError.forbidden('Chỉ quản trị viên mới được sửa kho câu hỏi chung');
-    }
-    if (scope !== 'global' && question.createdBy && question.createdBy !== actorId) {
-      throw AppError.forbidden('Chỉ được sửa câu hỏi trong kho của chính mình');
-    }
-  };
-
-  router.post(
-    '/question-bank',
-    requireAuth,
-    roleGuard('therapist', 'supervisor', 'admin'),
-    clinicalLimiter,
-    validate({ body: questionPayload }),
-    asyncHandler(async (req, res) => {
-      const body = req.body as z.infer<typeof questionPayload>;
-      const createdBy = body.createdBy ?? req.user?.id ?? null;
-      const scope = body.scope === 'global' && req.user?.role === 'admin' ? 'global' : 'personal';
-      assertCanWriteQuestion({ scope, createdBy }, req.user?.id, req.user?.role);
-
-      const id = generateId('qqp');
-      const now = new Date().toISOString();
-      const payload = {
-        ...body.payload,
-        status: body.status,
-        clonedFrom: body.clonedFrom ?? null,
-      };
-
-      await db.insert(quizQuestions).values({
-        id,
-        quizId: null,
-        type: body.type,
-        prompt: body.prompt,
-        points: body.points,
-        explanation: body.explanation ?? null,
-        topic: body.topic ?? null,
-        scope,
-        // Cột `ntext` — TypeORM `simple-json` tự serialize, Drizzle thì tự.
-        payload: JSON.stringify(payload),
-        // Entity TypeORM: `createdById` → cột DB `created_by`.
-        createdBy,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      await audit.record({
-        actorId: req.user?.id ?? null,
-        action: 'create',
-        entity: 'quiz_questions',
-        entityId: id,
-        metadata: { scope },
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-
-      const row = await findQuestionById(db, id);
-      res.status(201).json(toBankQuestion(row));
-    }),
-  );
-
-  router.put(
-    '/question-bank/:id',
-    requireAuth,
-    roleGuard('therapist', 'supervisor', 'admin'),
-    clinicalLimiter,
-    validate({ body: questionPayload.partial() }),
-    asyncHandler(async (req, res) => {
-      const id = req.params.id as string;
-      const body = req.body as Partial<z.infer<typeof questionPayload>>;
-      const existing = await findQuestionById(db, id);
-      if (!existing) throw AppError.notFound('question');
-
-      assertCanWriteQuestion(
-        { scope: body.scope ?? existing.scope, createdBy: existing.createdBy },
-        req.user?.id,
-        req.user?.role,
-      );
-
-      // Merge payload thay vì ghi đè: `status`/`clonedFrom` sống trong
-      // `payload` (cột ntext) chứ không phải cột riêng.
-      const currentPayload = parseJsonObject(existing.payload);
-      const mergedPayload = { ...currentPayload, ...(body.payload ?? {}) };
-      if (body.status) mergedPayload.status = body.status;
-      if (body.clonedFrom !== undefined) mergedPayload.clonedFrom = body.clonedFrom;
-
-      await db
-        .update(quizQuestions)
-        .set({
-          ...(body.type ? { type: body.type } : {}),
-          ...(body.prompt ? { prompt: body.prompt } : {}),
-          ...(body.points !== undefined ? { points: body.points } : {}),
-          ...(body.explanation !== undefined ? { explanation: body.explanation } : {}),
-          ...(body.topic !== undefined ? { topic: body.topic } : {}),
-          ...(body.scope ? { scope: body.scope } : {}),
-          payload: JSON.stringify(mergedPayload),
-          updatedAt: new Date().toISOString(),
-        })
-        .where(eq(quizQuestions.id, id));
-
-      await audit.record({
-        actorId: req.user?.id ?? null,
-        action: 'update',
-        entity: 'quiz_questions',
-        entityId: id,
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-      const updated = await findQuestionById(db, id);
-      res.json(toBankQuestion(updated));
-    }),
-  );
-
-  router.delete(
-    '/question-bank/:id',
-    requireAuth,
-    roleGuard('therapist', 'supervisor', 'admin'),
-    clinicalLimiter,
-    asyncHandler(async (req, res) => {
-      const id = req.params.id as string;
-      const existing = await findQuestionById(db, id);
-      if (!existing) throw AppError.notFound('question');
-      assertCanWriteQuestion(
-        { scope: existing.scope, createdBy: existing.createdBy },
-        req.user?.id,
-        req.user?.role,
-      );
-
-      // Xoá câu hỏi = **archive** (đổi `payload.status`), không soft delete —
-      // giữ đúng hành vi bản TypeORM để câu đã dùng trong quiz cũ vẫn còn.
-      const mergedPayload = { ...parseJsonObject(existing.payload), status: 'archived' };
-      await db
-        .update(quizQuestions)
-        .set({ payload: JSON.stringify(mergedPayload), updatedAt: new Date().toISOString() })
-        .where(eq(quizQuestions.id, id));
-
-      await audit.record({
-        actorId: req.user?.id ?? null,
-        action: 'archive',
-        entity: 'quiz_questions',
-        entityId: id,
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-      res.status(204).send();
-    }),
-  );
-
   return router;
 }
 
@@ -984,18 +749,6 @@ async function findById(
     .from(table)
     .where(and(eq(table.id, id), isNull(table.deletedAt)));
   return (rows[0] as Record<string, unknown> | undefined) ?? null;
-}
-
-/** Đọc 1 row `quiz_questions` theo id (chưa xoá). */
-async function findQuestionById(db: Db, id: string): Promise<BankQuestionRow> {
-  const rows = await db
-    .select()
-    .top(1)
-    .from(quizQuestions)
-    .where(and(eq(quizQuestions.id, id), isNull(quizQuestions.deletedAt)));
-  const row = rows[0] as BankQuestionRow | undefined;
-  if (!row) throw AppError.notFound('question');
-  return row;
 }
 
 /**
@@ -1031,14 +784,3 @@ async function findBySlug(
  *
  * Nuốt lỗi parse: payload hỏng không được làm sập endpoint kho câu hỏi.
  */
-function parseJsonObject(raw: string | null | undefined): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}

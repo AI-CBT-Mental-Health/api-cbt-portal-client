@@ -19,15 +19,15 @@
  * cột trong DB), nên client không cần sửa adapter.
  */
 import { Router } from 'express';
-import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 
 import { asyncHandler } from '../../../core/http/validate.js';
 import { cachedRead } from '../../../core/cache/index.js';
 import { maskFullName } from '../../../core/format/identityMask.js';
 import { ContentService, type ContentTableName } from '../application/ContentService.js';
-import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
+
 import { type Db } from '../../../database/db.js';
-import { quizQuestions, treatmentCurricula } from '../../../database/drizzle/schema.js';
+import { treatmentCurricula } from '../../../database/drizzle/schema.js';
 
 /** Shape of a how-it-works step returned to the client. */
 interface HowItWorksStepDto {
@@ -184,57 +184,7 @@ export function createContentRouter(db: Db): Router {
     }),
   );
 
-  // Question bank — chỉ đọc. Counselor cần xem câu hỏi trong kho chung +
-  // câu cá nhân để dùng khi soạn quiz (BankPicker gọi endpoint này).
-  // Ghi (POST/PUT/DELETE) vẫn qua /content-admin/question-bank để giữ
-  // ownership guard chặt hơn. Đây là pattern giống các resource GET khác
-  // trong router này (articles, faq, ...) — mount chung `/` cho public read.
-  router.get(
-    '/question-bank',
-    requireAuth,
-    roleGuard('therapist', 'supervisor', 'admin'),
-    asyncHandler(async (req, res) => {
-      const actorId = req.user!.id;
 
-      // `quiz_id IS NULL` = câu trong kho chung, không thuộc quiz nào.
-      // `(scope = 'global' OR created_by = actorId)` = thấy câu chung **và**
-      // câu cá nhân của chính mình — không thấy câu của counselor khác.
-      //
-      // `isNull(deletedAt)` thay cho `@DeleteDateColumn` của TypeORM.
-      const rows = await db
-        .select()
-        .from(quizQuestions)
-        .where(
-          and(
-            isNull(quizQuestions.quizId),
-            isNull(quizQuestions.deletedAt),
-            or(eq(quizQuestions.scope, 'global'), eq(quizQuestions.createdBy, actorId)),
-          ),
-        )
-        .orderBy(desc(quizQuestions.createdAt));
-
-      // `payload` là cột `ntext` (TypeORM khai báo `simple-json` nên client
-      // từng nhận object) → parse tại đây để khớp shape cũ.
-      const questions = rows.map((q) => {
-        const payload = parseJsonObject(q.payload);
-        return {
-          id: q.id,
-          type: q.type,
-          prompt: q.prompt,
-          points: q.points,
-          explanation: q.explanation,
-          topic: q.topic,
-          scope: q.scope,
-          // Entity TypeORM gọi cột này là `createdById`; FE đọc `createdBy`.
-          createdBy: q.createdBy ?? null,
-          status: (payload.status as string) ?? 'published',
-          clonedFrom: (payload.clonedFrom as string) ?? null,
-          ...payload,
-        };
-      });
-      res.json({ questions });
-    }),
-  );
 
   return router;
 }
@@ -245,17 +195,7 @@ export function createContentRouter(db: Db): Router {
  * Nuốt lỗi parse và trả `{}`: câu hỏi hỏng payload không được làm sập
  * endpoint của cả kho câu hỏi — bank picker sẽ render được phần còn lại.
  */
-function parseJsonObject(raw: string | null): Record<string, unknown> {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
+
 
 /**
  * `ntext` chứa JSON array → mảng string.

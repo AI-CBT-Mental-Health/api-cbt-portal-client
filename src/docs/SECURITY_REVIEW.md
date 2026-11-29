@@ -4,7 +4,11 @@
 - `api-cbt-portal-client/src/modules/ai/` — toàn bộ module (BE)
 - `cbt-portal-client/src/core/ai/aiClient.js` — wrapper FE
 - `cbt-portal-client/src/features/ai/data/useAi.js` — TanStack hooks
-- Điểm tích hợp: `ClientChatPage`, `TherapistSessionRoomPage`, `ClientCounselorsPage`, `QuizBuilder`, `SubmissionInbox`
+- Điểm tích hợp: `ClientChatPage`, `TherapistSessionRoomPage`, `ClientCounselorsPage`, `SubmissionInbox`
+
+> **Cập nhật 2026-11-29:** `QuizBuilder` và capability `quiz_gen` đã bị gỡ
+> cùng hệ thống quiz (bài tập chuyển sang mô hình nộp tệp). Phần còn lại của
+> đánh giá này vẫn còn hiệu lực.
 
 ## An toàn Sức khỏe Tâm thần ✓
 - Phát hiện khủng hoảng chạy 3 lớp (defense-in-depth):
@@ -39,7 +43,8 @@
 - Mọi route AI được mount dưới `csrfProtection` (xác minh trong `routes/index.ts`).
 - `requireAuth` + `roleGuard` được áp dụng:
   - `crisis_detect`, `chat_analyze`, `thought_record`, `matching`: cả 4 role
-  - `soap_note`, `quiz_gen`: chỉ nhân viên y tế (therapist/supervisor/admin)
+  - `soap_note`: chỉ nhân viên y tế (therapist/supervisor/admin)
+  - ~~`quiz_gen`~~: đã gỡ cùng hệ thống quiz (2026-11-29)
   - `GET /ai/status`: chỉ nhân viên y tế (dữ liệu chi phí không được lộ cho khách hàng)
 
 ## Kiểm tra Đầu vào ✓

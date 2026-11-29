@@ -46,7 +46,7 @@ import {
   moodLogs,
   phq9Assessments,
   platformStats,
-  quizAssignments,
+  exercises,
   safetyPlans,
   therapySessions,
   users,
@@ -374,31 +374,25 @@ export class DashboardService {
   }
 
   /** Thống kê quiz cho cohort dashboard. */
-  async quizStats(): Promise<{
+  async assignmentStats(): Promise<{
     total: number;
     completed: number;
     inProgress: number;
     averageScore: number;
   }> {
-    const assignments = await this.db
-      .select()
-      .from(quizAssignments)
-      .where(isNull(quizAssignments.deletedAt));
+    const assignments = await this.db.select().from(exercises).where(isNull(exercises.deletedAt));
 
     // Chỉ tính bài có **cả** `score` và `maxScore` — thiếu 1 trong 2 thì tỉ lệ
     // không xác định, đưa vào sẽ kéo sai trung bình.
-    const scored = assignments.filter((a) => a.score != null && a.maxScore);
+    const scored = assignments.filter((a) => a.gradeScore != null);
     const averageScore =
       scored.length === 0
         ? 0
-        : Math.round(
-            scored.reduce((acc, a) => acc + ((a.score ?? 0) / (a.maxScore || 1)) * 100, 0) /
-              scored.length,
-          );
+        : Math.round(scored.reduce((acc, a) => acc + (a.gradeScore ?? 0), 0) / scored.length);
 
     return {
       total: assignments.length,
-      completed: assignments.filter((a) => a.status === 'completed').length,
+      completed: assignments.filter((a) => a.status === 'graded').length,
       inProgress: assignments.filter((a) => a.status === 'in_progress').length,
       averageScore,
     };
@@ -412,12 +406,15 @@ export class DashboardService {
    */
   async cohorts(): Promise<{
     clientSeverity: Record<SeverityKey, number>;
-    quiz: { total: number; completed: number; inProgress: number; averageScore: number };
+    assignments: { total: number; completed: number; inProgress: number; averageScore: number };
   }> {
-    const [profiles, quiz] = await Promise.all([this.listAllProfiles(), this.quizStats()]);
+    const [profiles, assignments] = await Promise.all([
+      this.listAllProfiles(),
+      this.assignmentStats(),
+    ]);
     return {
       clientSeverity: severityDistribution(profiles.map((c) => ({ severity: c.severity }))),
-      quiz,
+      assignments,
     };
   }
 

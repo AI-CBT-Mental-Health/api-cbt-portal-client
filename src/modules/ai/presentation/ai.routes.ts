@@ -21,7 +21,6 @@ import {
   coachThoughtRecord,
   detectCrisisLlm,
   draftSoapNote,
-  generateQuiz,
   suggestMatching,
   BudgetExceededError,
 } from '../application/aiService.js';
@@ -70,15 +69,7 @@ const soapNoteSchema = z.object({
   clientHistory: z.string().max(5_000).optional(),
 });
 
-const quizGenSchema = z.object({
-  topic: z.string().min(1).max(2_000),
-  questionTypes: z
-    .array(z.enum(['mcq', 'multi', 'truefalse', 'fillblank']))
-    .max(4)
-    .optional(),
-  count: z.coerce.number().int().min(1).max(20).optional(),
-  difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
-});
+
 
 // ─── Helpers ──────────────────────────────────────────────────────
 
@@ -235,33 +226,7 @@ export function createAiRouter(): Router {
     }),
   );
 
-  /** POST /ai/quiz/generate — staff-only quiz generation. */
-  router.post(
-    '/quiz/generate',
-    requireAuth,
-    STAFF_ONLY,
-    clinicalLimiter,
-    validate({ body: quizGenSchema }),
-    asyncHandler(async (req, res) => {
-      try {
-        const body = req.body as z.infer<typeof quizGenSchema>;
-        const result = await generateQuiz(
-          {
-            topic: body.topic,
-            questionTypes: body.questionTypes,
-            count: body.count,
-            difficulty: body.difficulty,
-          },
-          { userId: req.user?.id },
-        );
-        res.json({ result });
-      } catch (err) {
-        rethrowIfBudget(err);
-        logger.warn({ err }, 'quiz gen LLM route failed');
-        res.json({ result: null });
-      }
-    }),
-  );
+
 
   return router;
 }

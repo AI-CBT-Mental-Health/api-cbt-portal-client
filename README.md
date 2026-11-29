@@ -25,6 +25,7 @@ realtime cho SPA [`cbt-portal-client`](https://github.com/ai-cbt-mental-health/c
 - [Cron jobs & background](#cron-jobs--background)
 - [Test](#test)
 - [API & WebSocket](#api--websocket)
+  - [Nhóm endpoint bài tập](#nhóm-endpoint-bài-tập-apiv1exercises--mô-hình-nộp-tệp)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -107,7 +108,7 @@ api-cbt-portal-client/
 │   │   ├── drizzle/migrations/         # migration drizzle-kit
 │   │   ├── seeds/                      # run-seeds.ts, seed-domain.ts, seed-demo-users.ts (Drizzle)
 │   │   └── cli/                        # CLI scripts (db-clear, db-reset, reset-course-images)
-│   ├── modules/                        # 30 module — mỗi module = domain + application + infrastructure + presentation
+│   ├── modules/                        # mỗi module = domain + application + infrastructure + presentation
 │   │   ├── auth/                       # Login / register / cookie session / CSRF
 │   │   ├── matching/                   # AI therapist matching (PHQ-9 scoring)
 │   │   ├── connection-requests/        # Race-request flow + cron timeout
@@ -129,9 +130,9 @@ api-cbt-portal-client/
 │   │   ├── home-videos/                # Video trang chủ (public + admin CRUD)
 │   │   ├── handout-catalog/            # Catalog handout cho therapist
 │   │   ├── content/, content-admin/, counselors/, clients/
-│   │   ├── treatment/, exercises/, quizzes/, crisis/, alerts/
+│   │   ├── treatment/, exercises/, crisis/, alerts/
 │   │   └── admin/                      # admins + admin/sessions + admin/reports + admin/users
-│   ├── routes/index.ts                 # Gom 33 mount point → /api/v1/*
+│   ├── routes/index.ts                 # Gom mount point → /api/v1/*
 │   ├── types/                          # Shared TypeScript types
 │   └── docs/openapi.ts                 # Spec OpenAPI phục vụ Swagger UI
 │
@@ -647,7 +648,7 @@ chính.
 
 ## Seed dữ liệu
 
-`src/database/seeds/run-seeds.ts` đọc 20 file JSON từ
+`src/database/seeds/run-seeds.ts` đọc 21 file JSON từ
 `src/database/seeds/fixtures/data/` (nằm ngay trong repo BE — không đọc
 chéo sang repo FE, nên không cần clone 2 repo cạnh nhau) rồi nạp vào DB,
 kèm 4 tài khoản demo.
@@ -668,6 +669,16 @@ npm run seed:accounts  # đồng bộ 4 tài khoản demo, không đụng bảng
   `seedCounselors`/`seedDomain` tạo ra vẫn đăng nhập được bằng email `demo.*`.
 - **Không chạy ở production** — script throw error ngay nếu
   `NODE_ENV=production`.
+
+> **Gỡ hệ thống quiz (2026-11-29, đang triển khai):** các bảng `quizzes`,
+> `quiz_questions`, `quiz_assignments` và 2 fixture `question-bank.json` +
+> `quiz-assignments.json` sẽ bị gỡ. Khi đó `run-seeds.ts` phải bỏ:
+> - import `quizQuestions` + hằng `QUIZ_QUESTION_TYPES`,
+> - bước seed "Question bank" (bước 13 trong `run-seeds.ts`),
+> - các bảng quiz khỏi `clearAllTables()`.
+>
+> Bảng `exercise*` (bài tập) là nguồn dữ liệu bài tập duy nhất còn lại — xem
+> mục "Nhóm endpoint bài tập" trong phần [API & WebSocket](#api--websocket).
 
 ### 4 tài khoản demo (mật khẩu chung = `SEED_DEMO_PASSWORD`)
 
@@ -880,11 +891,15 @@ E2E test thuộc repo FE: xem
 
 ## API & WebSocket
 
-### Mount point (33 route, 30 module)
+### Mount point (route, module)
 
 Tất cả route mount dưới prefix `/api/v1` (xem `src/routes/index.ts`).
 Một số module có 2 router tách biệt (public/admin) → tổng mount point
 nhiều hơn số module.
+
+> **Số mount point/module không cố định** — đã đổi theo từng lần thêm/bớt
+> module. Đọc `src/routes/index.ts` để lấy số chính xác tại thời điểm hiện
+> tại.
 
 | Method/Path | Module | Mô tả |
 | --- | --- | --- |
@@ -901,7 +916,6 @@ nhiều hơn số module.
 | `* /clients` | `clients` | – |
 | `* /curricula` | `treatment` | Mount `/curricula` cho therapist giao chương trình |
 | `* /schedule` | `therapy-sessions` | CRUD phiên trị liệu |
-| `* /quizzes` | `quiz` | – |
 | `* /crisis` | `crisis` | – |
 | `* /alerts` | `alerts` | – |
 | `* /dashboard` | `dashboard` | – |
@@ -911,7 +925,7 @@ nhiều hơn số module.
 | `* /admin/reports` | `admin` | Báo cáo tổng hợp (Phase 6) |
 | `* /admin/users` | `admin` | Quản lý user + user detail (Phase 5/6) |
 | `* /admin/rate-limit` | `admin` | Bật/tắt limiter runtime |
-| `* /exercises` | `exercises` | – |
+| `* /exercises` | `exercises` | Bài tập: giao bài, nộp tệp, chấm theo rubric, lịch sử version (xem bảng dưới) |
 | `* /ai` | `ai` | 3 router: AI chat/proxy + assistant + SOAP draft (xem bảng dưới) |
 | `* /sessions` | `session-room` | REST phòng trị liệu (khác `/schedule`) |
 | `* /auth` | `auth` | – |
@@ -925,6 +939,51 @@ nhiều hơn số module.
 | `GET /home-videos` | `home-videos` | Public: video trên landing |
 | `* /content-admin/home-videos` | `home-videos` | Admin: CRUD video |
 | `* /content-admin/courses` | `content-admin` | Admin: CRUD chương trình landing |
+
+### Nhóm endpoint bài tập (`/api/v1/exercises`) — mô hình nộp tệp
+
+Module `exercises` là nguồn sự thật duy nhất cho bài tập sau khi hệ thống
+quiz bị gỡ. Tham vấn viên giao bài (tiêu đề + hướng dẫn + hạn nộp), client
+tải tệp lên và nộp, tham vấn viên chấm theo rubric, client xem lịch sử các
+lần nộp.
+
+| Method/Path | Quyền | Mô tả |
+| --- | --- | --- |
+| `GET /exercises` | client: chỉ bài của mình · therapist: bài của client được giao | Danh sách bài. Lọc: `?clientId=&status=submitted,graded&limit=` |
+| `POST /exercises` | staff | Giao bài: `clientId`, `title`, `description`, `dueDate`, `rubric[]`, `allowLateSubmission`, `sessionId` |
+| `POST /exercises/:id/submit` | client | Nộp bài kiểu cũ (`answer` object) |
+| `POST /exercises/:id/grade` | staff | Chấm kiểu cũ (`score` + `feedback`) |
+| `POST /exercises/:id/files` | client | Tải tệp lên (multipart `file`) |
+| `GET /exercises/:id/files/:fileId` | có quyền với bài | Tải tệp — `private, no-store` |
+| `GET /exercises/:id/work` | có quyền với bài | Workspace: `rubric` + `files` + `versions` (lịch sử) |
+| `PUT /exercises/:id/work/rubric` | therapist (chủ bài) | Sửa rubric — chỉ khi chưa có bài nộp |
+| `POST /exercises/:id/work` | client | Nộp bài (tạo version mới) |
+| `POST /exercises/:id/work/review` | therapist (chủ bài) | Chấm: `action` = `draft` / `publish` / `revision` |
+
+**Quy tắc nghiệp vụ chính** (xem `src/modules/exercises/domain/submissionPolicy.ts`
+và `application/submissionAccess.ts`):
+
+- **Client không thấy bài của người khác.** Route `GET /exercises` ép
+  `clientId = req.user.id` cho vai trò `client` và **bỏ qua** `clientId` từ
+  query string — nếu không thì client tự chỉ định id người khác và đọc được
+  dữ liệu.
+- **Therapist chỉ thấy bài của client được giao cho mình** (`counselorScopeId`).
+  Supervisor/admin xem toàn bộ.
+- **Hạn nộp**: `allowLateSubmission = false` → chặn upload và chặn nộp sau
+  `23:59:59` giờ Việt Nam của `dueDate`.
+- **Chỉ nộp lại khi được yêu cầu sửa**: `POST /exercises/:id/work` chỉ nhận
+  version mới nếu version gần nhất có `review.action = 'revision'`.
+- **Optimistic lock khi chấm**: `POST /exercises/:id/work/review` phải gửi
+  `version` khớp với version mới nhất — không khớp → `409` "Bài nộp đã thay
+  đổi. Vui lòng tải lại."
+- **Kết quả đã công bố giữ nguyên**: không sửa review đã `publish`.
+- **Rubric không đổi sau khi đã có bài nộp.**
+- **Phản hồi phải thuộc tệp của version đang chấm** — `comments[].fileId` phải
+  có trong `attachments` của version đó.
+- **Kiểm tra định dạng tệp 2 lớp**: mimetype phải nằm trong allowlist
+  (pdf, docx, xlsx, pptx, mp4, webm, jpeg, png, txt) **và** `file-type` phải
+  khớp với đuôi file — chặn file đổi tên. Giới hạn 50 MB/tệp, 1 tệp/request,
+  tối đa 10 tệp/bài.
 
 ### Nhóm endpoint AI (`/api/v1/ai`)
 
@@ -940,7 +999,9 @@ Gồm 3 router mount cùng prefix `/ai` — xem `src/modules/ai/presentation/`.
 | `POST /ai/thought-records/coach` | 4 vai trò | Coach thought record (Socratic) |
 | `POST /ai/matching/suggest` | 4 vai trò | Chuyên môn/nhóm khách hàng đề xuất từ intake |
 | `POST /ai/soap-note/draft` | staff | Soạn SOAP **không lưu** (luồng có version ở `/ai/soap-drafts`) |
-| `POST /ai/quiz/generate` | staff | Sinh câu hỏi quiz |
+
+> `POST /ai/quiz/generate` đã bị gỡ cùng hệ thống quiz — xem mục
+> "Bài tập: mô hình nộp tệp" ở dưới.
 
 > Quota vượt → **429** (`BudgetExceededError` → `RATE_LIMITED`). Lỗi provider
 > khác → **200** với `result: null` để tính năng gốc vẫn dùng được.
