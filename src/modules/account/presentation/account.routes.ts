@@ -10,7 +10,7 @@
  * Tat ca can auth (CSRF + requireAuth).
  */
 import { Router } from 'express';
-import { AppError } from '../../../core/errors/AppError.js';
+import { identityDates, saveIdentity, uniqueCodeSchema } from '../domain/identityService.js';
 import { z } from 'zod';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
@@ -32,11 +32,8 @@ const confirmSchema = z.object({
 const profilePatchSchema = z
   .object({
     fullName: z.string().trim().min(2).max(255).optional(),
-    /** Biệt danh hiển thị trong hộp chat — bắt buộc, không cho xoá.
-     *
-     * Biệt danh KHÔNG unique (hai người có thể trùng). Mã định danh
-     * (`uniqueCode`) do server cấp, không cho user tự đổi.
-     */
+    /** Biệt danh có thể trùng; đổi sau 7 ngày. @id duy nhất; đổi sau 14 ngày. */
+    uniqueCode: uniqueCodeSchema.optional(),
     nickname: z
       .string()
       .trim()
@@ -63,31 +60,13 @@ export function createAccountRouter(db: Db): Router {
     validate({
       body: z.object({
         nickname: z.string().trim().min(2).max(100),
-        uniqueCode: z
-          .string()
-          .trim()
-          .toLowerCase()
-          .regex(/^[a-z0-9][a-z0-9._-]{2,31}$/),
+        uniqueCode: uniqueCodeSchema,
       }),
     }),
     asyncHandler(async (req, res) => {
       const { nickname, uniqueCode } = req.body as { nickname: string; uniqueCode: string };
-      const [existing] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.uniqueCode, uniqueCode));
-      if (existing && existing.id !== req.user!.id)
-        throw AppError.conflict('Mã @id đã được sử dụng. Hãy chọn mã khác.');
-      await db
-        .update(users)
-        .set({
-          nickname,
-          uniqueCode,
-          identityConfirmedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        })
-        .where(eq(users.id, req.user!.id));
-      res.json({ saved: true });
+      const identity = await saveIdentity(db, req.user!.id, { nickname, uniqueCode }, true);
+      res.json({ saved: true, identity });
     }),
   );
 
@@ -103,6 +82,9 @@ export function createAccountRouter(db: Db): Router {
           fullName: users.fullName,
           nickname: users.nickname,
           uniqueCode: users.uniqueCode,
+          identityConfirmedAt: users.identityConfirmedAt,
+          nicknameChangedAt: users.nicknameChangedAt,
+          uniqueCodeChangedAt: users.uniqueCodeChangedAt,
           phone: users.phone,
           role: users.role,
         })
@@ -125,7 +107,9 @@ export function createAccountRouter(db: Db): Router {
           .where(and(eq(clientProfiles.userId, user.id), isNull(clientProfiles.deletedAt)));
         clientProfile = rows[0] ?? null;
       }
-      res.json({ profile: { ...user, ...(clientProfile ?? {}) } });
+      res.json({
+        profile: { ...user, ...(user ? identityDates(user) : {}), ...(clientProfile ?? {}) },
+      });
     }),
   );
 
@@ -137,10 +121,11 @@ export function createAccountRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const patch = req.body as z.infer<typeof profilePatchSchema>;
       const userId = req.user!.id;
+      if (patch.nickname !== undefined || patch.uniqueCode !== undefined)
+        await saveIdentity(db, userId, { nickname: patch.nickname, uniqueCode: patch.uniqueCode });
       const userPatch = Object.fromEntries(
         Object.entries({
           fullName: patch.fullName,
-          nickname: patch.nickname,
           phone: patch.phone,
         }).filter(([, value]) => value !== undefined),
       );
@@ -177,6 +162,9 @@ export function createAccountRouter(db: Db): Router {
           fullName: users.fullName,
           nickname: users.nickname,
           uniqueCode: users.uniqueCode,
+          identityConfirmedAt: users.identityConfirmedAt,
+          nicknameChangedAt: users.nicknameChangedAt,
+          uniqueCodeChangedAt: users.uniqueCodeChangedAt,
           phone: users.phone,
           role: users.role,
         })
@@ -197,7 +185,9 @@ export function createAccountRouter(db: Db): Router {
           .where(and(eq(clientProfiles.userId, userId), isNull(clientProfiles.deletedAt)));
         clientProfile = rows[0] ?? null;
       }
-      res.json({ profile: { ...user, ...(clientProfile ?? {}) } });
+      res.json({
+        profile: { ...user, ...(user ? identityDates(user) : {}), ...(clientProfile ?? {}) },
+      });
     }),
   );
 

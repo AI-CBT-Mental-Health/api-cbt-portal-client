@@ -30,6 +30,7 @@ export const materialSchema = z.object({
       },
     ),
   name: z.string().min(1).max(255),
+  instructions: z.string().max(2000).optional(),
   mime: z.string().max(150).nullable().optional(),
   size: z.number().int().min(0).nullable().optional(),
   publicId: z.string().max(300).nullable().optional(),

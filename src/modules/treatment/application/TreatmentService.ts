@@ -762,7 +762,7 @@ export class TreatmentService {
     const total = sessionRows.length || curriculum.sessionCount || 1;
 
     const completedRows = await this.db
-      .select({ id: therapySessions.id })
+      .select({ id: therapySessions.id, sessionNumber: therapySessions.sessionNumber })
       .from(therapySessions)
       .where(
         and(
@@ -772,7 +772,9 @@ export class TreatmentService {
           isNull(therapySessions.deletedAt),
         ),
       );
-    const completed = completedRows.length;
+    const completed = new Set(
+      completedRows.map((row) => row.sessionNumber).filter((number) => number != null),
+    ).size;
 
     const progress = enrollmentProgressPercent(total, completed);
     const now = new Date().toISOString();

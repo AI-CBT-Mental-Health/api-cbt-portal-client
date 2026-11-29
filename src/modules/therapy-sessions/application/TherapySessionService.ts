@@ -32,7 +32,7 @@
  * **5 giá trị của route/DB** để hợp đồng API không đổi; ghi `'in_progress'` sẽ
  * bị DB reject. Nếu sau này cần `in_progress` thì phải sửa `CK_ts_status` trước.
  */
-import { and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNull, lte, or } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
@@ -108,6 +108,7 @@ export interface CreateSessionInput {
 
 /** Payload patch — mọi field tuỳ chọn, chỉ set field có thật. */
 export interface UpdateSessionInput {
+  completedBy?: string;
   clientId?: string;
   courseId?: string;
   sessionNumber?: number | null;
@@ -130,6 +131,8 @@ export interface ListSessionsFilter {
   /** ISO — bao hàm (`<=`). */
   to?: string;
   limit: number;
+  afterDate?: string;
+  afterId?: string;
 }
 
 /** Số buổi tối đa sinh từ 1 quy tắc lặp (chống vô hạn khi `count` null). */
@@ -188,13 +191,24 @@ export class TherapySessionService {
     if (filter.from) conditions.push(gte(therapySessions.scheduledAt, filter.from));
     if (filter.to) conditions.push(lte(therapySessions.scheduledAt, filter.to));
 
+    if (filter.afterDate && filter.afterId) {
+      conditions.push(
+        or(
+          gt(therapySessions.scheduledAt, filter.afterDate),
+          and(
+            eq(therapySessions.scheduledAt, filter.afterDate),
+            gt(therapySessions.id, filter.afterId),
+          ),
+        )!,
+      );
+    }
     const rows = await this.db
       .select()
       // MSSQL: `.top()` gọi **trước** `.from()`.
       .top(filter.limit)
       .from(therapySessions)
       .where(and(...conditions))
-      .orderBy(asc(therapySessions.scheduledAt));
+      .orderBy(asc(therapySessions.scheduledAt), asc(therapySessions.id));
 
     return rows.map(mapSession);
   }
@@ -348,8 +362,24 @@ export class TherapySessionService {
       throw AppError.validation({}, 'Khong co truong nao de cap nhat');
     }
 
+    if (
+      existing.status === 'completed' &&
+      ((input.status !== undefined && input.status !== 'completed') ||
+        input.clientId !== undefined ||
+        input.courseId !== undefined ||
+        input.sessionNumber !== undefined ||
+        input.counselorId !== undefined ||
+        input.scheduledAt !== undefined)
+    )
+      throw AppError.validation(
+        {},
+        'Không thể thay đổi thông tin xác nhận của phiên đã hoàn thành.',
+      );
     const updates: Partial<typeof therapySessions.$inferInsert> = {
       updatedAt: new Date().toISOString(),
+      ...(input.status === 'completed' && existing.status !== 'completed' && input.completedBy
+        ? { completedBy: input.completedBy, completedAt: new Date().toISOString() }
+        : {}),
     };
     if (
       input.clientId !== undefined ||

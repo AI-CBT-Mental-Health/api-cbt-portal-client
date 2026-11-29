@@ -300,6 +300,8 @@ export const therapySessions = mssqlTable(
     videoUrl: nvarchar('video_url', { length: 500 }),
     notes: nvarchar({ length: 4000 }),
     recurringRuleId: nvarchar('recurring_rule_id', { length: 64 }),
+    completedBy: nvarchar('completed_by', { length: 64 }),
+    completedAt: datetime2('completed_at', { mode: 'string', precision: 7 }),
   },
   (table) => [
     primaryKey({ columns: [table.id], name: 'PK_6fe6d9add6f1790d13c7946d1cf' }),

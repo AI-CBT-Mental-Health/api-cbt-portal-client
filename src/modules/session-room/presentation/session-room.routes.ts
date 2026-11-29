@@ -15,6 +15,7 @@ import { eq } from 'drizzle-orm';
 import { sessionRooms } from '../../../database/drizzle/schema.js';
 import { ChatService } from '../../chat/domain/chatService.js';
 import { recordingRouter } from './recording.routes.js';
+import { learningProgressRouter } from './learningProgress.routes.js';
 import { clientLearning } from '../application/clientLearning.js';
 import { LearningRoomService } from '../application/learningRoomService.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
@@ -35,6 +36,7 @@ const paramsSchema = z.object({
 export function createSessionRoomRouter(db: Db): Router {
   const router = Router();
   router.use(recordingRouter(db));
+  router.use(learningProgressRouter(db));
   const audit = new AuditService(db);
   const learning = new LearningRoomService(db);
   const inspectionQuery = z.object({

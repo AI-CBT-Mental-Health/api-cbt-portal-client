@@ -57,6 +57,8 @@ const listSchema = z.object({
   status: z.enum(SESSION_STATUSES).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
+  afterDate: z.iso.datetime().optional(),
+  afterId: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
@@ -111,14 +113,22 @@ export function createTherapySessionsRouter(db: Db): Router {
 
       const rows = await service.list({
         clientId,
-        counselorId: q.counselorId,
+        counselorId: req.user!.role === 'therapist' ? req.user!.id : q.counselorId,
         status: q.status,
         from: q.from ? q.from.toISOString() : undefined,
         to: q.to ? q.to.toISOString() : undefined,
         limit: q.limit,
+        afterDate: q.afterDate,
+        afterId: q.afterId,
       });
-
-      res.json({ sessions: rows });
+      const last = rows.at(-1);
+      res.json({
+        sessions: rows,
+        nextCursor:
+          rows.length === q.limit && last?.scheduledAt
+            ? { afterDate: last.scheduledAt, afterId: last.id }
+            : null,
+      });
     }),
   );
 
@@ -222,13 +232,23 @@ export function createTherapySessionsRouter(db: Db): Router {
       const existing = await service.getById(id);
       if (!existing) throw AppError.notFound('session');
 
-      if (body.status === 'completed' && existing.counselorId !== req.user?.id) {
+      if (req.user!.role === 'therapist' && existing.counselorId !== req.user!.id)
+        throw AppError.forbidden('Bạn không phụ trách phiên điều trị này.');
+      if (body.counselorId !== undefined && body.counselorId !== existing.counselorId)
+        throw AppError.forbidden('Không thể đổi tham vấn viên của phiên đã tạo.');
+      if (existing.status === 'completed' && body.status && body.status !== 'completed')
+        throw AppError.validation({}, 'Không thể đổi trạng thái phiên đã hoàn thành.');
+      if (
+        body.status === 'completed' &&
+        (req.user!.role !== 'therapist' || existing.counselorId !== req.user!.id)
+      ) {
         throw AppError.forbidden('Chỉ tham vấn viên phụ trách mới được kết thúc phiên.');
       }
 
       // `courseId`/`clientId`/`scheduledAt` không nằm trong `updateSchema` —
       // buổi đã gửi cho client thì khoá counselor. Khớp hành vi route cũ.
       const patch: UpdateSessionInput = {
+        completedBy: body.status === 'completed' ? req.user!.id : undefined,
         clientId: body.clientId,
         courseId: body.courseId ? resolveCourseId(body.courseId)! : undefined,
         sessionNumber: body.sessionNumber,

@@ -21,6 +21,9 @@
  * - Thêm `sessionNumber` như bản cũ (route tự gắn, giờ service lo).
  */
 import { Router } from 'express';
+import { eq } from 'drizzle-orm';
+import { exerciseVersions } from '../../../database/drizzle/schema.js';
+import { AppError } from '../../../core/errors/AppError.js';
 import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -29,6 +32,11 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { type Db } from '../../../database/db.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { ExerciseService } from '../application/ExerciseService.js';
+import { submissionFilesRouter } from './submissionFiles.routes.js';
+import { submissionReviewRouter } from './submissionReview.routes.js';
+import { exerciseAccess } from '../application/submissionAccess.js';
+import { rubricSchema } from '../domain/submissionPolicy.js';
+import { exerciseRubrics } from '../../../database/drizzle/schema.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -55,6 +63,7 @@ const listSchema = z.object({
 const createSchema = z.object({
   clientId: z.string().min(1).max(64),
   title: z.string().min(1).max(500),
+  rubric: rubricSchema.optional(),
   description: z.string().max(2000).nullable().optional(),
   dueDate: z.iso.date().nullable().optional(),
   allowLateSubmission: z.boolean().optional(),
@@ -72,6 +81,8 @@ const gradeSchema = z.object({
 
 export function createExercisesRouter(db: Db): Router {
   const router = Router();
+  router.use(submissionFilesRouter(db));
+  router.use(submissionReviewRouter(db));
   const service = new ExerciseService(db);
   const audit = new DrizzleAuditService(db);
 
@@ -134,6 +145,10 @@ export function createExercisesRouter(db: Db): Router {
         userAgent: req.headers['user-agent'],
       });
 
+      if (body.rubric?.length)
+        await db
+          .insert(exerciseRubrics)
+          .values({ exerciseId: created.id, criteria: JSON.stringify(body.rubric) });
       res.status(201).json(created);
     }),
   );
@@ -148,6 +163,13 @@ export function createExercisesRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
       const body = req.body as z.infer<typeof submitSchema>;
+      await exerciseAccess(db, id, req.user!);
+      const versions = await db
+        .select({ id: exerciseVersions.id })
+        .from(exerciseVersions)
+        .where(eq(exerciseVersions.exerciseId, id));
+      if (versions.length)
+        throw AppError.validation({}, 'Vui lòng nộp lại theo phiên bản bài làm.');
 
       // Counselor cũng nộp được (quyền cũ cho phép `ALL_ROLES`): khi đó không
       // ép `clientId` để tránh chặn nhầm — ownership thuộc về client của bài.
@@ -171,6 +193,13 @@ export function createExercisesRouter(db: Db): Router {
       const id = req.params.id as string;
       const body = req.body as z.infer<typeof gradeSchema>;
 
+      await exerciseAccess(db, id, req.user!);
+      const versions = await db
+        .select({ id: exerciseVersions.id })
+        .from(exerciseVersions)
+        .where(eq(exerciseVersions.exerciseId, id));
+      if (versions.length)
+        throw AppError.validation({}, 'Vui lòng chấm đúng phiên bản trong không gian chấm bài.');
       const graded = await service.grade(id, {
         score: body.score,
         feedback: body.feedback ?? null,
