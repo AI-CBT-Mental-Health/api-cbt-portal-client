@@ -220,7 +220,7 @@ async function tick(db: Db, assertOwned: () => Promise<void>): Promise<void> {
     await assertOwned();
     await service.dispatch('exercise_due_soon', {
       userId: exercise.clientId,
-      actionUrl: `/client/sessions?tab=mine&exerciseId=${encodeURIComponent(exercise.id)}`,
+      actionUrl: `/client/exercises?exerciseId=${encodeURIComponent(exercise.id)}`,
       data: { exerciseId: exercise.id, dueDate: exercise.dueDate, reminderKey },
     });
     totalSent += 1;

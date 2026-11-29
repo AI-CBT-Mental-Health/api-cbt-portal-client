@@ -117,7 +117,7 @@ describe('multi-instance reminder cron', () => {
       'exercise_due_soon',
       expect.objectContaining({
         userId: 'c1',
-        actionUrl: '/client/sessions?tab=mine&exerciseId=e1',
+        actionUrl: '/client/exercises?exerciseId=e1',
       }),
     );
   });

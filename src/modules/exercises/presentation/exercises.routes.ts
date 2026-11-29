@@ -161,7 +161,7 @@ export function createExercisesRouter(db: Db): Router {
         await new NotificationService(db).dispatch('exercise_assigned', {
           userId: created.clientId,
           actorId: req.user!.id,
-          actionUrl: `/client/sessions?tab=mine&exerciseId=${encodeURIComponent(created.id)}`,
+          actionUrl: `/client/exercises?exerciseId=${encodeURIComponent(created.id)}`,
           data: { exerciseId: created.id, dueDate: created.dueDate },
         });
       } catch (err) {
