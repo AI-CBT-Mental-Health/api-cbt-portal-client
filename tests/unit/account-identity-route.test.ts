@@ -57,14 +57,36 @@ beforeEach(() => {
 
 describe('POST /account/identity', () => {
   it('calculates independent 7-day and 14-day deadlines from UTC database timestamps', () => {
-    expect(identityDates({ identityConfirmedAt: '2026-11-01T00:00:00', nicknameChangedAt: '2026-11-02T00:00:00Z' })).toEqual({ nicknameChangeAvailableAt: '2026-11-09T00:00:00.000Z', uniqueCodeChangeAvailableAt: '2026-11-15T00:00:00.000Z' });
+    expect(
+      identityDates({
+        identityConfirmedAt: '2026-11-01T00:00:00',
+        nicknameChangedAt: '2026-11-02T00:00:00Z',
+      }),
+    ).toEqual({
+      nicknameChangeAvailableAt: '2026-11-09T00:00:00.000Z',
+      uniqueCodeChangeAvailableAt: '2026-11-15T00:00:00.000Z',
+    });
   });
 
   it('allows changes after the cooldown and preserves initial confirmation', async () => {
-    selectWhere.mockResolvedValue([{ id: 'therapist-1', nickname: 'Old', uniqueCode: '@old-code', identityConfirmedAt: '2026-01-01T00:00:00Z' }]);
-    const response = await request(app()).post('/account/identity').send({ nickname: 'New nickname', uniqueCode: 'new-code' });
+    selectWhere.mockResolvedValue([
+      {
+        id: 'therapist-1',
+        nickname: 'Old',
+        uniqueCode: '@old-code',
+        identityConfirmedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    const response = await request(app())
+      .post('/account/identity')
+      .send({ nickname: 'New nickname', uniqueCode: 'new-code' });
     expect(response.status).toBe(200);
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ nicknameChangedAt: expect.any(String), uniqueCodeChangedAt: expect.any(String) }));
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nicknameChangedAt: expect.any(String),
+        uniqueCodeChangedAt: expect.any(String),
+      }),
+    );
     expect(set.mock.calls[0]![0]).not.toHaveProperty('identityConfirmedAt');
   });
 

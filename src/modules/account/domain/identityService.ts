@@ -43,7 +43,15 @@ export async function saveIdentity(
   userId: string,
   patch: { nickname?: string; uniqueCode?: string },
   confirm = false,
-): Promise<ReturnType<typeof identityDates> & { nickname: string; uniqueCode: string; identityConfirmedAt: string | null; nicknameChangedAt: string | null; uniqueCodeChangedAt: string | null }> {
+): Promise<
+  ReturnType<typeof identityDates> & {
+    nickname: string;
+    uniqueCode: string;
+    identityConfirmedAt: string | null;
+    nicknameChangedAt: string | null;
+    uniqueCodeChangedAt: string | null;
+  }
+> {
   try {
     return await db.transaction(async (tx) => {
       // Serialize edits to the same account so concurrent requests cannot bypass cooldowns.
@@ -61,7 +69,12 @@ export async function saveIdentity(
         [nicknameChanged, dates.nicknameChangeAvailableAt, 'Biệt danh'],
         [codeChanged, dates.uniqueCodeChangeAvailableAt, '@id'],
       ] as const) {
-        if (user.identityConfirmedAt && changed && available && new Date(available).getTime() > new Date(now).getTime())
+        if (
+          user.identityConfirmedAt &&
+          changed &&
+          available &&
+          new Date(available).getTime() > new Date(now).getTime()
+        )
           throw AppError.conflict(
             `${label} có thể đổi từ ${new Date(available).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}.`,
           );
