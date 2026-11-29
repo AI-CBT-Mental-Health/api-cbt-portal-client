@@ -10,6 +10,7 @@ import {
   clientProfiles,
   phq9Assessments,
 } from '../../../database/drizzle/schema.js';
+import { parseMaterials } from '../../treatment/domain/sessionContent.js';
 import { AppError } from '../../../core/errors/AppError.js';
 
 export function clientLearning(
@@ -117,7 +118,10 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
         .filter((s) => s.courseId === enrollment.curriculumId)
         .map((s) => ({ ...s, notes: viewer.role === 'client' ? null : s.notes })),
     })),
-    assignments,
+    assignments: assignments.map((assignment) => ({
+      ...assignment,
+      materials: parseMaterials(assignment.materials),
+    })),
   };
 }
 function parseArray(value: string | null): unknown[] {

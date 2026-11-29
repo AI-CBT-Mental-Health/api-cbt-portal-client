@@ -13,16 +13,21 @@
  *   - Kiem tra NotificationLog trong 1h gan day cho (userId, event).
  */
 
-import { and, count, eq, gte, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { logger } from '../../../core/logger/logger.js';
 import { withDistributedLease } from '../../../core/cache/distributedLease.js';
 import { type Db } from '../../../database/db.js';
-import { notificationLogs, therapySessions, users } from '../../../database/drizzle/schema.js';
+import {
+  exercises,
+  notificationLogs,
+  therapySessions,
+  users,
+} from '../../../database/drizzle/schema.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { NotificationService } from '../domain/notificationService.js';
 
-const CRON_INTERVAL_MS = 5 * 60 * 1000;
-const DEDUPE_WINDOW_MS = 10 * 60 * 1000; // 10 phut
+const CRON_INTERVAL_MS = 60 * 1000;
+const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 let intervalHandle: NodeJS.Timeout | null = null;
 let initialHandle: NodeJS.Timeout | null = null;
@@ -101,8 +106,9 @@ async function hasRecentLog(
       and(
         eq(notificationLogs.userId, userId),
         eq(notificationLogs.eventType, eventType),
-        // reuse errorMessage lam reference
-        eq(notificationLogs.errorMessage, sessionId),
+        sql`COALESCE(JSON_VALUE(CAST(${notificationLogs.context} AS nvarchar(max)), '$.data.reminderKey'), JSON_VALUE(CAST(${notificationLogs.context} AS nvarchar(max)), '$.data.sessionId')) = ${sessionId}`,
+        eq(notificationLogs.channel, 'in_app'),
+        inArray(notificationLogs.status, ['sent', 'skipped']),
         gte(notificationLogs.createdAt, since),
       ),
     );
@@ -125,7 +131,8 @@ async function dispatchReminder(
   let sent = 0;
   for (const t of targets) {
     // Dedup: skip neu da log trong 10 phut
-    const dup = await hasRecentLog(db, t.userId, eventType, session.id, DEDUPE_WINDOW_MS);
+    const reminderKey = `${session.id}:${session.scheduledAt}`;
+    const dup = await hasRecentLog(db, t.userId, eventType, reminderKey, DEDUPE_WINDOW_MS);
     if (dup) continue;
 
     const counterpart = t.role === 'counselor' ? session.clientId : session.counselorId;
@@ -149,6 +156,8 @@ async function dispatchReminder(
       actionUrl: t.role === 'counselor' ? '/therapist/schedule' : '/client/sessions',
       data: {
         sessionId: session.id,
+        reminderKey,
+        scheduledAt: session.scheduledAt!,
         sessionType: session.title ?? 'Buổi hẹn',
         proposedAt: session.scheduledAt!,
         format: session.type,
@@ -171,8 +180,8 @@ async function tick(db: Db, assertOwned: () => Promise<void>): Promise<void> {
   const oneHourSessions = await findSessionsInWindow(db, oneHourFrom, oneHourTo);
 
   // 15m reminder window: [now+10m, now+20m]
-  const fifteenFrom = new Date(now.getTime() + 10 * 60_000);
-  const fifteenTo = new Date(now.getTime() + 20 * 60_000);
+  const fifteenFrom = now;
+  const fifteenTo = new Date(now.getTime() + 15 * 60_000);
   const fifteenSessions = await findSessionsInWindow(db, fifteenFrom, fifteenTo);
 
   // Proposed sessions older than 48h without confirmation
@@ -186,6 +195,36 @@ async function tick(db: Db, assertOwned: () => Promise<void>): Promise<void> {
     totalSent += await dispatchReminder(db, service, s, 'session_reminder_15m', assertOwned);
   for (const s of proposedSessions)
     totalSent += await dispatchReminder(db, service, s, 'session_proposed', assertOwned);
+
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now);
+  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(
+    new Date(now.getTime() + 24 * 60 * 60_000),
+  );
+  const pending = await db
+    .select({ id: exercises.id, clientId: exercises.clientId, dueDate: exercises.dueDate })
+    .from(exercises)
+    .where(
+      and(
+        isNull(exercises.deletedAt),
+        inArray(exercises.status, ['assigned', 'in_progress']),
+        gte(exercises.dueDate, today),
+        lt(exercises.dueDate, tomorrow),
+      ),
+    );
+  for (const exercise of pending) {
+    const reminderKey = `${exercise.id}:${exercise.dueDate}`;
+    if (
+      await hasRecentLog(db, exercise.clientId, 'exercise_due_soon', reminderKey, DEDUPE_WINDOW_MS)
+    )
+      continue;
+    await assertOwned();
+    await service.dispatch('exercise_due_soon', {
+      userId: exercise.clientId,
+      actionUrl: `/client/sessions?tab=mine&exerciseId=${encodeURIComponent(exercise.id)}`,
+      data: { exerciseId: exercise.id, dueDate: exercise.dueDate, reminderKey },
+    });
+    totalSent += 1;
+  }
 
   if (totalSent > 0) {
     logger.info(

@@ -36,6 +36,27 @@ import {
 import { ExerciseService } from '../../src/modules/exercises/application/ExerciseService.js';
 
 describe('Pha 3 — exercises (Drizzle)', () => {
+  it('persists and returns assignment reading materials independently of the client answer', async () => {
+    expect(await ensureDatabase()).toBe(true);
+    const db = await getDb();
+    const service = new ExerciseService(db);
+    const materials = [{ name: 'Guide.docx', url: 'https://example.org/guide.docx' }];
+    const [client] = await db.select({ id: exercises.clientId }).top(1).from(exercises);
+    expect(client).toBeDefined();
+    const created = await service.create({
+      clientId: client!.id,
+      counselorId: null,
+      title: 'Materials regression',
+      materials,
+    });
+    try {
+      expect(created.materials).toEqual(materials);
+      expect((await service.getById(created.id))?.materials).toEqual(materials);
+      expect(created.answer).toBeNull();
+    } finally {
+      await db.delete(exercises).where(eq(exercises.id, created.id));
+    }
+  });
   let dbOk = false;
 
   beforeAll(async () => {

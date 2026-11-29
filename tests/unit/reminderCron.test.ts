@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exercises } from '../../src/database/drizzle/schema.js';
 import type { Db } from '../../src/database/db.js';
 const mocks = vi.hoisted(() => ({ lease: vi.fn(), dispatch: vi.fn() }));
 vi.mock('../../src/core/cache/distributedLease.js', () => ({ withDistributedLease: mocks.lease }));
@@ -38,7 +39,13 @@ describe('multi-instance reminder cron', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ n: 0 }]);
-    const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })) };
+    const db = {
+      select: vi.fn(() => ({
+        from: vi.fn((table) => ({
+          where: table === exercises ? vi.fn().mockResolvedValue([]) : where,
+        })),
+      })),
+    };
     mocks.lease.mockImplementation(async (_name, _ttl, work) => {
       await work(assertOwned);
       return true;
@@ -63,7 +70,9 @@ describe('multi-instance reminder cron', () => {
     const identity = vi.fn().mockResolvedValue([{ nickname: 'Alias', uniqueCode: 'CODE' }]);
     const db = {
       select: vi.fn(() => ({
-        from: vi.fn(() => ({ where })),
+        from: vi.fn((table) => ({
+          where: table === exercises ? vi.fn().mockResolvedValue([]) : where,
+        })),
         top: vi.fn(() => ({ from: vi.fn(() => ({ where: identity })) })),
       })),
     };
@@ -85,6 +94,31 @@ describe('multi-instance reminder cron', () => {
     expect(mocks.dispatch).toHaveBeenCalledWith(
       'session_reminder_1h',
       expect.objectContaining({ userId: 'c1', actionUrl: '/client/sessions' }),
+    );
+  });
+  it('dispatches a deadline reminder only for pending assignments', async () => {
+    const where = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: 'e1', clientId: 'c1', dueDate: '2026-11-29', status: 'assigned' },
+      ])
+      .mockResolvedValue([{ n: 0 }]);
+    const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })) };
+    mocks.lease.mockImplementation(async (_name, _ttl, work) => {
+      await work(vi.fn());
+      return true;
+    });
+    startReminderCron(db as unknown as Db);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(mocks.dispatch).toHaveBeenCalledWith(
+      'exercise_due_soon',
+      expect.objectContaining({
+        userId: 'c1',
+        actionUrl: '/client/sessions?tab=mine&exerciseId=e1',
+      }),
     );
   });
   it('does not dispatch when the reminder already has a recent log', async () => {
@@ -148,7 +182,7 @@ describe('multi-instance reminder cron', () => {
   it('keeps scheduling after coordination fails without sending outside a lease', async () => {
     mocks.lease.mockRejectedValueOnce(new Error('REDIS_UNAVAILABLE')).mockResolvedValue(false);
     startReminderCron({} as Db);
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(mocks.lease).toHaveBeenCalledTimes(2);
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });

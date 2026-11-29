@@ -107,9 +107,6 @@ export class NotificationService {
     if (matrix.inApp) {
       if (!prefs.inAppEnabled) {
         result.skipped.push('in_app');
-      } else if (inQuietHours && !matrix.urgent) {
-        result.skipped.push('in_app');
-        this.writeLog(user.id, event, 'in_app', 'skipped', null, 'quiet_hours');
       } else {
         tasks.push(
           (async () => {
@@ -281,7 +278,15 @@ export class NotificationService {
    */
   private isInQuietHours(start: string | null, end: string | null, now: Date): boolean {
     if (!start || !end) return false;
-    const cur = now.getHours() * 60 + now.getMinutes();
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now);
+    const cur =
+      Number(parts.find((part) => part.type === 'hour')?.value) * 60 +
+      Number(parts.find((part) => part.type === 'minute')?.value);
     const [sh, sm] = start.split(':').map(Number);
     const [eh, em] = end.split(':').map(Number);
     if (sh === undefined || sm === undefined || eh === undefined || em === undefined) return false;

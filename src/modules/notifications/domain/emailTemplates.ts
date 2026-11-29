@@ -59,6 +59,30 @@ const TEMPLATES: Record<
   NotificationEvent,
   { subject: string; body: (ctx: NotificationContext) => string }
 > = {
+  exercise_assigned: {
+    subject: 'Bạn có bài tập mới',
+    body: (ctx) =>
+      WRAPPER(
+        'Bài tập mới',
+        `<p>Tham vấn viên vừa giao bài tập. Mở ứng dụng để đọc hướng dẫn và tài liệu.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở bài tập') : ''}`,
+      ),
+  },
+  exercise_due_soon: {
+    subject: 'Bài tập sắp đến hạn nộp',
+    body: (ctx) =>
+      WRAPPER(
+        'Nhắc hạn nộp bài tập',
+        `<p>Bạn có bài tập chưa nộp sẽ đến hạn trong 24 giờ tới.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở bài tập') : ''}`,
+      ),
+  },
+  curriculum_updated: {
+    subject: 'Chương trình của bạn vừa được cập nhật',
+    body: (ctx) =>
+      WRAPPER(
+        'Cập nhật chương trình',
+        `<p>Tham vấn viên vừa cập nhật nội dung hoặc học liệu của chương trình bạn đang theo học.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem nội dung') : ''}`,
+      ),
+  },
   enrollment_cancelled: {
     subject: 'Chương trình điều trị đã được hủy',
     body: () => WRAPPER('Chương trình đã hủy', '<p>Mở ứng dụng để xem thông tin.</p>'),

@@ -45,6 +45,7 @@ export const exercises = mssqlTable(
     status: nvarchar({ length: 20 }).default('assigned').notNull(),
     submittedAt: datetime2('submitted_at', { mode: 'string', precision: 7 }),
     answer: ntext(),
+    materials: ntext(),
     gradeScore: int('grade_score'),
     gradeFeedback: nvarchar('grade_feedback', { length: 2000 }),
     gradedBy: nvarchar('graded_by', { length: 64 }),

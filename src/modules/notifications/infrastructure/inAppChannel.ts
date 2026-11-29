@@ -42,7 +42,10 @@ export interface InAppPayload {
  * `await` giong cac channel khac (email, push). Noi dung khong can await
  * nhung caller side van expected Promise<boolean>.
  */
-export async function sendInApp(event: NotificationEvent, ctx: NotificationContext): Promise<boolean> {
+export async function sendInApp(
+  event: NotificationEvent,
+  ctx: NotificationContext,
+): Promise<boolean> {
   if (!ioRef) {
     logger.warn({ event, userId: ctx.userId }, 'In-app channel not bound, skipping');
     return false;
@@ -57,9 +60,7 @@ export async function sendInApp(event: NotificationEvent, ctx: NotificationConte
   };
 
   try {
-    await Promise.resolve(
-      ioRef.to(room).emit('notification:in_app', payload),
-    );
+    await Promise.resolve(ioRef.to(room).emit('notification:in_app', payload));
     logger.debug({ event, userId: ctx.userId, room }, 'In-app notification emitted');
     return true;
   } catch (err) {

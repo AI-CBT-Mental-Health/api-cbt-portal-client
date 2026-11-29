@@ -28,6 +28,11 @@
  */
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
+import {
+  parseMaterials,
+  serializeMaterials,
+  type SessionMaterial,
+} from '../../treatment/domain/sessionContent.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db } from '../../../database/db.js';
@@ -48,6 +53,7 @@ export interface ExerciseRecord {
   counselorId: string | null;
   title: string;
   description: string | null;
+  materials: SessionMaterial[];
   /** Cột `date` → chuỗi `YYYY-MM-DD` (hoặc null). */
   dueDate: string | null;
   allowLateSubmission: boolean;
@@ -75,6 +81,7 @@ export interface CreateExerciseInput {
   counselorId: string | null;
   title: string;
   description?: string | null;
+  materials?: SessionMaterial[];
   dueDate?: string | null;
   allowLateSubmission?: boolean;
   sessionId?: string | null;
@@ -183,6 +190,7 @@ export class ExerciseService {
         counselorId: input.counselorId,
         title: input.title,
         description: input.description ?? null,
+        materials: serializeMaterials(input.materials),
         dueDate: input.dueDate ?? null,
         allowLateSubmission: input.allowLateSubmission ?? true,
         sessionId: input.sessionId ?? null,
@@ -377,6 +385,7 @@ export class ExerciseService {
       counselorId: row.counselorId,
       title: row.title,
       description: row.description,
+      materials: parseMaterials(row.materials),
       dueDate: row.dueDate,
       allowLateSubmission: row.allowLateSubmission,
       sessionId: row.sessionId,

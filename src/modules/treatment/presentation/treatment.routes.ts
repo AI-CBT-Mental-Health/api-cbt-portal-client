@@ -15,6 +15,8 @@
  * phần truy cận DB, cache key và TTL không đổi.
  */
 import { Router } from 'express';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { enrollments } from '../../../database/drizzle/schema.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { z } from 'zod';
 
@@ -456,6 +458,29 @@ export function createTreatmentRouter(db: Db): Router {
         userAgent: req.headers['user-agent'],
       });
 
+      try {
+        const recipients = await db
+          .select({ clientId: enrollments.clientId })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.curriculumId, id),
+              inArray(enrollments.status, ['active', 'paused']),
+              isNull(enrollments.deletedAt),
+            ),
+          );
+        const notifications = new NotificationService(db);
+        for (const clientId of new Set(recipients.map((row) => row.clientId))) {
+          await notifications.dispatch('curriculum_updated', {
+            userId: clientId,
+            actorId: req.user!.id,
+            actionUrl: `/client/sessions/courses/${encodeURIComponent(id)}`,
+            data: { curriculumId: id },
+          });
+        }
+      } catch (err) {
+        logger.error({ err, curriculumId: id }, 'Curriculum update notifications failed');
+      }
       // Write-through: PATCH doi noi dung → invalidate detail + list + recommended.
       void invalidateAllCurricula(id);
 

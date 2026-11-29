@@ -122,6 +122,9 @@ function getPushTitle(event: NotificationEvent): string {
     connection_declined: 'Yêu cầu chưa được chấp nhận',
     session_proposed: 'Đề xuất lịch hẹn',
     session_confirmed: 'Buổi hẹn đã xác nhận',
+    exercise_assigned: 'Bạn có bài tập mới',
+    exercise_due_soon: 'Bài tập sắp đến hạn nộp',
+    curriculum_updated: 'Chương trình vừa được cập nhật',
     session_reminder_1h: 'Buổi hẹn trong 1 giờ',
     session_reminder_15m: 'Buổi hẹn trong 15 phút',
     chat_message_new: 'Tin nhắn mới',
@@ -135,6 +138,12 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
   const d = ctx.data;
   const safe = (k: string): string => (d[k] != null ? String(d[k]) : '');
   switch (event) {
+    case 'exercise_assigned':
+      return 'Tham vấn viên vừa giao bài tập. Mở ứng dụng để xem tài liệu và hướng dẫn.';
+    case 'exercise_due_soon':
+      return 'Bạn có bài tập chưa nộp sẽ đến hạn trong 24 giờ tới.';
+    case 'curriculum_updated':
+      return 'Nội dung hoặc học liệu chương trình của bạn vừa được cập nhật.';
     case 'session_cancelled':
       return 'Lịch hẹn của bạn đã bị hủy. Mở ứng dụng để xem chi tiết.';
     case 'enrollment_cancelled':

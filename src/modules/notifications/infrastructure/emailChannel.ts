@@ -30,7 +30,10 @@ export function initEmailChannel(): Transporter {
     },
   });
 
-  logger.info({ host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER }, 'Email channel: SMTP transporter ready');
+  logger.info(
+    { host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER },
+    'Email channel: SMTP transporter ready',
+  );
   return transporter;
 }
 

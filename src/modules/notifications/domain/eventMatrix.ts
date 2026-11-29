@@ -11,6 +11,9 @@
  */
 
 export const NOTIFICATION_EVENTS = [
+  'exercise_assigned',
+  'exercise_due_soon',
+  'curriculum_updated',
   'connection_request_new',
   'connection_accepted',
   'connection_declined',
@@ -42,6 +45,9 @@ interface ChannelSelection {
  * Matrix event × channels. Tu PLAN-002 §2 Q4 (updated, khong co SMS).
  */
 export const NOTIFICATION_MATRIX: Record<NotificationEvent, ChannelSelection> = {
+  exercise_assigned: { inApp: true, email: true, webPush: true, urgent: false },
+  exercise_due_soon: { inApp: true, email: true, webPush: true, urgent: false },
+  curriculum_updated: { inApp: true, email: true, webPush: true, urgent: false },
   enrollment_cancelled: { inApp: true, email: false, webPush: false, urgent: false },
   connection_request_new: { inApp: true, email: true, webPush: true, urgent: false },
   connection_accepted: { inApp: true, email: true, webPush: true, urgent: false },
@@ -50,7 +56,7 @@ export const NOTIFICATION_MATRIX: Record<NotificationEvent, ChannelSelection> = 
   session_cancelled: { inApp: true, email: true, webPush: true, urgent: true },
   session_confirmed: { inApp: true, email: true, webPush: true, urgent: false },
   session_reminder_1h: { inApp: true, email: false, webPush: true, urgent: false },
-  session_reminder_15m: { inApp: true, email: false, webPush: true, urgent: true }, // urgent
+  session_reminder_15m: { inApp: true, email: true, webPush: true, urgent: true }, // urgent
   chat_message_new: { inApp: true, email: false, webPush: true, urgent: false },
   crisis_alert: { inApp: true, email: true, webPush: true, urgent: true }, // urgent
   crypto_setup_required: { inApp: true, email: true, webPush: false, urgent: false },

@@ -20,6 +20,12 @@
  * - `gradedById` giữ nguyên tên dù cột DB là `graded_by`.
  * - Thêm `sessionNumber` như bản cũ (route tự gắn, giờ service lo).
  */
+import {
+  materialSchema,
+  MAX_MATERIALS_PER_SESSION,
+} from '../../treatment/domain/sessionContent.js';
+import { NotificationService } from '../../notifications/domain/notificationService.js';
+import { logger } from '../../../core/logger/logger.js';
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
 import { exerciseVersions } from '../../../database/drizzle/schema.js';
@@ -64,6 +70,7 @@ const createSchema = z.object({
   clientId: z.string().min(1).max(64),
   title: z.string().min(1).max(500),
   rubric: rubricSchema.optional(),
+  materials: z.array(materialSchema).max(MAX_MATERIALS_PER_SESSION).default([]),
   description: z.string().max(2000).nullable().optional(),
   dueDate: z.iso.date().nullable().optional(),
   allowLateSubmission: z.boolean().optional(),
@@ -130,6 +137,7 @@ export function createExercisesRouter(db: Db): Router {
         counselorId: req.user?.id ?? null,
         title: body.title,
         description: body.description ?? null,
+        materials: body.materials,
         dueDate: body.dueDate ?? null,
         allowLateSubmission: body.allowLateSubmission,
         sessionId: body.sessionId ?? null,
@@ -149,6 +157,16 @@ export function createExercisesRouter(db: Db): Router {
         await db
           .insert(exerciseRubrics)
           .values({ exerciseId: created.id, criteria: JSON.stringify(body.rubric) });
+      try {
+        await new NotificationService(db).dispatch('exercise_assigned', {
+          userId: created.clientId,
+          actorId: req.user!.id,
+          actionUrl: `/client/sessions?tab=mine&exerciseId=${encodeURIComponent(created.id)}`,
+          data: { exerciseId: created.id, dueDate: created.dueDate },
+        });
+      } catch (err) {
+        logger.error({ err, exerciseId: created.id }, 'Assignment notification failed');
+      }
       res.status(201).json(created);
     }),
   );
