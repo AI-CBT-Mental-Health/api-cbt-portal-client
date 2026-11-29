@@ -39,6 +39,21 @@ beforeEach(() => {
   });
 });
 describe('assistant service', () => {
+  it('anchors therapist guidance to the authenticated role rather than the client being reviewed', async () => {
+    await new AssistantService({} as Db).run(
+      { id: 't1', role: 'therapist' },
+      {
+        capability: 'progress',
+        clientId: 'c1',
+        question: 'Tôi không biết sử dụng ứng dụng',
+      },
+    );
+    const messages = mocks.completion.mock.calls[0]![0];
+    expect(messages[0].content).toContain('Vai trò đã xác thực của người đang hỏi: therapist');
+    expect(messages[0].content).toContain('khách hàng đang được xem');
+    expect(messages[0].content).toContain('hướng dẫn thao tác');
+    expect(JSON.parse(messages[1].content).viewerRole).toBe('therapist');
+  });
   it('returns disabled before loading data when the capability rollout flag is off', async () => {
     const service = new AssistantService({} as Db, { enabled: false });
     expect((await service.run(actor, { capability: 'progress' })).status).toBe('disabled');

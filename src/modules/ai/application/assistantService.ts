@@ -55,7 +55,7 @@ export class AssistantService {
         status: 'disabled',
         sources: [],
         generatedAt: new Date().toISOString(),
-        promptVersion: 'assistant-v1',
+        promptVersion: 'assistant-v2-role-aware',
         draft: true,
         result: null,
       };
@@ -65,7 +65,7 @@ export class AssistantService {
     const base = {
       sources,
       generatedAt: new Date().toISOString(),
-      promptVersion: 'assistant-v1',
+      promptVersion: 'assistant-v2-role-aware',
       draft: true,
     };
     if (!context.length) return { ...base, status: 'insufficient_data', result: null };
@@ -103,10 +103,18 @@ export class AssistantService {
     try {
       ({ parsed } = await callWithSchema(
         [
-          { role: 'system', content: ASSISTANT_INSTRUCTIONS },
+          {
+            role: 'system',
+            content: `${ASSISTANT_INSTRUCTIONS}\nVai trò đã xác thực của người đang hỏi: ${actor.role}.\n${actor.role === 'client' ? 'Người đang hỏi là khách hàng; hướng dẫn họ xem lịch, học nội dung, nộp bài và trao đổi với người phụ trách trong phạm vi quyền của họ.' : actor.role === 'therapist' ? 'Người đang hỏi là tham vấn viên phụ trách điều trị. Dữ liệu lâm sàng trong nguồn thuộc khách hàng đang được xem, không phải của người hỏi. Hướng dẫn họ quản lý khách hàng, lịch hẹn, giao và chấm bài, theo dõi tiến trình; không yêu cầu họ tự làm bài tập hay hỏi người phụ trách như một khách hàng.' : actor.role === 'supervisor' ? 'Người đang hỏi là giám sát viên. Hướng dẫn theo vai trò giám sát và phạm vi dữ liệu được cấp; không coi họ là khách hàng.' : 'Người đang hỏi là quản trị viên. Chỉ hướng dẫn vận hành trong phạm vi quyền quản trị; không coi họ là khách hàng.'}\nKhi câu hỏi yêu cầu hướng dẫn thao tác ứng dụng, ưu tiên giải thích cách sử dụng phù hợp vai trò. Không biến câu trả lời thành bản tóm tắt điểm đánh giá hay lịch sử khách hàng. Chỉ nêu tên trang, đường dẫn và thao tác được nguồn xác nhận; nếu thiếu thông tin về nút bấm thì nói rõ, không bịa. Không áp dụng lời khuyên khủng hoảng cho người hỏi chỉ vì hồ sơ khách hàng có cảnh báo.`,
+          },
           {
             role: 'user',
             content: JSON.stringify({
+              viewerRole: actor.role,
+              subject:
+                input.clientId && actor.role !== 'client'
+                  ? 'khách hàng đang được xem'
+                  : 'phạm vi của người đang hỏi',
               capability: input.capability,
               question: input.question,
               sources: context,
