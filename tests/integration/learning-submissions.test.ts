@@ -205,7 +205,6 @@ describe('private versioned homework and published feedback', () => {
         .set('Authorization', auth(clientId, 'client'))
         .send({ text: '', attachments: [{ id: fileId }] });
     expect((await submit()).status).toBe(201);
-    expect((await submit()).status).toBe(422);
     const review = (action: string, version: number) =>
       request(app)
         .post(`${endpoint}/review`)
@@ -231,5 +230,19 @@ describe('private versioned homework and published feedback', () => {
     expect(published.body.versions).toHaveLength(2);
     expect(published.body.versions[0].review.score).toBe(75);
     expect(published.body.versions[1].review.action).toBe('revision');
+    expect((await submit()).status).toBe(201);
+    expect(
+      (await request(app).delete(endpoint).set('Authorization', auth(therapistId, 'therapist')))
+        .status,
+    ).toBe(403);
+    expect(
+      (await request(app).delete(endpoint).set('Authorization', auth(clientId, 'client'))).status,
+    ).toBe(200);
+    const withdrawn = await request(app)
+      .get(endpoint)
+      .set('Authorization', auth(clientId, 'client'));
+    expect(withdrawn.body.versions).toHaveLength(0);
+    expect(withdrawn.body.assignment.status).toBe('assigned');
+    expect(withdrawn.body.assignment.answer).toBeNull();
   });
 });

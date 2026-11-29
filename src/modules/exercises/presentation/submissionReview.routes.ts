@@ -54,6 +54,9 @@ export function submissionReviewRouter(db: Db): Router {
           title: exercise.title,
           description: exercise.description,
           dueDate: exercise.dueDate,
+          status: exercise.status,
+          answer: exercise.answer ? JSON.parse(exercise.answer) : null,
+          submittedAt: exercise.submittedAt,
         },
         rubric: rubric ? rubricSchema.parse(JSON.parse(rubric.criteria)) : [],
         files,
@@ -110,11 +113,6 @@ export function submissionReviewRouter(db: Db): Router {
             .where(eq(exerciseVersions.exerciseId, exercise.id))
             .orderBy(desc(exerciseVersions.version));
           const latest = versions[0];
-          if (
-            latest &&
-            (!latest.review || (JSON.parse(latest.review) as Review).action !== 'revision')
-          )
-            throw AppError.validation({}, 'Chỉ nộp lại khi tham vấn viên yêu cầu sửa.');
           for (const attachment of body.attachments) {
             const [file] = await tx
               .select({ id: exerciseFiles.id })
@@ -152,6 +150,32 @@ export function submissionReviewRouter(db: Db): Router {
         { isolationLevel: 'serializable' },
       );
       res.status(201).json({ submitted: true });
+    }),
+  );
+  router.delete(
+    '/:id/work',
+    asyncHandler(async (req, res) => {
+      const exercise = await exerciseAccess(db, req.params.id as string, req.user!);
+      if (req.user!.role !== 'client') throw AppError.forbidden();
+      await db.transaction(
+        async (tx) => {
+          await tx.delete(exerciseVersions).where(eq(exerciseVersions.exerciseId, exercise.id));
+          await tx
+            .update(exercises)
+            .set({
+              answer: null,
+              submittedAt: null,
+              status: 'assigned',
+              gradeScore: null,
+              gradeFeedback: null,
+              gradedBy: null,
+              updatedAt: new Date().toISOString(),
+            })
+            .where(eq(exercises.id, exercise.id));
+        },
+        { isolationLevel: 'serializable' },
+      );
+      res.json({ withdrawn: true });
     }),
   );
   router.post(
