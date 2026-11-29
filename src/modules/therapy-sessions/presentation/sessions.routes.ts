@@ -34,6 +34,11 @@ import { NotificationService } from '../../notifications/domain/notificationServ
 import { logger } from '../../../core/logger/logger.js';
 import { TreatmentService } from '../../treatment/application/TreatmentService.js';
 
+import { ChatService } from '../../chat/domain/chatService.js';
+import { addSystemEvent } from '../../chat/domain/systemEventsStore.js';
+import { randomUUID } from 'node:crypto';
+import { appointmentResponseStatus } from '../application/appointmentResponse.js';
+
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
@@ -189,14 +194,14 @@ export function createTherapySessionsRouter(db: Db): Router {
       for (const session of saved) {
         if (!session.clientId || !session.scheduledAt || !session.courseId) continue;
         try {
-          await new NotificationService(db).dispatch('session_confirmed', {
+          await new NotificationService(db).dispatch('session_proposed', {
             userId: session.clientId,
             actorId: req.user!.id,
-            actionUrl: `/client/sessions/courses/${encodeURIComponent(session.courseId)}?sessionNumber=${session.sessionNumber}&appointmentId=${encodeURIComponent(session.id)}`,
+            actionUrl: `/client/sessions/courses/${encodeURIComponent(session.courseId)}?sessionNumber=${session.sessionNumber}&appointmentId=${encodeURIComponent(session.id)}&tab=room`,
             data: {
               sessionId: session.id,
               scheduledAt: session.scheduledAt,
-              title: 'Bạn có lịch hẹn mới',
+              title: 'Lịch hẹn mới đang chờ bạn xác nhận',
               proposedAt: new Date(session.scheduledAt).toLocaleString('vi-VN', {
                 timeZone: 'Asia/Ho_Chi_Minh',
               }),
@@ -215,6 +220,103 @@ export function createTherapySessionsRouter(db: Db): Router {
         }
       }
       res.status(201).json({ sessions: saved });
+    }),
+  );
+
+  router.post(
+    '/sessions/:id/invite',
+    requireAuth,
+    roleGuard('therapist'),
+    asyncHandler(async (req, res) => {
+      const session = await service.getById(req.params.id as string);
+      if (!session) throw AppError.notFound('session');
+      if (session.counselorId !== req.user!.id) throw AppError.forbidden();
+      if (session.status !== 'scheduled' || !session.clientId || !session.courseId)
+        throw AppError.validation({}, 'Chỉ gửi lời mời vào lịch hẹn đã được khách hàng xác nhận.');
+      await service.assertEnrollment(session);
+      const thread = await new ChatService(db).getOrCreateThread(session.clientId, req.user!.id);
+      const linkTarget = `/therapist/clients/${encodeURIComponent(session.clientId)}/courses/${encodeURIComponent(session.courseId)}?sessionNumber=${session.sessionNumber}&appointmentId=${encodeURIComponent(session.id)}&tab=room`;
+      const event = await addSystemEvent(db, {
+        id: `sys-${randomUUID()}`,
+        threadId: thread.id,
+        kind: 'curriculum',
+        title: `Mời vào phòng phiên · Buổi ${session.sessionNumber}`,
+        linkTarget,
+        createdAt: new Date().toISOString(),
+        createdBy: req.user!.id,
+      });
+      await new NotificationService(db).dispatch('chat_message_new', {
+        userId: session.clientId,
+        actorId: req.user!.id,
+        actionUrl: `/client/chat/${encodeURIComponent(thread.id)}`,
+        data: { title: 'Tham vấn viên mời bạn vào phòng phiên', body: event.title },
+      });
+      res.status(201).json({ threadId: thread.id, event });
+    }),
+  );
+
+  router.post(
+    '/sessions/:id/respond',
+    requireAuth,
+    roleGuard('client'),
+    validate({
+      body: z.object({
+        action: z.enum(['confirm', 'decline', 'cancel']),
+        reason: z.string().trim().min(1).max(2000).optional(),
+      }),
+    }),
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      const body = req.body as { action: 'confirm' | 'decline' | 'cancel'; reason?: string };
+      const existing = await service.getById(id);
+      if (!existing) throw AppError.notFound('session');
+      if (existing.clientId !== req.user!.id)
+        throw AppError.forbidden('Bạn không thể phản hồi lịch hẹn của người khác.');
+      if (body.action !== 'confirm' && !body.reason)
+        throw AppError.validation({}, 'Vui lòng nhập lý do từ chối hoặc hủy lịch.');
+      const status = appointmentResponseStatus(existing.status, body.action);
+      const updated = await service.update(id, { status, expectedStatus: existing.status });
+      await audit.record({
+        actorId: req.user!.id,
+        action: 'update',
+        entity: 'therapy_session',
+        entityId: id,
+        metadata: {
+          response: body.action,
+          reason: body.reason,
+          statusFrom: existing.status,
+          statusTo: status,
+        },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      if (updated.counselorId)
+        await new NotificationService(db).dispatch(
+          body.action === 'confirm' ? 'session_confirmed' : 'session_cancelled',
+          {
+            userId: updated.counselorId,
+            actorId: req.user!.id,
+            actionUrl: `/therapist/clients/${encodeURIComponent(req.user!.id)}/courses/${encodeURIComponent(updated.courseId || '')}?sessionNumber=${updated.sessionNumber}&appointmentId=${encodeURIComponent(id)}`,
+            data: {
+              sessionId: id,
+              scheduledAt: updated.scheduledAt,
+              sessionNumber: updated.sessionNumber,
+              title:
+                body.action === 'confirm'
+                  ? 'Khách hàng đã xác nhận lịch hẹn'
+                  : body.action === 'decline'
+                    ? 'Khách hàng đã từ chối lịch hẹn'
+                    : 'Khách hàng đã hủy lịch hẹn',
+              reason: body.reason,
+              proposedAt: updated.scheduledAt,
+              recipientName: 'bạn',
+              counselorName: 'Khách hàng',
+              sessionType: `Buổi ${updated.sessionNumber}`,
+              format: 'Trực tuyến',
+            },
+          },
+        );
+      res.json(updated);
     }),
   );
 
@@ -270,7 +372,36 @@ export function createTherapySessionsRouter(db: Db): Router {
         if (!body.cancellationReason)
           throw AppError.validation({}, 'Vui lòng nhập lý do hủy lịch.');
       }
+      if (body.status === 'scheduled' && existing.status !== 'scheduled')
+        throw AppError.validation({}, 'Lịch hẹn cần được khách hàng xác nhận.');
+      if (body.status === 'completed' && existing.status === 'proposed')
+        throw AppError.validation(
+          {},
+          'Không thể hoàn thành lịch hẹn chưa được khách hàng xác nhận.',
+        );
+      if (body.scheduledAt !== undefined || body.durationMin !== undefined) {
+        if (!['scheduled', 'proposed'].includes(existing.status))
+          throw AppError.validation({}, 'Chỉ được đổi giờ lịch hẹn đang chờ hoặc đã xác nhận.');
+        patch.status = 'proposed';
+      }
       const updated = await service.update(id, patch);
+      if (patch.status === 'proposed' && updated.clientId) {
+        await new NotificationService(db).dispatch('session_proposed', {
+          userId: updated.clientId,
+          actorId: req.user!.id,
+          actionUrl: `/client/sessions/courses/${encodeURIComponent(updated.courseId || '')}?sessionNumber=${updated.sessionNumber}&appointmentId=${encodeURIComponent(id)}&tab=room`,
+          data: {
+            sessionId: id,
+            title: 'Lịch hẹn đã thay đổi, vui lòng xác nhận lại',
+            proposedAt: updated.scheduledAt,
+            scheduledAt: updated.scheduledAt,
+            recipientName: 'bạn',
+            counselorName: 'Tham vấn viên của bạn',
+            sessionType: `Buổi ${updated.sessionNumber}`,
+            format: 'Trực tuyến',
+          },
+        });
+      }
       if (updated.status === 'cancelled' && existing.status !== 'cancelled' && updated.clientId) {
         await new NotificationService(db).dispatch('session_cancelled', {
           userId: updated.clientId,

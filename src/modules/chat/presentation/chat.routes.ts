@@ -19,7 +19,7 @@ import { logger } from '../../../core/logger/logger.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '../../../database/db.js';
-import { users } from '../../../database/drizzle/schema.js';
+import { users, enrollments } from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { decodeCursor } from '../../../core/http/cursor.js';
 import { CHAT_CURSOR_SCOPE } from '../domain/chatService.js';
@@ -42,7 +42,6 @@ import {
 import { IntakeService } from '../../intake/application/IntakeService.js';
 import { resolveSupervisorForClient } from '../application/supervisorResolver.js';
 import { MessageKeyService, type StoredWrap } from '../../crypto/application/messageKeyService.js';
-const CLIENT_ONLY = roleGuard('client');
 const THREAD_MEMBER = roleGuard('client', 'therapist', 'supervisor', 'admin');
 
 const threadIdParam = z.object({
@@ -54,7 +53,8 @@ const messageIdParam = z.object({
 });
 
 const createThreadSchema = z.object({
-  counselorId: z.string().min(1).max(64),
+  counselorId: z.string().min(1).max(64).optional(),
+  clientId: z.string().min(1).max(64).optional(),
 });
 
 /**
@@ -158,11 +158,29 @@ export function createChatRouter(db: Db): Router {
   router.post(
     '/threads',
     requireAuth,
-    CLIENT_ONLY,
+    roleGuard('client', 'therapist'),
     validate({ body: createThreadSchema }),
     asyncHandler(async (req, res) => {
-      const clientId = req.user!.id;
-      const { counselorId } = req.body as z.infer<typeof createThreadSchema>;
+      const body = req.body as z.infer<typeof createThreadSchema>;
+      const therapist = req.user!.role === 'therapist';
+      const clientId = therapist ? body.clientId : req.user!.id;
+      const counselorId = therapist ? req.user!.id : body.counselorId;
+      if (!clientId) throw AppError.validation({}, 'Vui lòng chọn thân chủ.');
+      if (therapist) {
+        const [enrollment] = await db
+          .select({ id: enrollments.id })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.clientId, clientId),
+              eq(enrollments.counselorId, req.user!.id),
+              eq(enrollments.status, 'active'),
+              isNull(enrollments.deletedAt),
+            ),
+          );
+        if (!enrollment)
+          throw AppError.forbidden('Bạn không phụ trách chương trình đang học của thân chủ này.');
+      }
 
       // 422 neu chua duoc assign (client co the gap counselor chua assign)
       if (!counselorId) {
@@ -174,7 +192,11 @@ export function createChatRouter(db: Db): Router {
 
       const thread = await chatService.getOrCreateThread(clientId, counselorId);
       const [named] = await chatService.withParticipantNames([thread]);
-      res.status(201).json({ thread: serializeThreadFor(named!, clientId, 'client') });
+      res
+        .status(201)
+        .json({
+          thread: serializeThreadFor(named!, req.user!.id, therapist ? 'therapist' : 'client'),
+        });
     }),
   );
 

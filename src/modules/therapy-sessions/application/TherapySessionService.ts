@@ -108,6 +108,7 @@ export interface CreateSessionInput {
 
 /** Payload patch — mọi field tuỳ chọn, chỉ set field có thật. */
 export interface UpdateSessionInput {
+  expectedStatus?: TherapySessionStatus;
   completedBy?: string;
   clientId?: string;
   courseId?: string;
@@ -257,7 +258,7 @@ export class TherapySessionService {
         title: input.title ?? null,
         scheduledAt: input.scheduledAt,
         durationMin: input.durationMin ?? 50,
-        status: 'scheduled',
+        status: 'proposed',
         type: input.type ?? 'video',
         videoUrl: input.videoUrl ?? null,
         notes: input.notes ?? null,
@@ -326,7 +327,7 @@ export class TherapySessionService {
           title: input.title ?? null,
           scheduledAt: scheduledAt.toISOString(),
           durationMin: input.durationMin ?? 50,
-          status: 'scheduled' as const,
+          status: 'proposed' as const,
           type: input.type ?? 'video',
           videoUrl: input.videoUrl ?? null,
           notes: input.notes ?? null,
@@ -358,6 +359,8 @@ export class TherapySessionService {
   ): Promise<TherapySessionRecord> {
     const existing = await this.getById(id);
     if (!existing) throw AppError.notFound('session');
+    if (input.expectedStatus && existing.status !== input.expectedStatus)
+      throw AppError.validation({}, 'Lịch hẹn đã thay đổi. Vui lòng tải lại.');
     if (Object.keys(input).length === 0) {
       throw AppError.validation({}, 'Không có trường nào để cập nhật');
     }

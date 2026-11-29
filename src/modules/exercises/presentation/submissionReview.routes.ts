@@ -50,6 +50,11 @@ export function submissionReviewRouter(db: Db): Router {
         .where(eq(exerciseFiles.exerciseId, exercise.id));
       res.set('Cache-Control', 'private, no-store');
       res.json({
+        assignment: {
+          title: exercise.title,
+          description: exercise.description,
+          dueDate: exercise.dueDate,
+        },
         rubric: rubric ? rubricSchema.parse(JSON.parse(rubric.criteria)) : [],
         files,
         versions: versions.map((v) => {
@@ -124,15 +129,13 @@ export function submissionReviewRouter(db: Db): Router {
             if (!file) throw AppError.forbidden('Tệp không thuộc bài làm này.');
           }
           const now = new Date().toISOString();
-          await tx
-            .insert(exerciseVersions)
-            .values({
-              id: randomUUID(),
-              exerciseId: exercise.id,
-              version: (latest?.version || 0) + 1,
-              answer: JSON.stringify(body),
-              submittedAt: now,
-            });
+          await tx.insert(exerciseVersions).values({
+            id: randomUUID(),
+            exerciseId: exercise.id,
+            version: (latest?.version || 0) + 1,
+            answer: JSON.stringify(body),
+            submittedAt: now,
+          });
           await tx
             .update(exercises)
             .set({
