@@ -196,6 +196,22 @@ export function createExercisesRouter(db: Db): Router {
           ? await service.submit(id, req.user!.id, body.answer)
           : await service.submitAsStaff(id, body.answer);
 
+      if (req.user!.role === 'client' && exercise.counselorId) {
+        try {
+          await new NotificationService(db).dispatch('exercise_submitted', {
+            userId: exercise.counselorId,
+            actorId: req.user!.id,
+            actionUrl: `/therapist/assignments?exerciseId=${encodeURIComponent(exercise.id)}`,
+            data: {
+              exerciseId: exercise.id,
+              exerciseTitle: exercise.title,
+              clientId: exercise.clientId,
+            },
+          });
+        } catch (err) {
+          logger.error({ err, exerciseId: exercise.id }, 'Submission notification failed');
+        }
+      }
       res.json(exercise);
     }),
   );

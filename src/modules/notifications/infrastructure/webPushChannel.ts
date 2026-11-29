@@ -122,6 +122,7 @@ function getPushTitle(event: NotificationEvent): string {
     connection_declined: 'Yêu cầu chưa được chấp nhận',
     session_proposed: 'Đề xuất lịch hẹn',
     session_confirmed: 'Buổi hẹn đã xác nhận',
+    exercise_submitted: 'Thân chủ vừa nộp hoặc cập nhật bài tập',
     exercise_assigned: 'Bạn có bài tập mới',
     exercise_due_soon: 'Bài tập sắp đến hạn nộp',
     curriculum_invited: 'Lời mời tham gia chương trình điều trị',
@@ -140,6 +141,8 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
   const d = ctx.data;
   const safe = (k: string): string => (d[k] != null ? String(d[k]) : '');
   switch (event) {
+    case 'exercise_submitted':
+      return `${safe('exerciseTitle')}: thân chủ vừa gửi bài làm. Mở để xem bản mới nhất.`;
     case 'exercise_assigned':
       return 'Tham vấn viên vừa giao bài tập. Mở ứng dụng để xem tài liệu và hướng dẫn.';
     case 'exercise_due_soon':

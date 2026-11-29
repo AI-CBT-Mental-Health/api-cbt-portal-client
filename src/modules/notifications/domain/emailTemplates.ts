@@ -59,6 +59,14 @@ const TEMPLATES: Record<
   NotificationEvent,
   { subject: string; body: (ctx: NotificationContext) => string }
 > = {
+  exercise_submitted: {
+    subject: 'Thân chủ vừa nộp hoặc cập nhật bài tập',
+    body: (ctx) =>
+      WRAPPER(
+        'Bài tập vừa được nộp',
+        `<p>Thân chủ vừa nộp bài hoặc gửi bản thay thế. Mở bài nộp để xem nội dung và phản hồi.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem bài nộp') : ''}`,
+      ),
+  },
   exercise_assigned: {
     subject: 'Bạn có bài tập mới',
     body: (ctx) =>

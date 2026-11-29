@@ -3,7 +3,8 @@ import { Document, Packer, Paragraph } from 'docx';
 import ExcelJS from 'exceljs';
 import pptxgen from 'pptxgenjs';
 import PDFDocument from 'pdfkit';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { NotificationService } from '../../src/modules/notifications/domain/notificationService.js';
 import express from 'express';
 import request from 'supertest';
 import { eq, inArray } from 'drizzle-orm';
@@ -15,6 +16,8 @@ import {
   exerciseFiles,
   exerciseVersions,
   exerciseRubrics,
+  notificationPreferences,
+  notificationLogs,
 } from '../../src/database/drizzle/schema.js';
 import { createExercisesRouter } from '../../src/modules/exercises/presentation/exercises.routes.js';
 import { signAccessToken } from '../../src/modules/auth/domain/token.js';
@@ -59,6 +62,12 @@ describe('private versioned homework and published feedback', () => {
       await db.delete(exerciseVersions).where(eq(exerciseVersions.exerciseId, exerciseId));
       await db.delete(exerciseRubrics).where(eq(exerciseRubrics.exerciseId, exerciseId));
       await db.delete(exercises).where(eq(exercises.id, exerciseId));
+      await db
+        .delete(notificationLogs)
+        .where(inArray(notificationLogs.userId, [clientId, therapistId, strangerId]));
+      await db
+        .delete(notificationPreferences)
+        .where(inArray(notificationPreferences.userId, [clientId, therapistId, strangerId]));
       await db.delete(users).where(inArray(users.id, [clientId, therapistId, strangerId]));
     }
     await closeDatabase();
@@ -198,6 +207,9 @@ describe('private versioned homework and published feedback', () => {
     }
   });
   it('submits files, hides a draft, requests revision and preserves both versions', async () => {
+    const notify = vi
+      .spyOn(NotificationService.prototype, 'dispatch')
+      .mockResolvedValue({} as never);
     const endpoint = `/exercises/${exerciseId}/work`;
     const submit = () =>
       request(app)
@@ -244,5 +256,15 @@ describe('private versioned homework and published feedback', () => {
     expect(withdrawn.body.versions).toHaveLength(0);
     expect(withdrawn.body.assignment.status).toBe('assigned');
     expect(withdrawn.body.assignment.answer).toBeNull();
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(notify).toHaveBeenCalledWith(
+      'exercise_submitted',
+      expect.objectContaining({
+        userId: therapistId,
+        actorId: clientId,
+        actionUrl: `/therapist/assignments?exerciseId=${exerciseId}`,
+      }),
+    );
+    notify.mockRestore();
   });
 });

@@ -4,6 +4,7 @@ import { renderEmail } from '../../src/modules/notifications/domain/emailTemplat
 
 describe('learning notifications', () => {
   it.each([
+    'exercise_submitted',
     'exercise_assigned',
     'exercise_due_soon',
     'curriculum_updated',

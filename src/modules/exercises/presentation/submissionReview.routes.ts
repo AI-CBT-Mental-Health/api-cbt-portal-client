@@ -22,6 +22,8 @@ import { requireAuth } from '../../auth/presentation/middleware.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { AppError } from '../../../core/errors/AppError.js';
+import { logger } from '../../../core/logger/logger.js';
+import { NotificationService } from '../../notifications/domain/notificationService.js';
 
 export function submissionReviewRouter(db: Db): Router {
   const router = Router();
@@ -149,6 +151,22 @@ export function submissionReviewRouter(db: Db): Router {
         },
         { isolationLevel: 'serializable' },
       );
+      if (exercise.counselorId) {
+        try {
+          await new NotificationService(db).dispatch('exercise_submitted', {
+            userId: exercise.counselorId,
+            actorId: req.user!.id,
+            actionUrl: `/therapist/assignments?exerciseId=${encodeURIComponent(exercise.id)}`,
+            data: {
+              exerciseId: exercise.id,
+              exerciseTitle: exercise.title,
+              clientId: exercise.clientId,
+            },
+          });
+        } catch (err) {
+          logger.error({ err, exerciseId: exercise.id }, 'Submission notification failed');
+        }
+      }
       res.status(201).json({ submitted: true });
     }),
   );
