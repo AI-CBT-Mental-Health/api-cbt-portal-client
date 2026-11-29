@@ -65,10 +65,10 @@ export interface CreateRequestInput {
  */
 export function assertCanCreateRequest(input: CreateRequestInput): string | null {
   if (input.clientId === input.counselorId) {
-    return 'Khong the gui yeu cau cho chinh minh';
+    return 'Không thể gửi yêu cầu cho chính mình';
   }
   if (input.currentAssignedCounselorId === input.counselorId) {
-    return `Counselor nay da la counselor hien tai cua ban (${input.counselorId}). Khong can gui yeu cau moi.`;
+    return `Tham vấn viên này đang phụ trách bạn (${input.counselorId}). Không cần gửi yêu cầu mới.`;
   }
   const history = input.existingRequests ?? [];
   if (
@@ -88,7 +88,7 @@ export function assertCanCreateRequest(input: CreateRequestInput): string | null
     return 'Bạn có thể gửi lại sau 24 giờ kể từ khi yêu cầu bị từ chối. Hãy xem lý do từ chối trước khi gửi lại.';
   }
   if (input.currentPendingCount >= MAX_PENDING_PER_CLIENT) {
-    return `Ban da co ${input.currentPendingCount} yeu cau dang cho phan hoi (toi da ${MAX_PENDING_PER_CLIENT})`;
+    return `Bạn đã có ${input.currentPendingCount} yêu cầu đang chờ phản hồi (tối đa ${MAX_PENDING_PER_CLIENT})`;
   }
   return null;
 }
@@ -100,13 +100,13 @@ export function assertCanCreateRequest(input: CreateRequestInput): string | null
 export function assertCanRespond(
   request: ConnectionRequestLike,
   actorId: string,
-  action: 'accept' | 'decline',
+  _action: 'accept' | 'decline',
 ): string | null {
   if (request.counselorId !== actorId) {
-    return `Chi counselor trong yeu cau moi duoc ${action}`;
+    return `Chỉ tham vấn viên trong yêu cầu mới được thực hiện thao tác này`;
   }
   if (request.status !== 'pending') {
-    return `Yeu cau khong o trang thai pending (hien tai: ${request.status})`;
+    return `Yêu cầu không ở trạng thái chờ xử lý.`;
   }
   return null;
 }
@@ -141,7 +141,7 @@ export function assertCanSupervisorReview(
   actor: { id: string; role: 'client' | 'therapist' | 'supervisor' | 'admin' },
 ): string | null {
   if (actor.role !== 'supervisor' && actor.role !== 'admin') {
-    return 'Chi giám sát viên hoặc admin mới duyệt được yêu cầu kết nối';
+    return 'Chỉ giám sát viên hoặc quản trị viên mới duyệt được yêu cầu kết nối';
   }
   if (request.status !== 'pending') {
     return `Yêu cầu không ở trạng thái chờ duyệt (hiện tại: ${request.status})`;
@@ -221,10 +221,10 @@ export function assertCounselorCannotSelfAccept(
  */
 export function assertCanCancel(request: ConnectionRequestLike, actorId: string): string | null {
   if (request.clientId !== actorId) {
-    return 'Chi nguoi gui yeu cau moi duoc huy';
+    return 'Chỉ người gửi yêu cầu mới được hủy';
   }
   if (request.status !== 'pending') {
-    return `Yeu cau khong o trang thai pending (hien tai: ${request.status})`;
+    return `Yêu cầu không ở trạng thái chờ xử lý.`;
   }
   return null;
 }
@@ -244,16 +244,16 @@ export function assertCanTerminate(
   actorRole: 'client' | 'therapist' | 'supervisor' | 'admin',
 ): string | null {
   if (request.status !== 'accepted') {
-    return `Yeu cau phai o trang thai accepted de terminate (hien tai: ${request.status})`;
+    return `Yêu cầu phải ở trạng thái đã chấp nhận để kết thúc`;
   }
   if (actorRole === 'client' && request.clientId !== actorId) {
-    return 'Chi nguoi gui yeu cau moi duoc terminate';
+    return 'Chỉ người gửi yêu cầu mới được kết thúc';
   }
   if (
     (actorRole === 'therapist' || actorRole === 'supervisor' || actorRole === 'admin') &&
     request.counselorId !== actorId
   ) {
-    return 'Chi counselor trong yeu cau moi duoc terminate';
+    return 'Chỉ tham vấn viên trong yêu cầu mới được kết thúc';
   }
   return null;
 }

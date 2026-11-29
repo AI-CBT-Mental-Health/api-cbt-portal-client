@@ -72,7 +72,7 @@ export class SessionStudyService {
         ['active', 'completed', 'paused', ...(readOnly ? ['dropped'] : [])].includes(r.status),
       )
     ) {
-      throw AppError.forbidden('Ban chua duoc giao chuong trinh nay');
+      throw AppError.forbidden('Bạn chưa được giao chương trình này');
     }
   }
 

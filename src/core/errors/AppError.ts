@@ -43,22 +43,22 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
 };
 
 const DEFAULT_MESSAGE: Record<ErrorCode, string> = {
-  VALIDATION_ERROR: 'Du lieu gui len khong hop le',
-  UNAUTHENTICATED: 'Chua dang nhap hoac phien da het han',
-  INVALID_CREDENTIALS: 'Email hoac mat khau khong dung',
-  TOKEN_EXPIRED: 'Phien dang nhap da het han, vui long dang nhap lai',
-  FORBIDDEN: 'Ban khong co quyen thuc hien thao tac nay',
-  NOT_FOUND: 'Khong tim thay du lieu',
-  CONFLICT: 'Du lieu da ton tai',
-  ACCOUNT_LOCKED: 'Tai khoan dang bi khoa tam thoi do dang nhap sai nhieu lan',
-  ACCOUNT_INACTIVE: 'Tai khoan da bi vo hieu hoa',
-  RATE_LIMITED: 'Ban thao tac qua nhanh, vui long thu lai sau',
-  PAYLOAD_TOO_LARGE: 'Du lieu gui len qua lon',
-  INTERNAL_ERROR: 'Da co loi xay ra, vui long thu lai',
-  DATABASE_ERROR: 'Loi truy van co so du lieu',
-  CRITICAL_RISK: 'Phat hien nguy co tram cam nghiem trong, can xu ly khan cap',
-  INVALID_STATE_TRANSITION: 'Trang thai hien tai khong cho phep thao tac nay',
-  ENCRYPTION_REQUIRED: 'Can ma hoa dau cuoi — hai ben da thiet lap khoa',
+  VALIDATION_ERROR: 'Dữ liệu gửi lên không hợp lệ',
+  UNAUTHENTICATED: 'Chưa đăng nhập hoặc phiên đã hết hạn',
+  INVALID_CREDENTIALS: 'Email hoặc mật khẩu không đúng',
+  TOKEN_EXPIRED: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại',
+  FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này',
+  NOT_FOUND: 'Không tìm thấy dữ liệu',
+  CONFLICT: 'Dữ liệu đã tồn tại',
+  ACCOUNT_LOCKED: 'Tài khoản đang bị khóa tạm thời do đăng nhập sai nhiều lần',
+  ACCOUNT_INACTIVE: 'Tài khoản đã bị vô hiệu hóa',
+  RATE_LIMITED: 'Bạn thao tác quá nhanh, vui lòng thử lại sau',
+  PAYLOAD_TOO_LARGE: 'Dữ liệu gửi lên quá lớn',
+  INTERNAL_ERROR: 'Đã có lỗi xảy ra, vui lòng thử lại',
+  DATABASE_ERROR: 'Lỗi truy vấn cơ sở dữ liệu',
+  CRITICAL_RISK: 'Phát hiện nguy cơ trầm cảm nghiêm trọng, cần xử lý khẩn cấp',
+  INVALID_STATE_TRANSITION: 'Trạng thái hiện tại không cho phép thao tác này',
+  ENCRYPTION_REQUIRED: 'Cần mã hóa đầu cuối — hai bên đã thiết lập khóa',
 };
 
 export interface AppErrorOptions {
@@ -91,8 +91,8 @@ export class AppError extends Error {
     Error.captureStackTrace(this, AppError);
   }
 
-  static notFound(resource = 'Du lieu'): AppError {
-    return new AppError(ERROR_CODES.NOT_FOUND, `Khong tim thay ${resource}`);
+  static notFound(resource = 'Dữ liệu'): AppError {
+    return new AppError(ERROR_CODES.NOT_FOUND, `Không tìm thấy ${resource}`);
   }
 
   static validation(details: unknown, message?: string): AppError {

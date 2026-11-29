@@ -52,7 +52,7 @@ const assignSchema = z
     allowLateSubmission: z.boolean().optional(),
   })
   .refine((b) => b.clientId || b.clientIds, {
-    message: 'Can it nhat clientId hoac clientIds',
+    message: 'Cần chọn ít nhất một thân chủ',
     path: ['clientId'],
   });
 

@@ -76,7 +76,7 @@ export function validateCurriculumForClient(
   const warnings: string[] = [];
 
   if (client?.hasCrisis) {
-    reasons.push('Client dang trong tinh trang khung hoang. Can giao thoa ke hoach an toan truoc.');
+    reasons.push('Thân chủ đang trong tình trạng khủng hoảng. Cần thống nhất kế hoạch an toàn trước.');
   }
 
   const clientSeverity =
@@ -94,15 +94,15 @@ export function validateCurriculumForClient(
     client.populations.length > 0 &&
     !populationMatches(client.populations, curriculum.populationSuitability)
   ) {
-    reasons.push('Client khong thuoc nhom doi tuong phu hop cua curriculum.');
+    reasons.push('Thân chủ không thuộc nhóm đối tượng phù hợp của chương trình.');
   }
 
   if (client?.hasSubstanceAbuse) {
-    warnings.push('Client co van de su dung chat kich thich. Can nhac curriculum chuyen biet.');
+    warnings.push('Thân chủ có vấn đề sử dụng chất kích thích. Cân nhắc chương trình chuyên biệt.');
   }
   if (client?.hasAxisII) {
     warnings.push(
-      'Client co dau hieu roi loan nhan cach (Axis II). Brief CBT co the can dieu chinh.',
+      'Thân chủ có dấu hiệu rối loạn nhân cách (trục II). CBT ngắn hạn có thể cần điều chỉnh.',
     );
   }
 
@@ -199,13 +199,13 @@ export function nextSessionAfter(
   if (!nextSession) {
     return {
       nextSession: curriculum.sessionCount,
-      reason: 'Tat ca sessions da hoan thanh. Co the chuyen sang Self-Management Sessions.',
+      reason: 'Tất cả các buổi đã hoàn thành. Có thể chuyển sang các buổi tự quản lý.',
     };
   }
 
   return {
     nextSession: nextSession.number,
-    reason: `Buoi ${nextSession.number} - ${nextSession.title}`,
+    reason: `Buổi ${nextSession.number} - ${nextSession.title}`,
   };
 }
 
@@ -278,22 +278,22 @@ export function recommendSessionCount(
   switch (severity) {
     case 'minimal':
     case 'mild':
-      return { recommended: 4, min: 4, max: 6, reason: 'Muc do nhe: 4-6 buoi la du' };
+      return { recommended: 4, min: 4, max: 6, reason: 'Mức độ nhẹ: 4–6 buổi là đủ' };
     case 'moderate':
       return {
         recommended: 8,
         min: 6,
         max: 8,
-        reason: 'Muc do trung binh: 6-8 buoi theo mo hinh Brief CBT',
+        reason: 'Mức độ trung bình: 6–8 buổi theo mô hình CBT ngắn hạn',
       };
     case 'moderately-severe':
-      return { recommended: 10, min: 8, max: 12, reason: 'Muc do trung binh nang: 8-12 buoi' };
+      return { recommended: 10, min: 8, max: 12, reason: 'Mức độ trung bình nặng: 8–12 buổi' };
     case 'severe':
       return {
         recommended: 12,
         min: 10,
         max: 14,
-        reason: 'Muc do nang: 10-14 buoi + can nhac dung thuoc',
+        reason: 'Mức độ nặng: 10–14 buổi và cân nhắc dùng thuốc',
       };
   }
 }

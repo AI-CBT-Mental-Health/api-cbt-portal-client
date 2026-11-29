@@ -38,8 +38,8 @@ const ACTION_BUTTON = (url: string, label: string): string =>
 
 const FOOTER = `
 <p style="color:#9ca3af;font-size:12px;margin-top:32px;border-top:1px solid #e5e7eb;padding-top:16px">
-  Ban nhan email nay vi co tai khoan MIND.<br/>
-  Thay doi tuy chinh thong bao: <a href="{{actionUrl}}" style="color:#2563eb">Cai dat notification</a>
+  Bạn nhận email này vì có tài khoản MIND.<br/>
+  Thay đổi tùy chỉnh thông báo: <a href="{{actionUrl}}" style="color:#2563eb">Cài đặt thông báo</a>
 </p>`;
 
 const WRAPPER = (title: string, body: string): string => `
@@ -64,51 +64,51 @@ const TEMPLATES: Record<
     body: () => WRAPPER('Chương trình đã hủy', '<p>Mở ứng dụng để xem thông tin.</p>'),
   },
   connection_request_new: {
-    subject: 'Yeu cau ket noi moi tu {{actorName}}',
+    subject: 'Yêu cầu kết nối mới từ {{actorName}}',
     body: (ctx) =>
       WRAPPER(
-        'Yeu cau ket moi',
-        `<p>Xin chao <strong>{{counselorName}}</strong>,</p>
-        <p><strong>{{actorName}}</strong> vua gui yeu cau ket noi toi ban.</p>
-        <p>Hay vao dashboard de xem chi tiet va phan hoi.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem yeu cau') : ''}`,
+        'Yêu cầu kết nối mới',
+        `<p>Xin chào <strong>{{counselorName}}</strong>,</p>
+        <p><strong>{{actorName}}</strong> vừa gửi yêu cầu kết nối tới bạn.</p>
+        <p>Hãy vào trang tổng quan để xem chi tiết và phản hồi.</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem yêu cầu') : ''}`,
       ),
   },
 
   connection_accepted: {
-    subject: '{{counselorName}} da chap nhan ket noi',
+    subject: '{{counselorName}} đã chấp nhận kết nối',
     body: (ctx) =>
       WRAPPER(
-        'Chap nhan ket noi',
-        `<p>Xin chao <strong>{{clientName}}</strong>,</p>
-        <p>Chuc mung! Tham van vien <strong>{{counselorName}}</strong> da chap nhan yeu cau ket noi cua ban.</p>
-        <p>Ban co the bat dau trao doi qua chat hoac hen lich buoi hop.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mo cuoc tro chuyen') : ''}`,
+        'Chấp nhận kết nối',
+        `<p>Xin chào <strong>{{clientName}}</strong>,</p>
+        <p>Chúc mừng! Tham vấn viên <strong>{{counselorName}}</strong> đã chấp nhận yêu cầu kết nối của bạn.</p>
+        <p>Bạn có thể bắt đầu trao đổi qua tin nhắn hoặc đặt lịch hẹn.</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở cuộc trò chuyện') : ''}`,
       ),
   },
 
   connection_declined: {
-    subject: 'Yeu cau ket noi chua duoc chap nhan',
+    subject: 'Yêu cầu kết nối chưa được chấp nhận',
     body: (ctx) =>
       WRAPPER(
-        'Yeu cau chua duoc chap nhan',
-        `<p>Xin chao <strong>{{clientName}}</strong>,</p>
-        <p>Tham van vien <strong>{{counselorName}}</strong> hien khong the nhan yeu cau cua ban.</p>
+        'Yêu cầu chưa được chấp nhận',
+        `<p>Xin chào <strong>{{clientName}}</strong>,</p>
+        <p>Tham vấn viên <strong>{{counselorName}}</strong> hiện không thể nhận yêu cầu của bạn.</p>
         {{reason}}
-        <p>Ban co the chon tham van vien khac trong danh sach xep hang.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem tham van vien khac') : ''}`,
+        <p>Bạn có thể chọn tham vấn viên khác trong danh sách gợi ý.</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem tham vấn viên khác') : ''}`,
       ),
   },
 
   session_proposed: {
-    subject: 'Lich buoi hop da duoc de xuat - {{proposedAt}}',
+    subject: 'Lịch hẹn đã được đề xuất - {{proposedAt}}',
     body: (ctx) =>
       WRAPPER(
-        'De xuat lich buoi hop',
-        `<p>Xin chao <strong>{{recipientName}}</strong>,</p>
-        <p>Buoi hop <strong>{{sessionType}}</strong> da duoc de xuat vao <strong>{{proposedAt}}</strong>.</p>
-        <p>Vui long xac nhan hoac de xuat lich khac.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem chi tiet') : ''}`,
+        'Đề xuất lịch hẹn',
+        `<p>Xin chào <strong>{{recipientName}}</strong>,</p>
+        <p>Buổi hẹn <strong>{{sessionType}}</strong> đã được đề xuất vào <strong>{{proposedAt}}</strong>.</p>
+        <p>Vui lòng xác nhận hoặc đề xuất lịch khác.</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem chi tiết') : ''}`,
       ),
   },
 
@@ -121,78 +121,78 @@ const TEMPLATES: Record<
       ),
   },
   session_confirmed: {
-    subject: 'Buoi hop da xac nhan - {{proposedAt}}',
+    subject: 'Buổi hẹn đã xác nhận - {{proposedAt}}',
     body: (ctx) =>
       WRAPPER(
-        'Buoi hop da xac nhan',
-        `<p>Xin chao <strong>{{recipientName}}</strong>,</p>
-        <p>Buoi hop <strong>{{sessionType}}</strong> da duoc ca hai ben xac nhan:</p>
+        'Buổi hẹn đã xác nhận',
+        `<p>Xin chào <strong>{{recipientName}}</strong>,</p>
+        <p>Buổi hẹn <strong>{{sessionType}}</strong> đã được cả hai bên xác nhận:</p>
         <p style="background:#f3f4f6;padding:16px;border-radius:6px;margin:16px 0">
-          <strong>Thoi gian:</strong> {{proposedAt}}<br/>
-          <strong>Tham van vien:</strong> {{counselorName}}<br/>
-          <strong>Hinh thuc:</strong> {{format}}
+          <strong>Thời gian:</strong> {{proposedAt}}<br/>
+          <strong>Tham vấn viên:</strong> {{counselorName}}<br/>
+          <strong>Hình thức:</strong> {{format}}
         </p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem chi tiet') : ''}`,
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem chi tiết') : ''}`,
       ),
   },
 
   session_reminder_1h: {
-    subject: '[Nhac nho] Buoi hop sau 1 gio - {{proposedAt}}',
+    subject: '[Nhắc nhở] Buổi hẹn sau 1 giờ - {{proposedAt}}',
     body: (ctx) =>
       WRAPPER(
-        'Buoi hop trong 1 gio nua',
-        `<p>Xin chao <strong>{{recipientName}}</strong>,</p>
-        <p>Buoi hop cua ban se bat dau luc <strong>{{proposedAt}}</strong> (khoang 1 gio nua).</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mo session room') : ''}`,
+        'Buổi hẹn trong 1 giờ nữa',
+        `<p>Xin chào <strong>{{recipientName}}</strong>,</p>
+        <p>Buổi hẹn của bạn sẽ bắt đầu lúc <strong>{{proposedAt}}</strong> (khoảng 1 giờ nữa).</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở phòng tham vấn') : ''}`,
       ),
   },
 
   session_reminder_15m: {
-    subject: '[KHAN] Buoi hop sau 15 phut',
+    subject: '[Sắp bắt đầu] Buổi hẹn sau 15 phút',
     body: (ctx) =>
       WRAPPER(
-        'Buoi hop trong 15 phut',
-        `<p style="color:#dc2626;font-weight:600">Buoi hop cua ban sap bat dau!</p>
-        <p><strong>{{recipientName}}</strong>, buoi hop voi <strong>{{counterpartName}}</strong> se bat dau luc <strong>{{proposedAt}}</strong>.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Vao phong ngay') : ''}`,
+        'Buổi hẹn trong 15 phút',
+        `<p style="color:#dc2626;font-weight:600">Buổi hẹn của bạn sắp bắt đầu!</p>
+        <p><strong>{{recipientName}}</strong>, buổi hẹn với <strong>{{counterpartName}}</strong> sẽ bắt đầu lúc <strong>{{proposedAt}}</strong>.</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Vào phòng ngay') : ''}`,
       ),
   },
 
   chat_message_new: {
-    subject: 'Tin nhan moi tu {{senderName}}',
+    subject: 'Tin nhắn mới từ {{senderName}}',
     body: (ctx) =>
       WRAPPER(
-        'Tin nhan moi',
-        `<p>Xin chao <strong>{{recipientName}}</strong>,</p>
-        <p>Ban co tin nhan moi tu <strong>{{senderName}}</strong> trong cuoc tro chuyen an danh.</p>
+        'Tin nhắn mới',
+        `<p>Xin chào <strong>{{recipientName}}</strong>,</p>
+        <p>Bạn có tin nhắn mới từ <strong>{{senderName}}</strong> trong cuộc trò chuyện ẩn danh.</p>
         <p style="background:#f3f4f6;padding:12px;border-radius:6px;color:#6b7280;font-style:italic">
           {{preview}}
         </p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem tin nhan') : ''}`,
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem tin nhắn') : ''}`,
       ),
   },
 
   crisis_alert: {
-    subject: '[KHAN CAP] Canh bao khu hoang - {{clientName}}',
+    subject: '[KHẨN CẤP] Cảnh báo khủng hoảng - {{clientName}}',
     body: (ctx) =>
       WRAPPER(
-        'Canh bao khu hoang',
-        `<p style="color:#dc2626;font-size:18px;font-weight:600">Co canh bao khu hoang moi!</p>
-        <p>He thong phat hien <strong>{{clientName}}</strong> co dau hieu tu sat / khu hoang nghiem trong.</p>
-        <p>Hanh dong ngay: review alert, lien he client, kich hoat safety plan neu can.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xu ly canh bao') : ''}`,
+        'Cảnh báo khủng hoảng',
+        `<p style="color:#dc2626;font-size:18px;font-weight:600">Có cảnh báo khủng hoảng mới!</p>
+        <p>Hệ thống phát hiện <strong>{{clientName}}</strong> có dấu hiệu tự sát / khủng hoảng nghiêm trọng.</p>
+        <p>Hành động ngay: xác minh cảnh báo, liên hệ thân chủ, kích hoạt kế hoạch an toàn nếu cần.</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xử lý cảnh báo') : ''}`,
       ),
   },
 
   crypto_setup_required: {
-    subject: 'Thiet lap ma hoa E2E cho chat',
+    subject: 'Thiết lập mã hóa đầu cuối cho tin nhắn',
     body: (ctx) =>
       WRAPPER(
-        'Thiet lap ma hoa E2E',
-        `<p>Xin chao <strong>{{counselorName}}</strong>,</p>
-        <p>De chat voi benh nhan duoc ma hoa end-to-end, ban can thiet lap key encryption trong lan dang nhap dau tien.</p>
-        <p>Quy trinh chi mat 2 phut, can 1 passphrase va 12 tu du phong.</p>
-        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Thiet lap ngay') : ''}`,
+        'Thiết lập mã hóa đầu cuối',
+        `<p>Xin chào <strong>{{counselorName}}</strong>,</p>
+        <p>Để trao đổi với thân chủ qua tin nhắn mã hóa đầu cuối, bạn cần thiết lập khóa mã hóa trong lần đăng nhập đầu tiên.</p>
+        <p>Quy trình chỉ mất 2 phút, cần một cụm mật khẩu và 12 từ dự phòng.</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Thiết lập ngay') : ''}`,
       ),
   },
 };

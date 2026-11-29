@@ -103,7 +103,7 @@ export function createAuthRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const refreshToken = readRefreshCookie(req);
       if (!refreshToken) {
-        throw new AppError(ERROR_CODES.UNAUTHENTICATED, 'Khong co phien dang nhap');
+        throw new AppError(ERROR_CODES.UNAUTHENTICATED, 'Không có phiên đăng nhập');
       }
 
       const result = await service.refresh(refreshToken, contextFrom(req));

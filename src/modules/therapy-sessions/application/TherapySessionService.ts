@@ -359,7 +359,7 @@ export class TherapySessionService {
     const existing = await this.getById(id);
     if (!existing) throw AppError.notFound('session');
     if (Object.keys(input).length === 0) {
-      throw AppError.validation({}, 'Khong co truong nao de cap nhat');
+      throw AppError.validation({}, 'Không có trường nào để cập nhật');
     }
 
     if (

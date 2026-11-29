@@ -218,7 +218,7 @@ export class ExerciseService {
     const existing = await this.getById(id);
     if (!existing) throw AppError.notFound('exercise');
     if (existing.clientId !== clientId) {
-      throw AppError.forbidden('Ban chi duoc nop bai cua chinh minh');
+      throw AppError.forbidden('Bạn chỉ được nộp bài của chính mình');
     }
 
     return this.markSubmitted(id, answer);

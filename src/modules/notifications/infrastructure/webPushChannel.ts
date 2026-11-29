@@ -117,16 +117,16 @@ function getPushTitle(event: NotificationEvent): string {
   const map: Record<NotificationEvent, string> = {
     enrollment_cancelled: 'Chương trình đã hủy',
     session_cancelled: 'Lịch hẹn đã hủy',
-    connection_request_new: 'Yeu cau ket noi moi',
-    connection_accepted: 'Chap nhan ket noi',
-    connection_declined: 'Yeu cau chua duoc chap nhan',
-    session_proposed: 'De xuat lich buoi hop',
-    session_confirmed: 'Buoi hop da xac nhan',
-    session_reminder_1h: 'Buoi hop trong 1 gio',
-    session_reminder_15m: 'Buoi hop trong 15 phut',
-    chat_message_new: 'Tin nhan moi',
-    crisis_alert: 'Canh bao khu hoang',
-    crypto_setup_required: 'Thiet lap E2E encryption',
+    connection_request_new: 'Yêu cầu kết nối mới',
+    connection_accepted: 'Chấp nhận kết nối',
+    connection_declined: 'Yêu cầu chưa được chấp nhận',
+    session_proposed: 'Đề xuất lịch hẹn',
+    session_confirmed: 'Buổi hẹn đã xác nhận',
+    session_reminder_1h: 'Buổi hẹn trong 1 giờ',
+    session_reminder_15m: 'Buổi hẹn trong 15 phút',
+    chat_message_new: 'Tin nhắn mới',
+    crisis_alert: 'Cảnh báo khủng hoảng',
+    crypto_setup_required: 'Thiết lập mã hóa đầu cuối',
   };
   return map[event];
 }
@@ -140,24 +140,24 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
     case 'enrollment_cancelled':
       return 'Mở ứng dụng để xem thông tin chương trình.';
     case 'connection_request_new':
-      return `${safe('actorName')} vua gui yeu cau ket noi.`;
+      return `${safe('actorName')} vừa gửi yêu cầu kết nối.`;
     case 'connection_accepted':
-      return `${safe('counselorName')} da chap nhan ket noi.`;
+      return `${safe('counselorName')} đã chấp nhận kết nối.`;
     case 'connection_declined':
-      return `Yeu cau den ${safe('counselorName')} chua duoc chap nhan.`;
+      return `Yêu cầu đến ${safe('counselorName')} chưa được chấp nhận.`;
     case 'session_proposed':
-      return `Buoi hop de xuat luc ${safe('proposedAt')}.`;
+      return `Buổi hẹn đề xuất lúc ${safe('proposedAt')}.`;
     case 'session_confirmed':
-      return `Buoi hop da xac nhan luc ${safe('proposedAt')}.`;
+      return `Buổi hẹn đã xác nhận lúc ${safe('proposedAt')}.`;
     case 'session_reminder_1h':
-      return `Buoi hop se bat dau sau khoang 1 gio.`;
+      return `Buổi hẹn sẽ bắt đầu sau khoảng 1 giờ.`;
     case 'session_reminder_15m':
-      return `Buoi hop sap bat dau - vao phong ngay!`;
+      return `Buổi hẹn sắp bắt đầu — vào phòng ngay!`;
     case 'chat_message_new':
       return `${safe('senderName')}: ${safe('preview')}`;
     case 'crisis_alert':
-      return `Canh bao khu hoang tu ${safe('clientName')}. Xu ly ngay!`;
+      return `Cảnh báo khủng hoảng từ ${safe('clientName')}. Xử lý ngay!`;
     case 'crypto_setup_required':
-      return 'Thiet lap E2E de chat voi benh nhan.';
+      return 'Thiết lập mã hóa đầu cuối để nhắn tin với thân chủ.';
   }
 }

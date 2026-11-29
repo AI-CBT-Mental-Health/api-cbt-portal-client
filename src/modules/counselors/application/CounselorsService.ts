@@ -388,7 +388,7 @@ export class CounselorsService {
     const profilePatch = definedOnly(input.profilePatch);
 
     if (Object.keys(userPatch).length === 0 && Object.keys(profilePatch).length === 0) {
-      throw AppError.validation({}, 'Khong co truong nao de cap nhat');
+      throw AppError.validation({}, 'Không có trường nào để cập nhật');
     }
 
     const now = new Date().toISOString();

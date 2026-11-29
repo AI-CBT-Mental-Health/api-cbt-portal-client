@@ -143,7 +143,10 @@ export class ClientsService {
 
     // Therapist KHÔNG thể claim chính mình.
     if (actor.role === 'therapist' && actor.id === clientId) {
-      throw new AppError(ERROR_CODES.FORBIDDEN, 'Therapist khong the claim chinh minh');
+      throw new AppError(
+        ERROR_CODES.FORBIDDEN,
+        'Tham vấn viên không thể nhận chính mình làm thân chủ',
+      );
     }
 
     const pending = await this.listPendingRequests(clientId);

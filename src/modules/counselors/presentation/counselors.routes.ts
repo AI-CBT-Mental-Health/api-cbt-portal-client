@@ -479,7 +479,7 @@ export function createCounselorsRouter(db: Db): Router {
       if (!user) throw AppError.forbidden();
 
       if (user.role === 'therapist' && user.id !== targetId) {
-        throw AppError.forbidden('Chi sua duoc ho so cua chinh minh');
+        throw AppError.forbidden('Chỉ được sửa hồ sơ của chính mình');
       }
 
       // Route doc nhan `userId` (id ma FE gui trong URL). Route ghi lai dung

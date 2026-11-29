@@ -227,7 +227,7 @@ const CONTENT_TABLES: Record<TableName, ContentTableSpec> = {
     key: 'articles',
     create: z
       .object({
-        category: z.string().max(100).default('Tong quat'),
+        category: z.string().max(100).default('Tổng quát'),
         title: z.string().min(1).max(500),
         excerpt: z.string().max(2000).nullable().optional(),
         author: z.string().max(255).nullable().optional(),
@@ -509,7 +509,7 @@ export function createContentAdminRouter(db: Db): Router {
   // `.min(1)` chan ids = [] (no-op, gay SQL `IN ()` invalid) va ids missing.
   const reorderSchema = z
     .object({
-      ids: z.array(z.string().min(1)).min(1, 'Danh sach id khong duoc rong'),
+      ids: z.array(z.string().min(1)).min(1, 'Danh sách mã định danh không được rỗng'),
     })
     .passthrough();
 
@@ -524,7 +524,7 @@ export function createContentAdminRouter(db: Db): Router {
    */
   const bulkDeleteSchema = z
     .object({
-      ids: z.array(z.string().min(1)).min(1, 'Danh sach id khong duoc rong').max(200),
+      ids: z.array(z.string().min(1)).min(1, 'Danh sách mã định danh không được rỗng').max(200),
     })
     .strict();
 
@@ -547,7 +547,7 @@ export function createContentAdminRouter(db: Db): Router {
         if (existing.length !== ids.length) {
           throw AppError.validation(
             { providedIds: ids, foundIds: existing.map((r) => r.id) },
-            'Mot so muc khong ton tai hoac da bi xoa',
+            'Một số mục không tồn tại hoặc đã bị xóa',
           );
         }
 
@@ -811,10 +811,10 @@ export function createContentAdminRouter(db: Db): Router {
   ): void => {
     const scope: 'global' | 'personal' = question.scope === 'global' ? 'global' : 'personal';
     if (scope === 'global' && actorRole !== 'admin') {
-      throw AppError.forbidden('Chi quan tri vien moi sua duoc kho cau hoi chung');
+      throw AppError.forbidden('Chỉ quản trị viên mới được sửa kho câu hỏi chung');
     }
     if (scope !== 'global' && question.createdBy && question.createdBy !== actorId) {
-      throw AppError.forbidden('Chi sua duoc cau hoi trong kho cua chinh minh');
+      throw AppError.forbidden('Chỉ được sửa câu hỏi trong kho của chính mình');
     }
   };
 

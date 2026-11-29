@@ -156,7 +156,7 @@ export class HandoutCatalogService {
     const handout = await this.findById(id);
     if (!handout) throw AppError.notFound('handout');
     if (handout.scope === 'personal' && handout.createdById !== actorId) {
-      throw AppError.forbidden('Ban khong co quyen xem handout ca nhan cua counselor khac');
+      throw AppError.forbidden('Bạn không có quyền xem bài tập cá nhân của tham vấn viên khác');
     }
     return handout;
   }
@@ -214,10 +214,10 @@ export class HandoutCatalogService {
     const existing = await this.findById(id);
     if (!existing) throw AppError.notFound('handout');
     if (existing.scope === 'global' && actorRole !== 'admin') {
-      throw AppError.forbidden('Chi admin moi sua duoc handout global');
+      throw AppError.forbidden('Chỉ quản trị viên mới được sửa bài tập dùng chung');
     }
     if (existing.scope === 'personal' && existing.createdById !== actorId) {
-      throw AppError.forbidden('Chi sua duoc handout ca nhan cua chinh minh');
+      throw AppError.forbidden('Chỉ được sửa bài tập cá nhân của chính mình');
     }
     if (patch.fields !== undefined) this.validateFields(patch.fields);
 
@@ -267,10 +267,10 @@ export class HandoutCatalogService {
     const existing = await this.findById(id);
     if (!existing) throw AppError.notFound('handout');
     if (existing.scope === 'global' && actorRole !== 'admin') {
-      throw AppError.forbidden('Chi admin moi xoa duoc handout global');
+      throw AppError.forbidden('Chỉ quản trị viên mới được xóa bài tập dùng chung');
     }
     if (existing.scope === 'personal' && existing.createdById !== actorId) {
-      throw AppError.forbidden('Chi xoa duoc handout ca nhan cua chinh minh');
+      throw AppError.forbidden('Chỉ được xóa bài tập cá nhân của chính mình');
     }
 
     // TypeORM `softRemove()` chỉ gán `deleted_at` (không xoá vật lý) — Drizzle
@@ -294,7 +294,7 @@ export class HandoutCatalogService {
   private validateFields(fields: HandoutFieldSchema[] | null | undefined): void {
     if (fields === null || fields === undefined) return;
     if (!Array.isArray(fields)) {
-      throw AppError.validation({ fields: typeof fields }, 'fields phai la mang');
+      throw AppError.validation({ fields: typeof fields }, 'Danh sách trường phải là mảng');
     }
     const allowedTypes = new Set([
       'text',
@@ -308,28 +308,28 @@ export class HandoutCatalogService {
     for (let i = 0; i < fields.length; i += 1) {
       const f = fields[i];
       if (!f || typeof f !== 'object') {
-        throw AppError.validation({ index: i }, `Field thu ${i} phai la object`);
+        throw AppError.validation({ index: i }, `Trường thứ ${i} phải là đối tượng`);
       }
       if (typeof f.id !== 'string' || f.id.length === 0) {
         throw AppError.validation(
           { index: i, id: f.id },
-          `Field ${i}: id phai la string khong rong`,
+          `Trường ${i}: mã định danh phải là chuỗi không rỗng`,
         );
       }
       if (typeof f.label !== 'string' || f.label.length === 0) {
         throw AppError.validation(
           { index: i, id: f.id },
-          `Field ${i}: label phai la string khong rong`,
+          `Trường ${i}: nhãn phải là chuỗi không rỗng`,
         );
       }
       if (typeof f.type !== 'string' || !allowedTypes.has(f.type)) {
         throw AppError.validation(
           { index: i, type: f.type, allowed: [...allowedTypes] },
-          `Field ${i}: type khong hop le`,
+          `Trường ${i}: loại không hợp lệ`,
         );
       }
       if (f.options !== undefined && !Array.isArray(f.options)) {
-        throw AppError.validation({ index: i }, `Field ${i}: options phai la mang neu co`);
+        throw AppError.validation({ index: i }, `Trường ${i}: danh sách lựa chọn phải là mảng nếu có`);
       }
     }
     // id phai duy nhat trong cung 1 form (tranh trung khi render).

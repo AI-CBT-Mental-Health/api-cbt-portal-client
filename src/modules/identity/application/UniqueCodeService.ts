@@ -38,7 +38,7 @@ export class UniqueCodeService {
     // nổ `UNIQUE KEY violation` thành lỗi 500. Ném 409 để client biết thử lại.
     throw new AppError(
       ERROR_CODES.CONFLICT,
-      'Khong sinh duoc ma dinh danh duy nhat. Vui long thu lai.',
+      'Không tạo được mã định danh duy nhất. Vui lòng thử lại.',
     );
   }
 

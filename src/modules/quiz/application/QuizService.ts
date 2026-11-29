@@ -146,7 +146,7 @@ export class QuizService {
           ),
         );
       if (assigned.length === 0) {
-        throw AppError.forbidden('Ban chua duoc gan bai kiem tra nay');
+        throw AppError.forbidden('Bạn chưa được giao bài kiểm tra này');
       }
     }
 
@@ -267,7 +267,7 @@ export class QuizService {
     if (!assignment) throw AppError.notFound('quiz assignment');
 
     if (actor.role === 'client' && assignment.clientId !== actor.id) {
-      throw AppError.forbidden('Ban chi duoc xem bai cua chinh minh');
+      throw AppError.forbidden('Bạn chỉ được xem bài của chính mình');
     }
 
     // Tách query quiz riêng: select có `join` thì driver MSSQL không expose
@@ -309,7 +309,7 @@ export class QuizService {
     // Kiểm tra tồn tại trước khi mở transaction: báo 404 rõ ràng cho client
     // sai thay vì để FK constraint nổ lên thành lỗi 500.
     if (uniqueClientIds.length === 0) {
-      throw AppError.validation({}, 'Can it nhat clientId hoac clientIds');
+      throw AppError.validation({}, 'Cần chọn ít nhất một thân chủ');
     }
     const foundClients = await this.db
       .select({ id: users.id })
@@ -378,7 +378,7 @@ export class QuizService {
     if (!assignment) throw AppError.notFound('quiz assignment');
 
     if (params.actor.role === 'client' && assignment.clientId !== params.actor.id) {
-      throw AppError.forbidden('Ban chi duoc nop bai cua chinh minh');
+      throw AppError.forbidden('Bạn chỉ được nộp bài của chính mình');
     }
 
     if (

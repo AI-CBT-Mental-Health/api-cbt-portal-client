@@ -223,8 +223,8 @@ export function createNotificationsRouter(db: Db): Router {
       await Promise.resolve();
       if (env.VAPID_PUBLIC_KEY.includes('placeholder')) {
         throw AppError.validation(
-          [{ field: 'VAPID_PUBLIC_KEY', message: 'VAPID chua duoc configure' }],
-          'VAPID_PUBLIC_KEY chua duoc cau hinh tren server',
+          [{ field: 'VAPID_PUBLIC_KEY', message: 'Thông báo đẩy chưa được cấu hình' }],
+          'Khóa thông báo đẩy chưa được cấu hình trên máy chủ',
         );
       }
       res.json({ publicKey: env.VAPID_PUBLIC_KEY });

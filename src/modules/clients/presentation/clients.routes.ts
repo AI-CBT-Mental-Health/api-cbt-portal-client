@@ -391,7 +391,7 @@ export function createClientsRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const clientId = req.params.id as string;
       const body = req.body as { answers?: Record<string, number>; sessionId?: string };
-      if (!body.answers) throw AppError.validation({}, 'Thieu truong answers');
+      if (!body.answers) throw AppError.validation({}, 'Thiếu nội dung câu trả lời');
 
       const { assessmentId, result } = await service.scorePhq9Assessment({
         clientId,
@@ -424,7 +424,7 @@ export function createClientsRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const clientId = req.params.id as string;
       const body = req.body as { answers?: Record<string, number>; sessionId?: string };
-      if (!body.answers) throw AppError.validation({}, 'Thieu truong answers');
+      if (!body.answers) throw AppError.validation({}, 'Thiếu nội dung câu trả lời');
 
       const { assessmentId, result } = await service.scoreGad7Assessment({
         clientId,

@@ -222,7 +222,7 @@ export function createHandoutCatalogRouter(db: Db): Router {
       const actorId = req.user!.id;
       const actorRole = req.user!.role;
       const id = req.params.id as string;
-      if (!id) throw AppError.validation({ id }, 'Thieu id handout');
+      if (!id) throw AppError.validation({ id }, 'Thiếu mã bài tập');
       await service.softDeleteForCounselor(id, actorId, actorRole);
       await audit.record({
         actorId,

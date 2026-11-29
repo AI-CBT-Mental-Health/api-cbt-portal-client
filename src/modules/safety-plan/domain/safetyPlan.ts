@@ -70,7 +70,7 @@ export interface SafetyPlanValidation {
 /** Kiem tra plan da du 6 buoc + emergency contact + location. */
 export function validateSafetyPlan(plan: SafetyPlan | null | undefined): SafetyPlanValidation {
   if (!plan) {
-    return { valid: false, missingSteps: [], errors: ['Plan khong ton tai'] };
+    return { valid: false, missingSteps: [], errors: ['Kế hoạch không tồn tại'] };
   }
 
   const missingSteps: string[] = [];
@@ -84,10 +84,10 @@ export function validateSafetyPlan(plan: SafetyPlan | null | undefined): SafetyP
   }
 
   if (!plan.emergencyContact) {
-    errors.push('Can nhap so dien thoai khan cap');
+    errors.push('Cần nhập số điện thoại khẩn cấp');
   }
   if (!plan.location) {
-    errors.push('Can nhap vi tri hien tai (cho emergency routing)');
+    errors.push('Cần nhập vị trí hiện tại để hỗ trợ khẩn cấp');
   }
 
   return {
@@ -177,8 +177,7 @@ export function escalateToEmergency(
       {
         action: 'priority-matching',
         priority: 2,
-        label:
-          'Match voi counselor co crisisCompetent=true va maxSeverity >= moderately-severe',
+        label: 'Match voi counselor co crisisCompetent=true va maxSeverity >= moderately-severe',
       },
       {
         action: 'frequent-checkins',

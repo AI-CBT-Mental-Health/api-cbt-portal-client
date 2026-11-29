@@ -231,7 +231,7 @@ export function createAccountRouter(db: Db): Router {
         requestId: result.requestId,
         // Tu Phase 11: gui qua email, khong tra trong response.
         confirmToken: result.confirmToken,
-        message: 'Yeu cau xoa da duoc tao. Vui long kiem tra email de xac nhan (trong 7 ngay).',
+        message: 'Yêu cầu xóa đã được tạo. Vui lòng kiểm tra email để xác nhận (trong 7 ngày).',
       });
     }),
   );
@@ -250,7 +250,7 @@ export function createAccountRouter(db: Db): Router {
       res.json({
         userId: result.userId,
         scheduledDeletionAt: result.scheduledDeletionAt.toISOString(),
-        message: `Tai khoan se duoc xoa vao ${result.scheduledDeletionAt.toISOString()}. Ban co the huy trong 7 ngay.`,
+        message: `Tài khoản sẽ được xóa vào ${result.scheduledDeletionAt.toISOString()}. Bạn có thể hủy trong 7 ngày.`,
       });
     }),
   );
@@ -264,7 +264,7 @@ export function createAccountRouter(db: Db): Router {
         ipAddress: req.ip ?? null,
         userAgent: req.headers['user-agent'] ?? null,
       });
-      res.json({ message: 'Da huy yeu cau xoa tai khoan.' });
+      res.json({ message: 'Đã hủy yêu cầu xóa tài khoản.' });
     }),
   );
 

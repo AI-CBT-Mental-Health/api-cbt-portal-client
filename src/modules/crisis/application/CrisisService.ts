@@ -232,12 +232,12 @@ export class CrisisService {
           severity: result.severity,
           type: result.hardBlock ? 'crisis' : 'chat_risk',
           title: isClient
-            ? 'Canh bao khung hoang tu noi dung benh nhan'
-            : 'Canh bao khung hoang phat hien trong ghi chu nhan vien',
+            ? 'Cảnh báo khủng hoảng từ nội dung bệnh nhân'
+            : 'Cảnh báo khủng hoảng phát hiện trong ghi chú nhân viên',
           // Chỉ lưu số lượng từ khóa bị flag, không lưu nguyên văn bản.
           description:
-            `Phat hien ${result.flaggedTerms.length} tu khoa rui ro` +
-            (result.hardBlock ? ', chan noi dung ngay' : '') +
+            `Phát hiện ${result.flaggedTerms.length} từ khóa rủi ro` +
+            (result.hardBlock ? ', chặn nội dung ngay' : '') +
             '.',
           triggeredAt: now,
           status: 'pending',

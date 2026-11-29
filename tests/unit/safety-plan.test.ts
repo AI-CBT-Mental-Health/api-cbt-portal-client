@@ -64,7 +64,7 @@ describe('validateSafetyPlan', () => {
   it('plan null -> invalid, bao loi ro rang', () => {
     const result = validateSafetyPlan(null);
     expect(result.valid).toBe(false);
-    expect(result.errors).toContain('Plan khong ton tai');
+    expect(result.errors).toContain('Kế hoạch không tồn tại');
   });
 
   it('thieu 1 buoc -> bat valid, chi ra dung buoc do', () => {
@@ -82,13 +82,13 @@ describe('validateSafetyPlan', () => {
   it('du 6 buoc nhung thieu location -> invalid (can cho emergency routing)', () => {
     const result = validateSafetyPlan(buildSafetyPlan({ ...fullPlan, location: '' }));
     expect(result.valid).toBe(false);
-    expect(result.errors).toContain('Can nhap vi tri hien tai (cho emergency routing)');
+    expect(result.errors).toContain('Cần nhập vị trí hiện tại để hỗ trợ khẩn cấp');
   });
 
   it('du 6 buoc nhung thieu emergency contact -> invalid', () => {
     const result = validateSafetyPlan(buildSafetyPlan({ ...fullPlan, emergencyContact: '' }));
     expect(result.valid).toBe(false);
-    expect(result.errors).toContain('Can nhap so dien thoai khan cap');
+    expect(result.errors).toContain('Cần nhập số điện thoại khẩn cấp');
   });
 });
 

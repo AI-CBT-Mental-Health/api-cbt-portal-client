@@ -78,7 +78,7 @@ function isCsrfExempt(req: Request): boolean {
 function csrfProtection(req: Request, res: Response, next: NextFunction): void {
   doubleCsrfProtection(req, res, (err?: unknown) => {
     if (err) {
-      next(AppError.forbidden('CSRF token khong hop le hoac thieu'));
+      next(AppError.forbidden('Mã CSRF không hợp lệ hoặc bị thiếu'));
       return;
     }
     next();
@@ -125,7 +125,7 @@ export const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
   skipCsrfProtection: isCsrfExempt,
   errorConfig: {
     statusCode: 403,
-    message: 'CSRF token khong hop le',
+    message: 'Mã CSRF không hợp lệ',
     code: 'EBADCSRFTOKEN',
   },
 });

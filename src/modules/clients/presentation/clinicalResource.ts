@@ -73,9 +73,7 @@ export function registerClinicalResource(
   const audit = new DrizzleAuditService(db);
   const table = options.table;
   const writeGuards =
-    options.allowClientWrite === false
-      ? [requireAuth, STAFF_ONLY]
-      : [requireAuth, ALL_ROLES];
+    options.allowClientWrite === false ? [requireAuth, STAFF_ONLY] : [requireAuth, ALL_ROLES];
 
   /**
    * Cột `clientId` — dùng để lọc và ghi.
@@ -99,12 +97,7 @@ export function registerClinicalResource(
       const rows = await db
         .select()
         .from(table)
-        .where(
-          and(
-            eq(clientIdCol, req.params.id as string),
-            isNull(deletedAtCol),
-          ),
-        )
+        .where(and(eq(clientIdCol, req.params.id as string), isNull(deletedAtCol)))
         .orderBy(desc(createdAtCol));
       res.json({ [options.path]: rows });
     }),
@@ -146,11 +139,7 @@ export function registerClinicalResource(
         userAgent: req.headers['user-agent'],
       });
 
-      const rows = await db
-        .select()
-        .top(1)
-        .from(table)
-        .where(eq(idCol, id));
+      const rows = await db.select().top(1).from(table).where(eq(idCol, id));
       res.status(201).json(rows[0] ?? { id });
     }),
   );
@@ -162,7 +151,7 @@ export function registerClinicalResource(
     asyncHandler(async (req, res) => {
       const patch = options.sanitize(req.body as Record<string, unknown>);
       if (Object.keys(patch).length === 0) {
-        throw AppError.validation({}, 'Khong co truong nao de cap nhat');
+        throw AppError.validation({}, 'Không có trường nào để cập nhật');
       }
 
       const recordId = req.params.recordId as string;
@@ -171,11 +160,7 @@ export function registerClinicalResource(
         .set({ ...patch, updatedAt: new Date().toISOString() })
         .where(eq(idCol, recordId));
 
-      const updated = await db
-        .select()
-        .top(1)
-        .from(table)
-        .where(eq(idCol, recordId));
+      const updated = await db.select().top(1).from(table).where(eq(idCol, recordId));
       if (updated.length === 0) throw AppError.notFound(options.path);
       res.json(updated[0]);
     }),

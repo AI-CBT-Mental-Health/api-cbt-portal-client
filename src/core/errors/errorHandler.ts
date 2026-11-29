@@ -30,7 +30,7 @@ export const notFoundHandler: RequestHandler = (req, _res, next) => {
   next(
     new AppError(
       ERROR_CODES.NOT_FOUND,
-      `Khong tim thay endpoint ${req.method} ${req.originalUrl}`,
+      `Không tìm thấy điểm truy cập ${req.method} ${req.originalUrl}`,
     ),
   );
 };
@@ -45,7 +45,7 @@ export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
   if (error instanceof AppError) {
     appError = error;
   } else if (isZodError(error)) {
-    appError = AppError.validation(formatZodIssues(error), 'Du lieu gui len khong hop le');
+    appError = AppError.validation(formatZodIssues(error), 'Dữ liệu gửi lên không hợp lệ');
   } else {
     // Loi la ngoai le khong mong doi — log day du server-side, tra ve thong diep chung.
     const cause = error as Error | undefined;
@@ -73,10 +73,7 @@ export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
       'Server error',
     );
   } else {
-    logger.warn(
-      { code: appError.code, method: req.method, path: req.originalUrl },
-      'Client error',
-    );
+    logger.warn({ code: appError.code, method: req.method, path: req.originalUrl }, 'Client error');
   }
 
   const body: ErrorBody = {

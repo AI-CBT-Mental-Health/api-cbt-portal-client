@@ -184,7 +184,7 @@ export class ChatService {
 
     const thread = await this.findThreadById(id);
     if (!thread) {
-      throw new AppError(ERROR_CODES.INTERNAL_ERROR, 'Khong tao duoc chat thread');
+      throw new AppError(ERROR_CODES.INTERNAL_ERROR, 'Không tạo được cuộc trò chuyện');
     }
 
     await this.audit.record({
@@ -249,7 +249,7 @@ export class ChatService {
 
     const thread = await this.findThreadById(id);
     if (!thread) {
-      throw new AppError(ERROR_CODES.INTERNAL_ERROR, 'Khong tao duoc chat thread giám sát');
+      throw new AppError(ERROR_CODES.INTERNAL_ERROR, 'Không tạo được cuộc trò chuyện giám sát');
     }
 
     await this.audit.record({
@@ -544,13 +544,13 @@ export class ChatService {
     clientMessageId?: string,
   ): Promise<ChatMessageRecord> {
     if (envelope.ciphertext.length > 8000) {
-      throw new AppError(ERROR_CODES.PAYLOAD_TOO_LARGE, 'Ciphertext vuot qua 8000 bytes');
+      throw new AppError(ERROR_CODES.PAYLOAD_TOO_LARGE, 'Nội dung mã hóa vượt quá 8000 byte');
     }
     if (envelope.nonce.length !== 24) {
-      throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Nonce phai dung 24 bytes');
+      throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Mã ngẫu nhiên phải có đúng 24 byte');
     }
     if (envelope.signature.length !== 64) {
-      throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Chu ky phai dung 64 bytes');
+      throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Chữ ký phải có đúng 64 byte');
     }
 
     const senderRole = resolveSenderRole(thread, senderId);

@@ -258,7 +258,7 @@ export async function handleMessageSend({
           ack({
             ok: false,
             code: 'ENCRYPTION_MODE_DISABLED',
-            error: 'CHAT_ENCRYPTION_MODE=off khong chap nhan envelope',
+            error: 'Chế độ tin nhắn hiện tại không chấp nhận gói dữ liệu mã hóa',
           });
         return;
       }
@@ -308,7 +308,7 @@ export async function handleMessageSend({
           ack({
             ok: false,
             code: 'VALIDATION_ERROR',
-            error: 'Envelope ciphertext/nonce/signature khong phai base64',
+            error: 'Nội dung mã hóa, mã ngẫu nhiên hoặc chữ ký không đúng định dạng base64',
           });
         return;
       }
@@ -319,7 +319,7 @@ export async function handleMessageSend({
           ack({
             ok: false,
             code: 'INVALID_SIGNATURE',
-            error: 'Thieu hoac sai chu ky tin nhan',
+            error: 'Thiếu hoặc sai chữ ký tin nhắn',
           });
         return;
       }
@@ -331,7 +331,7 @@ export async function handleMessageSend({
           ack({
             ok: false,
             code: 'KEY_MISMATCH',
-            error: 'Khoa gui tin khong thuoc ve tai khoan nay',
+            error: 'Khóa gửi tin không thuộc về tài khoản này',
           });
         return;
       }
@@ -339,7 +339,7 @@ export async function handleMessageSend({
       // Verify senderPubkeyId belongs to this user (chong IDOR).
       const senderHasKey = await cryptoKeyService.hasKey(userId);
       if (!senderHasKey) {
-        if (ack) ack({ ok: false, error: 'Sender chua setup E2E key', code: 'NO_KEY' });
+        if (ack) ack({ ok: false, error: 'Người gửi chưa thiết lập khóa mã hóa đầu cuối', code: 'NO_KEY' });
         return;
       }
 
@@ -353,7 +353,7 @@ export async function handleMessageSend({
             ack({
               ok: false,
               code: 'ENCRYPTION_MODE_DISABLED',
-              error: 'Envelope v2 chua duoc ho tro',
+              error: 'Gói mã hóa phiên bản 2 chưa được hỗ trợ',
             });
           return;
         }
@@ -363,7 +363,7 @@ export async function handleMessageSend({
             ack({
               ok: false,
               code: 'VALIDATION_ERROR',
-              error: 'Envelope v2 phai co it nhat 1 wrap',
+              error: 'Gói mã hóa phiên bản 2 phải có ít nhất một gói khóa',
             });
           return;
         }
@@ -375,7 +375,7 @@ export async function handleMessageSend({
             ack({
               ok: false,
               code: 'KEY_MISMATCH',
-              error: 'Wrap khong khop voi public key cua nguoi nhan',
+              error: 'Gói khóa không khớp với khóa công khai của người nhận',
             });
           return;
         }
@@ -390,7 +390,7 @@ export async function handleMessageSend({
             ack({
               ok: false,
               code: 'FORBIDDEN',
-              error: 'Co nguoi nhan khong duoc phep nhan wrap',
+              error: 'Có người nhận không được phép nhận gói khóa',
             });
           return;
         }
@@ -431,7 +431,7 @@ export async function handleMessageSend({
       if (ack)
         ack({
           ok: false,
-          error: 'CHAT_ENCRYPTION_MODE=forced: phai gui envelope',
+          error: 'Tin nhắn phải được gửi dưới dạng mã hóa',
           code: 'ENCRYPTION_REQUIRED',
         });
       return;
@@ -461,7 +461,7 @@ export async function handleMessageSend({
         ack({
           ok: false,
           code: 'PAYLOAD_TOO_LARGE',
-          error: 'Tin nhan qua dai (toi da 4000 ky tu)',
+          error: 'Tin nhắn quá dài (tối đa 4000 ký tự)',
         });
       return;
     }

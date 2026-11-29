@@ -239,8 +239,8 @@ export class AlertService {
     const isClosing = input.status === 'resolved' || input.status === 'dismissed';
     if (isClosing && !input.resolutionNotes) {
       throw AppError.validation(
-        [{ field: 'resolutionNotes', message: 'Can ghi chu giai quyet khi dong alert' }],
-        'Thieu resolutionNotes khi dong alert',
+        [{ field: 'resolutionNotes', message: 'Cần ghi chú cách giải quyết khi đóng cảnh báo' }],
+        'Thiếu ghi chú giải quyết khi đóng cảnh báo',
       );
     }
 

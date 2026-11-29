@@ -77,7 +77,7 @@ const createSchema = z.object({
 });
 
 const declineSchema = z.object({
-  declineReason: z.string().min(1, 'Vui long nhap ly do tu choi').max(500),
+  declineReason: z.string().min(1, 'Vui lòng nhập lý do từ chối').max(500),
 });
 
 const terminateSchema = z.object({
@@ -101,7 +101,7 @@ const supervisorApproveSchema = z.object({
  * `status='awaiting_client'`, cho client xac nhan.
  */
 const supervisorRejectSchema = z.object({
-  reason: z.string().min(1, 'Vui long nhap ly do').max(1000),
+  reason: z.string().min(1, 'Vui lòng nhập lý do').max(1000),
   suggestedCounselorId: z.string().min(1).max(64).optional(),
 });
 
@@ -689,7 +689,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const { note } = req.body as z.infer<typeof supervisorApproveSchema>;
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanSupervisorReview(request, {
         id: actor.id,
@@ -840,7 +840,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const { reason, suggestedCounselorId } = req.body as z.infer<typeof supervisorRejectSchema>;
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanSupervisorReview(request, {
         id: actor.id,
@@ -878,7 +878,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
           .from(users)
           .where(and(eq(users.id, suggestedCounselorId), isNull(users.deletedAt)));
         if (!suggestedRows[0] || suggestedRows[0].role !== 'therapist') {
-          throw AppError.notFound('tham van vien de xuat');
+          throw AppError.notFound('tham vấn viên được đề xuất');
         }
 
         const suggestionId = generateConnectionRequestId();
@@ -989,7 +989,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const actorId = req.user!.id;
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanClientAcceptSuggestion(request, actorId);
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
@@ -1108,7 +1108,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const actorId = req.user!.id;
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanClientRejectSuggestion(request, actorId);
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
@@ -1188,7 +1188,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       }
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanRespond(request, actorId, 'accept');
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
@@ -1332,7 +1332,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
             clientName: (await findUserDisplayIdentity(request.clientId)) ?? 'Bệnh nhân',
             proposedAt: request.proposedAt ? new Date(request.proposedAt) : null,
             horizonDays: 14,
-            notes: `AI-de xuat tu connection request ${id}. Counselor vui long xac nhan hoac dieu chinh truoc khi gui client.`,
+            notes: `AI đề xuất từ yêu cầu kết nối ${id}. Tham vấn viên vui lòng xác nhận hoặc điều chỉnh trước khi gửi thân chủ.`,
           });
           let session: typeof proposedSession = null;
           if (scheduled.session) {
@@ -1478,7 +1478,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const { declineReason } = req.body as z.infer<typeof declineSchema>;
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanRespond(request, actorId, 'decline');
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
@@ -1557,7 +1557,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const actorId = req.user!.id;
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanCancel(request, actorId);
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
@@ -1625,7 +1625,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const reason = (req.body as { reason?: string })?.reason ?? null;
 
       const request = await findRequest(id);
-      if (!request) throw AppError.notFound('yeu cau ket noi');
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
 
       const err = assertCanTerminate(request, actorId, actorRole);
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);

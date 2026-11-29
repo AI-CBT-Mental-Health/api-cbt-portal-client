@@ -86,7 +86,7 @@ describe('validateCurriculumForClient', () => {
   it('client dang crisis -> bat valid, bao phai giao an toan truoc', () => {
     const result = validateCurriculumForClient(curriculum, { hasCrisis: true });
     expect(result.valid).toBe(false);
-    expect(result.reasons.join(' ')).toContain('khung hoang');
+    expect(result.reasons.join(' ')).toContain('khủng hoảng');
   });
 
   it('severity ngoai pham vi curriculum -> bat valid', () => {
@@ -102,7 +102,7 @@ describe('validateCurriculumForClient', () => {
       populations: ['veterans'],
     });
     expect(result.valid).toBe(false);
-    expect(result.reasons.join(' ')).toContain('nhom doi tuong');
+    expect(result.reasons.join(' ')).toContain('nhóm đối tượng');
   });
 
   it('substance abuse -> canh bao nhung van valid', () => {
@@ -111,13 +111,13 @@ describe('validateCurriculumForClient', () => {
       hasSubstanceAbuse: true,
     });
     expect(result.valid).toBe(true);
-    expect(result.warnings.join(' ')).toContain('chat kich thich');
+    expect(result.warnings.join(' ')).toContain('chất kích thích');
   });
 
   it('axis II -> canh bao nhung van valid', () => {
     const result = validateCurriculumForClient(curriculum, { phq9Score: 18, hasAxisII: true });
     expect(result.valid).toBe(true);
-    expect(result.warnings.join(' ')).toContain('Axis II');
+    expect(result.warnings.join(' ')).toContain('trục II');
   });
 });
 
@@ -264,7 +264,7 @@ describe('nextSessionAfter — KHONG gan bai tap', () => {
     ]);
     // Mang `sessions` chi co 3 phan tu nen het list -> nextSession = sessionCount (8).
     expect(result.nextSession).toBe(8);
-    expect(result.reason).toContain('Self-Management');
+    expect(result.reason).toContain('tự quản lý');
   });
 
   it('het buoi -> bao chuyen sang Self-Management, KHONG gan bai tap', () => {
@@ -273,7 +273,7 @@ describe('nextSessionAfter — KHONG gan bai tap', () => {
       { sessionNumber: 2, status: 'completed' },
       { sessionNumber: 3, status: 'completed' },
     ]);
-    expect(result.reason).toContain('Self-Management');
+    expect(result.reason).toContain('tự quản lý');
     expect(result.reason).not.toMatch(/bài tập|homework/i);
   });
 
@@ -387,7 +387,7 @@ describe('recommendSessionCount — theo muc do PHQ-9', () => {
   });
 
   it('muc nang -> nhac dung thuoc', () => {
-    // Chuoi trong domain la ASCII (khong dau) de nhat quan voi noi dung khac.
-    expect(recommendSessionCount(24).reason).toContain('thuoc');
+    // Nội dung hiển thị phải giữ đầy đủ dấu tiếng Việt.
+    expect(recommendSessionCount(24).reason).toContain('thuốc');
   });
 });

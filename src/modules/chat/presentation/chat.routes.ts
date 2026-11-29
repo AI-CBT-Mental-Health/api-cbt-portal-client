@@ -164,7 +164,10 @@ export function createChatRouter(db: Db): Router {
 
       // 422 neu chua duoc assign (client co the gap counselor chua assign)
       if (!counselorId) {
-        throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Client chua duoc assign counselor');
+        throw new AppError(
+          ERROR_CODES.VALIDATION_ERROR,
+          'Thân chủ chưa được phân công tham vấn viên',
+        );
       }
 
       const thread = await chatService.getOrCreateThread(clientId, counselorId);

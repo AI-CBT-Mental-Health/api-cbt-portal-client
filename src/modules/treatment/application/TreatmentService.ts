@@ -498,7 +498,7 @@ export class TreatmentService {
     if (!existing) throw AppError.notFound('curriculum');
 
     if (actor.role !== 'admin' && existing.authorCounselorId !== actor.id) {
-      throw AppError.forbidden('Chi tac gia curriculum moi sua duoc ban nay');
+      throw AppError.forbidden('Chỉ tác giả chương trình mới được sửa bản này');
     }
 
     const { sessions, ...scalars } = body;
@@ -585,7 +585,7 @@ export class TreatmentService {
     if (!existing) throw AppError.notFound('curriculum');
 
     if (actor.role !== 'admin' && existing.authorCounselorId !== actor.id) {
-      throw AppError.forbidden('Chi tac gia curriculum moi xoa duoc ban nay');
+      throw AppError.forbidden('Chỉ tác giả chương trình mới được xóa bản này');
     }
 
     const now = new Date().toISOString();

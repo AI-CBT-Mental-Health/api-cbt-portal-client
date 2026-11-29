@@ -117,14 +117,14 @@ export async function getSessionRoom(
     .where(and(eq(therapySessions.id, sessionId), isNull(therapySessions.deletedAt)));
   const session = sessionRows[0];
   if (!session) {
-    throw AppError.notFound('buoi hen');
+    throw AppError.notFound('buổi hẹn');
   }
 
   // 2. Ownership check — therapist chỉ xem được session của mình.
   // Trả 403 (không 404) sau khi đã verify session tồn tại, để tránh leak
   // existence nhưng vẫn phân biệt được "không tồn tại" vs "không có quyền".
   if (ctx.user.role === 'therapist' && session.counselorId !== ctx.user.id) {
-    throw AppError.forbidden('Buoi hen khong thuoc quyen quan ly');
+    throw AppError.forbidden('Buổi hẹn không thuộc quyền quản lý');
   }
 
   const clientId = session.clientId;

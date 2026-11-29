@@ -122,7 +122,7 @@ export type CourseListingPayload = z.infer<typeof courseListingPayloadSchema>;
  */
 const bulkDeleteSchema = z
   .object({
-    ids: z.array(z.string().min(1)).min(1, 'Danh sach id khong duoc rong').max(200),
+    ids: z.array(z.string().min(1)).min(1, 'Danh sách mã định danh không được rỗng').max(200),
   })
   .strict();
 /** Row của bảng `treatment_curricula` (chỉ các cột route này dùng). */

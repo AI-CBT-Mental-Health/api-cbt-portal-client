@@ -149,7 +149,7 @@ async function dispatchReminder(
       actionUrl: t.role === 'counselor' ? '/therapist/schedule' : '/client/sessions',
       data: {
         sessionId: session.id,
-        sessionType: session.title ?? 'Buoi hop',
+        sessionType: session.title ?? 'Buổi hẹn',
         proposedAt: session.scheduledAt!,
         format: session.type,
         counterpartName: counterpartName ?? 'doi phuong',

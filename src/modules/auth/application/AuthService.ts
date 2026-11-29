@@ -90,7 +90,7 @@ export class AuthService {
     const email = input.email.toLowerCase().trim();
     const existing = await this.findUserByEmail(email);
     if (existing) {
-      throw AppError.conflict('Email da duoc su dung');
+      throw AppError.conflict('Email đã được sử dụng');
     }
 
     const now = new Date().toISOString();
@@ -214,13 +214,13 @@ export class AuthService {
     const stored = await this.findRefreshTokenWithUser(tokenHash);
 
     if (!stored || !verifyRefreshToken(refreshToken, stored.tokenHash)) {
-      throw new AppError(ERROR_CODES.INVALID_CREDENTIALS, 'Refresh token khong hop le');
+      throw new AppError(ERROR_CODES.INVALID_CREDENTIALS, 'Mã làm mới phiên không hợp lệ');
     }
     if (stored.revokedAt) {
-      throw new AppError(ERROR_CODES.INVALID_CREDENTIALS, 'Refresh token da bi thu hoi');
+      throw new AppError(ERROR_CODES.INVALID_CREDENTIALS, 'Mã làm mới phiên đã bị thu hồi');
     }
     if (Date.parse(stored.expiresAt) < Date.now()) {
-      throw new AppError(ERROR_CODES.TOKEN_EXPIRED, 'Refresh token da het han');
+      throw new AppError(ERROR_CODES.TOKEN_EXPIRED, 'Mã làm mới phiên đã hết hạn');
     }
     if (stored.user.status !== 'active') {
       throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE);

@@ -62,20 +62,20 @@ export function evaluateSendPolicy(input: SendPolicyInput): SendPolicyResult {
   if (input.kind !== 'care') {
     return {
       allowPlaintext: true,
-      reason: 'Luong giam sat khong yeu cau ma hoa dau cuoi',
+      reason: 'Luồng giám sát không yêu cầu mã hóa đầu cuối',
     };
   }
 
   if (input.senderHasKey && input.peerHasKey) {
     return {
       allowPlaintext: false,
-      reason: 'Ca hai ben da thiet lap khoa — tin nhan phai duoc ma hoa',
+      reason: 'Cả hai bên đã thiết lập khóa — tin nhắn phải được mã hóa',
       code: ERROR_CODES.ENCRYPTION_REQUIRED,
     };
   }
 
   return {
     allowPlaintext: true,
-    reason: 'Chua ca hai ben thiet lap khoa — cho phep tin nhan plaintext',
+    reason: 'Hai bên chưa thiết lập đầy đủ khóa — cho phép tin nhắn chưa mã hóa',
   };
 }

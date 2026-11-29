@@ -19,9 +19,9 @@ const selfRegisterRole = z.enum(
 ) as z.ZodType<string>;
 
 export const registerSchema = z.object({
-  email: z.string().email('Email khong hop le').max(255).toLowerCase().trim(),
+  email: z.string().email('Email không hợp lệ').max(255).toLowerCase().trim(),
   password: passwordSchema,
-  fullName: z.string().min(2, 'Ho ten toi thieu 2 ky tu').max(255).trim(),
+  fullName: z.string().min(2, 'Họ tên tối thiểu 2 ký tự').max(255).trim(),
   /**
    * Bien danh — BAT BUOC.
    *
@@ -29,7 +29,7 @@ export const registerSchema = z.object({
    * Co the trung giua cac user; phan biet bang `unique_code` (ma dinh danh
    * toan cuc, sinh o server).
    */
-  nickname: z.string().trim().min(2, 'Bien danh toi thieu 2 ky tu').max(100),
+  nickname: z.string().trim().min(2, 'Biệt danh tối thiểu 2 ký tự').max(100),
   phone: z.string().max(20).optional(),
   role: selfRegisterRole.default('client'),
   // Thong tin lam sang ban dau
@@ -41,14 +41,14 @@ export const registerSchema = z.object({
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
-  email: z.string().email('Email khong hop le').max(255).toLowerCase().trim(),
-  password: z.string().min(1, 'Mat khau khong duoc de trong').max(72),
+  email: z.string().email('Email không hợp lệ').max(255).toLowerCase().trim(),
+  password: z.string().min(1, 'Mật khẩu không được để trống').max(72),
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
 
 export const refreshSchema = z.object({
-  refreshToken: z.string().min(10, 'Refresh token khong hop le'),
+  refreshToken: z.string().min(10, 'Mã làm mới phiên không hợp lệ'),
 });
 
 export type RefreshInput = z.infer<typeof refreshSchema>;

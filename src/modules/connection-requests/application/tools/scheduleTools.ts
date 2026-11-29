@@ -22,10 +22,7 @@
  */
 import { and, eq, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { type Db } from '../../../../database/db.js';
-import {
-  recurringRules,
-  therapySessions,
-} from '../../../../database/drizzle/schema.js';
+import { recurringRules, therapySessions } from '../../../../database/drizzle/schema.js';
 
 export interface DateRange {
   /** ISO date string YYYY-MM-DD. */
@@ -204,10 +201,7 @@ export async function getCounselorAvailabilityTool(
     .where(
       and(
         isNull(recurringRules.deletedAt),
-        or(
-          isNull(recurringRules.startDate),
-          lte(recurringRules.startDate, dateRange.endDate),
-        ),
+        or(isNull(recurringRules.startDate), lte(recurringRules.startDate, dateRange.endDate)),
         or(isNull(recurringRules.endDate), gte(recurringRules.endDate, dateRange.startDate)),
       ),
     );
@@ -342,7 +336,7 @@ export async function createProposedSessionTool(
     status: 'proposed',
     type: 'video',
     notes: draft.notes ?? null,
-    title: 'Buoi hen lan dau (AI-de xuat)',
+    title: 'Buổi hẹn lần đầu (AI đề xuất)',
     createdAt: now,
     updatedAt: now,
   });
@@ -554,10 +548,7 @@ export const TOOL_HANDLERS = {
     return result;
   },
 
-  get_client_time_constraints: async (
-    db: Db,
-    args: { clientId: string },
-  ) => {
+  get_client_time_constraints: async (db: Db, args: { clientId: string }) => {
     return await getClientTimeConstraintsTool(db, args.clientId);
   },
 

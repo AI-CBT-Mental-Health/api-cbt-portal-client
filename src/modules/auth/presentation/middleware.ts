@@ -36,7 +36,7 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
   try {
     const payload = verifyAccessToken(token);
     if (!payload) {
-      next(new AppError(ERROR_CODES.UNAUTHENTICATED, 'Token khong hop le'));
+      next(new AppError(ERROR_CODES.UNAUTHENTICATED, 'Mã xác thực không hợp lệ'));
       return;
     }
     req.user = {
@@ -83,7 +83,7 @@ export function roleGuard(...allowed: Role[]): RequestHandler {
       next(
         new AppError(
           ERROR_CODES.FORBIDDEN,
-          `Chi ${allowed.join(', ')} moi duoc thuc hien thao tac nay`,
+          'Vai trò của bạn không được phép thực hiện thao tác này',
         ),
       );
       return;
