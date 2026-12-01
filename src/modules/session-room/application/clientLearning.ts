@@ -99,11 +99,26 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
         .from(clientProfiles)
         .where(eq(clientProfiles.userId, clientId)),
     ]);
+  const cancellerIds = [
+    ...new Set(enrolled.map((row) => row.cancelledBy).filter((id): id is string => !!id)),
+  ];
+  const cancellers = cancellerIds.length
+    ? await db
+        .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
+        .from(users)
+        .where(inArray(users.id, cancellerIds))
+    : [];
   return {
     client: { ...identity[0], ...profileRows[0] },
     phq9: scores[0] ? { score: scores[0].score, severity: scores[0].severity } : null,
     programs: enrolled.map((enrollment) => ({
-      enrollment,
+      enrollment: {
+        ...enrollment,
+        cancelledByName:
+          cancellers.find((user) => user.id === enrollment.cancelledBy)?.nickname ?? null,
+        cancelledByUniqueCode:
+          cancellers.find((user) => user.id === enrollment.cancelledBy)?.uniqueCode ?? null,
+      },
       curriculum: courses.find((c) => c.id === enrollment.curriculumId),
       sessions: lessons
         .filter((l) => l.curriculumId === enrollment.curriculumId)

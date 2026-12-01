@@ -30,6 +30,7 @@ export const users = mssqlTable(
   'users',
   {
     id: nvarchar({ length: 64 }).notNull(),
+    legacyUserId: nvarchar('legacy_user_id', { length: 64 }),
     createdAt: datetime2('created_at', { mode: 'string', precision: 7 })
       .default(sql`getdate()`)
       .notNull(),

@@ -7,6 +7,7 @@ import { env } from '../../config/env.js';
 import { DEMO_ACCOUNTS, DEMO_ADMIN_ID, DEMO_SUPERVISOR_ID } from './demo-accounts.js';
 import { generateUniqueCode } from '../../modules/identity/domain/uniqueCode.js';
 import { encodeJson } from './json.js';
+import { seedUserId } from '../../core/uuidV7.js';
 import { seedDemoCurriculumSessions } from './seed-demo-curriculum-sessions.js';
 import { seedDemoCurriculumOwnership } from './seed-demo-curriculum-ownership.js';
 import type { Db } from '../db.js';
@@ -58,7 +59,7 @@ const json = (value: unknown) => encodeJson(value ?? []);
 
 function resolveCounselorId(counselorId: string, counselors: CounselorFixture[]): string {
   const exists = counselors.some((counselor) => counselor.id === counselorId);
-  return `seed-${exists ? counselorId : (counselors[0]?.id ?? 't-001')}`;
+  return seedUserId(`seed-${exists ? counselorId : (counselors[0]?.id ?? 't-001')}`);
 }
 
 const DAY_MS = 86_400_000;
@@ -152,7 +153,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
   const counselors = read<{ counselors: CounselorFixture[] }>('counselors').counselors;
   const sessions = read<{ sessions: SessionFixture[] }>('sessions').sessions;
   const moods = read<{ moods: MoodFixture[] }>('moods').moods;
-  const clientUserIds = clients.map((client) => `seed-user-${client.id}`);
+  const clientUserIds = clients.map((client) => seedUserId(`seed-user-${client.id}`));
   const supervisorId = DEMO_SUPERVISOR_ID;
   // Account demo phải là CHÍNH các user mang dữ liệu lâm sàng, nên email/tên
   // lấy từ `DEMO_ACCOUNTS` (nguồn sự thật) thay vì email trong fixture.
@@ -183,7 +184,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
   };
   const allUsers = [
     ...clients.map((client) => {
-      const id = `seed-user-${client.id}`;
+      const id = seedUserId(`seed-user-${client.id}`);
       return withDemoIdentity({
         id,
         email: client.email,
@@ -193,7 +194,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       });
     }),
     ...counselors.map((counselor) => {
-      const id = `seed-${counselor.id}`;
+      const id = seedUserId(`seed-${counselor.id}`);
       return withDemoIdentity({
         id,
         email: `${counselor.id}@cbt.vn`,
@@ -244,7 +245,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         avatar:
           demoById.get(user.id)?.avatar ??
           (user.role === 'therapist'
-            ? `/api/v1/media/portraits/portrait-counselor-${Math.max(1, counselors.findIndex((counselor) => user.id === `seed-${counselor.id}`) + 1)}.jpg`
+            ? `/api/v1/media/portraits/portrait-counselor-${Math.max(1, counselors.findIndex((counselor) => user.id === seedUserId(`seed-${counselor.id}`)) + 1)}.jpg`
             : `/api/v1/media/portraits/portrait-client-${Number(user.id.replace(/\D/g, '')) || 1}.jpg`),
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -260,10 +261,10 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     ).map((row) => row.userId),
   );
   const clientRows = clients
-    .filter((client) => !existingClientProfiles.has(`seed-user-${client.id}`))
+    .filter((client) => !existingClientProfiles.has(seedUserId(`seed-user-${client.id}`)))
     .map((client) => ({
       id: `profile-${client.id}`,
-      userId: `seed-user-${client.id}`,
+      userId: seedUserId(`seed-user-${client.id}`),
       age: client.age,
       gender: client.gender,
       occupation: client.occupation,
@@ -319,7 +320,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       counselors.slice(0, 4).map((counselor, index) => ({
         id: `sc-${index + 1}`,
         supervisorId,
-        counselorId: `seed-${counselor.id}`,
+        counselorId: seedUserId(`seed-${counselor.id}`),
         createdAt: timestamp,
         updatedAt: timestamp,
       })),
@@ -355,7 +356,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(enrollments).values(
       clients.slice(0, 4).map((client, index) => ({
         id: `enrollment-${index + 1}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         curriculumId,
         counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
         status: index === 3 ? 'completed' : 'active',
@@ -370,7 +371,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(therapySessions).values(
       sessions.map((session, index) => ({
         id: session.id,
-        clientId: `seed-user-${session.clientId}`,
+        clientId: seedUserId(`seed-user-${session.clientId}`),
         clientName: clients.find((client) => client.id === session.clientId)?.fullName,
         counselorId: resolveCounselorId(session.counselorId, counselors),
         courseId: curriculumId,
@@ -395,7 +396,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(moodLogs).values(
       moods.map((mood, index) => ({
         id: mood.id,
-        clientId: `seed-user-${mood.clientId}`,
+        clientId: seedUserId(`seed-user-${mood.clientId}`),
         // Ngày tương đối so với lúc seed: 3 ngày gần nhất, để biểu đồ tâm
         // trạng của client demo luôn có dữ liệu "tuần này".
         loggedOn: daysAgo(timestamp, index % 3),
@@ -414,7 +415,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(phq9Assessments).values(
       clients.map((client) => ({
         id: `phq9-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         score: client.phq9Score,
         severity: client.severity.replace('_', '-'),
         crisis: false,
@@ -439,7 +440,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(gad7Assessments).values(
       clients.map((client) => ({
         id: `gad7-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         score: Math.min(21, Math.max(3, client.phq9Score - 1)),
         severity: 'moderate',
         assessedAt: daysAgo(timestamp, 5) + 'T14:10:00.000Z',
@@ -467,7 +468,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(thoughtRecords).values(
       clients.map((client, index) => ({
         id: `thought-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         kind: '7col',
         event: [
           'Email công việc đến muộn',
@@ -491,7 +492,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(abcRecords).values(
       clients.map((client) => ({
         id: `abc-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         activatingEvent: 'Nhận phản hồi khó từ người khác',
         thoughts: 'Mình không đủ năng lực.',
         consequencesEmotions: 'Lo lắng',
@@ -507,7 +508,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(problemLists).values(
       clients.map((client) => ({
         id: `problem-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         item: 'Duy trì lịch ngủ và thói quen tự chăm sóc',
         priority: 2,
         status: 'open',
@@ -519,7 +520,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(problemSolvingRecords).values(
       clients.map((client) => ({
         id: `solve-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         solvedStep: 'L',
         situation: 'Khó duy trì thói quen mới',
         optionsConsidered: json(['Nhắc lịch', 'Rủ bạn đồng hành', 'Bắt đầu 10 phút']),
@@ -532,7 +533,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(behavioralActivations).values(
       clients.map((client, index) => ({
         id: `ba-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         activity: 'Đi bộ 20 phút và gọi cho người hỗ trợ',
         mastery: 6,
         pleasure: 7,
@@ -547,7 +548,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(exposureHierarchies).values(
       clients.slice(0, 3).map((client, index) => ({
         id: `exposure-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         site: ['Gọi điện cho đồng nghiệp', 'Phát biểu trong nhóm', 'Đi thang máy'][index],
         situationalType: 'in-vivo',
         sudsBefore: 35 + index * 10,
@@ -562,7 +563,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(relaxationPracticeLogs).values(
       clients.map((client, index) => ({
         id: `relax-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         technique: 'deep-breathing',
         durationMin: 10,
         practicedAt: new Date(new Date(timestamp).getTime() - index * DAY_MS).toISOString(),
@@ -575,7 +576,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(caseConceptualizations).values(
       clients.slice(0, 4).map((client) => ({
         id: `case-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
         earlyExperiences: 'Áp lực thành tích từ nhỏ.',
         environmentalStressors: json(['Công việc', 'Giấc ngủ']),
@@ -596,7 +597,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       clients.flatMap((client, index) =>
         Array.from({ length: 3 }, (_, item) => ({
           id: `exercise-${client.id}-${item + 1}`,
-          clientId: `seed-user-${client.id}`,
+          clientId: seedUserId(`seed-user-${client.id}`),
           counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
           title:
             ['Thought record', 'Activity schedule', 'Breathing practice'][item] ?? 'CBT practice',
@@ -626,7 +627,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(chatThreads).values(
       clients.slice(0, 4).map((client) => ({
         id: `thread-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
         supervisorId: null,
         kind: 'care',
@@ -643,7 +644,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         {
           id: `message-${client.id}-1`,
           threadId: `thread-${client.id}`,
-          senderId: `seed-user-${client.id}`,
+          senderId: seedUserId(`seed-user-${client.id}`),
           senderRole: 'client',
           body: 'Em muốn trao đổi về bài tập tuần này.',
           createdAt: new Date(new Date(timestamp).getTime() - 60 * 60 * 1000).toISOString(),
@@ -667,7 +668,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         kind: 'session',
         title: 'Buổi trị liệu đã hoàn thành',
         linkTarget: '/client/curriculum',
-        createdBy: 'seed-t-001',
+        createdBy: seedUserId('seed-t-001'),
         createdAt: timestamp,
         updatedAt: timestamp,
       },
@@ -691,7 +692,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     if (supervisionClient) {
       await db.insert(chatThreads).values({
         id: supervisionThreadIds[0]!,
-        clientId: `seed-user-${supervisionClient.id}`,
+        clientId: seedUserId(`seed-user-${supervisionClient.id}`),
         counselorId: null,
         supervisorId,
         kind: 'supervision',
@@ -706,7 +707,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         {
           id: `message-supervision-${supervisionClient.id}-1`,
           threadId: supervisionThreadIds[0]!,
-          senderId: `seed-user-${supervisionClient.id}`,
+          senderId: seedUserId(`seed-user-${supervisionClient.id}`),
           senderRole: 'client',
           body: 'Em muốn hỏi về quy trình trước khi bắt đầu trị liệu ạ.',
           createdAt: new Date(new Date(supervisionLastAt).getTime() - 10 * 60 * 1000).toISOString(),
@@ -745,7 +746,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(notificationLogs).values(
       clients.slice(0, 5).map((client, index) => ({
         id: `notification-${index + 1}`,
-        userId: `seed-user-${client.id}`,
+        userId: seedUserId(`seed-user-${client.id}`),
         eventType: 'therapy_session_reminder',
         channel: 'in_app',
         status: 'delivered',
@@ -785,15 +786,15 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(alerts).values([
       {
         id: 'alert-c-001',
-        clientId: 'seed-user-c-001',
-        counselorId: 'seed-t-001',
+        clientId: seedUserId('seed-user-c-001'),
+        counselorId: seedUserId('seed-t-001'),
         severity: 'medium',
         type: 'clinical_review',
         title: 'Cần rà soát tiến triển PHQ-9',
         description: 'Điểm PHQ-9 còn ở mức trung bình nặng.',
         triggeredAt: timestamp,
         status: 'acknowledged',
-        assignedTo: 'seed-t-001',
+        assignedTo: seedUserId('seed-t-001'),
         createdAt: timestamp,
         updatedAt: timestamp,
       },
@@ -801,8 +802,8 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       // threads`, `scope=clinical`) không rỗng ngay sau khi seed.
       {
         id: 'alert-c-003-high',
-        clientId: 'seed-user-c-003',
-        counselorId: 'seed-t-005',
+        clientId: seedUserId('seed-user-c-003'),
+        counselorId: seedUserId('seed-t-005'),
         severity: 'high',
         type: 'crisis',
         title: 'Điểm PHQ-9 tăng nhanh trong 2 tuần',
@@ -815,8 +816,8 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       },
       {
         id: 'alert-c-005-medium',
-        clientId: 'seed-user-c-005',
-        counselorId: 'seed-t-004',
+        clientId: seedUserId('seed-user-c-005'),
+        counselorId: seedUserId('seed-t-004'),
         severity: 'medium',
         type: 'clinical_review',
         title: 'Bỏ lỡ 2 buổi trị liệu liên tiếp',
@@ -831,15 +832,15 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       // therapist có mục "Cảnh báo cần xử lý" thay vì rỗng.
       {
         id: 'alert-c-004-medium',
-        clientId: 'seed-user-c-004',
-        counselorId: 'seed-t-001',
+        clientId: seedUserId('seed-user-c-004'),
+        counselorId: seedUserId('seed-t-001'),
         severity: 'medium',
         type: 'clinical_review',
         title: 'Điểm PHQ-9 chưa cải thiện sau 3 buổi',
         description: 'Cân nhắc điều chỉnh kế hoạch trị liệu và bổ sung bài tập.',
         triggeredAt: timestamp,
         status: 'pending',
-        assignedTo: 'seed-t-001',
+        assignedTo: seedUserId('seed-t-001'),
         createdAt: timestamp,
         updatedAt: timestamp,
       },
@@ -848,7 +849,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(connectionRequests).values([
       ...clients.slice(0, 3).map((client, index) => ({
         id: `connection-${index + 1}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
         status: 'approved',
         message: 'Mong muốn được đồng hành theo CBT.',
@@ -863,7 +864,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       // Yêu cầu CHỜ duyệt — dữ liệu cho `/supervisor/queue` (tab "Chờ duyệt").
       ...clients.slice(3, 5).map((client, index) => ({
         id: `connection-pending-${index + 1}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         counselorId: resolveCounselorId(client.assignedCounselorId, counselors),
         status: 'pending',
         message:
@@ -881,7 +882,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(clientIntakes).values(
       clients.map((client) => ({
         id: `intake-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         phq9Score: client.phq9Score,
         phq9Severity: client.severity.replace('_', '-'),
         phq9Crisis: false,
@@ -901,7 +902,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(safetyPlans).values(
       clients.slice(0, 2).map((client) => ({
         id: `safety-${client.id}`,
-        clientId: `seed-user-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
         warningSigns: json(['Mất ngủ', 'Cô lập']),
         internalCoping: json(['Thở chậm', 'Đi bộ']),
         socialDistractions: json(['Gọi bạn thân']),
@@ -919,14 +920,14 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(suicideRiskAssessments).values([
       {
         id: 'risk-c-001',
-        clientId: 'seed-user-c-001',
+        clientId: seedUserId('seed-user-c-001'),
         ideation: false,
         reasonsForLiving: true,
         intent: false,
         plan: false,
         hopelessness: false,
         riskLevel: 'low',
-        assessedBy: 'seed-t-001',
+        assessedBy: seedUserId('seed-t-001'),
         assessedAt: timestamp,
         notes: 'Không ghi nhận nguy cơ cấp tính.',
         createdAt: timestamp,
@@ -937,13 +938,13 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(maintenancePlans).values([
       {
         id: 'maintenance-c-001',
-        clientId: 'seed-user-c-001',
+        clientId: seedUserId('seed-user-c-001'),
         relapsePrevention: json(['Nhận diện dấu hiệu sớm']),
         followUpIntervals: json(['7 ngày', '30 ngày']),
         selfManagement: json(['Mood log', 'Thở chậm']),
         endDate: '2027-03-01',
         totalActiveSessions: 2,
-        createdBy: 'seed-t-001',
+        createdBy: seedUserId('seed-t-001'),
         createdAt: timestamp,
         updatedAt: timestamp,
       },
@@ -968,7 +969,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     await db.insert(sessionReviews).values([
       {
         id: 'review-c-001-1',
-        clientId: 'seed-user-c-001',
+        clientId: seedUserId('seed-user-c-001'),
         curriculumId,
         sessionNumber: 1,
         // Ôn tập spaced-repetition: lần tới sau 3 ngày, lần trước 4 ngày trước.

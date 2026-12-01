@@ -30,6 +30,7 @@ import {
   signAccessToken,
   verifyRefreshToken,
 } from '../domain/token.js';
+import { uuidV7 } from '../../../core/uuidV7.js';
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { env } from '../../../config/env.js';
 import { comparePassword, hashPassword } from './password.js';
@@ -46,6 +47,7 @@ import {
 
 export interface AuthUserResponse {
   id: string;
+  legacyUserId?: string | null;
   email: string;
   fullName: string;
   /** Biệt danh — tên hiển thị duy nhất cho bên đối diện. */
@@ -94,7 +96,7 @@ export class AuthService {
     }
 
     const now = new Date().toISOString();
-    const id = `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const id = uuidV7();
     const nickname = input.nickname.trim();
     const uniqueCode = await this.uniqueCodes.generate(nickname);
 
@@ -367,6 +369,7 @@ export class AuthService {
   private toResponse(user: UserRow): AuthUserResponse {
     const base: AuthUserResponse = {
       id: user.id,
+      legacyUserId: user.legacyUserId,
       email: user.email,
       fullName: user.fullName,
       nickname: user.nickname,

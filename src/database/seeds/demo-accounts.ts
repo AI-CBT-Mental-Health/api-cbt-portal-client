@@ -10,14 +10,11 @@
  *
  * ## Quy ước id
  *
- * `id` của user demo KHÔNG mang tiền tố `demo-` cho client/therapist/supervisor,
- * vì `seed-domain.ts` gắn toàn bộ dữ liệu lâm sàng vào các user `seed-*`
- * (`seed-user-c-001`, `seed-t-001`, `seed-supervisor-001`). Bốn account dưới
- * đây trỏ đúng vào các id đó, nên dữ liệu seed sẵn có (hồ sơ, buổi trị liệu,
- * PHQ-9, chat, cảnh báo...) thuộc về chính 4 account demo.
- *
- * ⚠ Đổi id ở đây bắt buộc phải đổi tương ứng trong `seed-domain.ts`.
+ * User dùng UUID v7 cố định từ `seedUserId`. Nhãn fixture cũ chỉ là đầu vào
+ * ánh xạ, không được lưu làm khóa user. Các file seed dùng chung hàm này
+ * để giữ nguyên tài khoản và quan hệ khi chạy lại.
  */
+import { seedUserId } from '../../core/uuidV7.js';
 import type { Role } from '../../config/constants.js';
 
 export interface DemoAccount {
@@ -42,13 +39,13 @@ export interface DemoAccount {
 }
 
 /** User demo của thân chủ — gắn hồ sơ `client_profiles` của fixture `c-001`. */
-export const DEMO_CLIENT_ID = 'seed-user-c-001';
+export const DEMO_CLIENT_ID = seedUserId('seed-user-c-001');
 /** User demo của tham vấn viên — gắn hồ sơ `counselor_profiles` của fixture `t-001`. */
-export const DEMO_THERAPIST_ID = 'seed-t-001';
+export const DEMO_THERAPIST_ID = seedUserId('seed-t-001');
 /** User demo của giám sát viên — gắn hồ sơ `supervisor_profiles` của seed. */
-export const DEMO_SUPERVISOR_ID = 'seed-supervisor-001';
+export const DEMO_SUPERVISOR_ID = seedUserId('seed-supervisor-001');
 /** User demo của quản trị viên — do `run-seeds.ts` tạo, không thuộc fixture nào. */
-export const DEMO_ADMIN_ID = 'demo-admin';
+export const DEMO_ADMIN_ID = seedUserId('demo-admin');
 
 /**
  * 4 tài khoản demo chuẩn (mật khẩu chung = `SEED_DEMO_PASSWORD`, mặc định `123456`).

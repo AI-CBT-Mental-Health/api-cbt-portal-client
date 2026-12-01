@@ -33,6 +33,7 @@
  * Lệnh: `npm run seed:counselors`.
  */
 import 'dotenv/config';
+import { seedUserId } from '../../core/uuidV7.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,7 +150,7 @@ export async function seedCounselors(
   const now = new Date().toISOString();
 
   // ─── 1. Users (therapist) — 1 user cho mỗi counselor ──────────────
-  const userIdFor = (profileId: string) => `seed-${profileId}`;
+  const userIdFor = (profileId: string) => seedUserId(`seed-${profileId}`);
 
   const wantedUserIds = fixture.map((c) => userIdFor(c.id));
   const existingUserIds = new Set(
@@ -165,7 +166,7 @@ export async function seedCounselors(
         id: userIdFor(c.id),
         // Counselor `t-001` LÀ account demo therapist → dùng email chuẩn để
         // `demo.therapist@cbt.vn` đăng nhập được vào đúng hồ sơ này.
-        email: demoAccountById(userIdFor(c.id))?.email ?? `${userIdFor(c.id)}@cbt.vn`,
+        email: demoAccountById(userIdFor(c.id))?.email ?? `seed-${c.id}@cbt.vn`,
         passwordHash,
         fullName: c.fullName,
         nickname: nicknameOf(c.fullName),
