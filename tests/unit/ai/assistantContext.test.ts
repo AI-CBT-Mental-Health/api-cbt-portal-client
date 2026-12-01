@@ -39,6 +39,40 @@ function contextWithProfiles(rows: unknown[]) {
 }
 
 describe('assistant context authorization', () => {
+  it.each(['therapist', 'supervisor', 'admin'] as const)(
+    'loads public course information for %s',
+    async (role) => {
+      const context = contextWithResults([
+        [{ id: 'actor', status: 'active', role }],
+        [
+          {
+            id: 'cur-1',
+            scope: 'global',
+            title: 'CBT',
+            subtitle: 'Thực hành',
+            outcomes: '["Hiểu CBT"]',
+          },
+        ],
+      ]);
+      const sources = await context.load(
+        { id: 'actor', role },
+        { capability: 'course', resourceId: 'cur-1' },
+      );
+      expect(sources[0]?.data).toMatchObject({ title: 'CBT', subtitle: 'Thực hành' });
+    },
+  );
+  it('rejects a private curriculum owned by another therapist', async () => {
+    const context = contextWithResults([
+      [{ id: 'actor', status: 'active', role: 'therapist' }],
+      [{ id: 'cur-1', scope: 'personal', authorCounselorId: 'other' }],
+    ]);
+    await expect(
+      context.load(
+        { id: 'actor', role: 'therapist' },
+        { capability: 'course', resourceId: 'cur-1' },
+      ),
+    ).rejects.toThrow();
+  });
   it('only shares operational counts for staff overview, without client identities or alert text', async () => {
     dashboards.therapistDashboard.mockResolvedValue({
       counts: { clients: 2, pendingAlerts: 1, upcomingSessions: 3 },

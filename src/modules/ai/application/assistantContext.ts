@@ -258,6 +258,54 @@ export class AssistantContext {
         updatedAt: article.updatedAt,
       });
     }
+    if (input.capability === 'course' && input.resourceId) {
+      const [curriculum] = await this.db
+        .select()
+        .from(treatmentCurricula)
+        .where(
+          and(eq(treatmentCurricula.id, input.resourceId), isNull(treatmentCurricula.deletedAt)),
+        );
+      if (!curriculum) throw AppError.notFound('Chương trình');
+      if (actor.role === 'client') {
+        await new SessionStudyService(this.db).assertClientEnrolled(
+          actor.id,
+          input.resourceId,
+          true,
+        );
+      } else if (clientId) {
+        await new SessionStudyService(this.db).assertClientEnrolled(
+          clientId,
+          input.resourceId,
+          true,
+        );
+      } else if (
+        curriculum.scope !== 'global' &&
+        curriculum.authorCounselorId !== actor.id &&
+        actor.role !== 'admin'
+      ) {
+        throw AppError.forbidden();
+      }
+      sources.push(
+        source(
+          'course',
+          curriculum.title,
+          actor.role === 'admin'
+            ? '/admin/courses'
+            : actor.role === 'therapist' && !clientId
+              ? `${base}/courses/${encodeURIComponent(input.resourceId)}`
+              : `${clientId ? clientPath(clientId) : `${base}/sessions`}/courses/${encodeURIComponent(input.resourceId)}`,
+          {
+            title: curriculum.title,
+            subtitle: curriculum.subtitle,
+            summary: curriculum.summary,
+            level: curriculum.level,
+            durationLabel: curriculum.durationLabel,
+            outcomes: curriculum.outcomes,
+            sessionCount: curriculum.sessionCount,
+          },
+        ),
+      );
+    }
     if (input.capability === 'lesson' && input.resourceId && input.sessionNumber) {
       const study = new SessionStudyService(this.db);
       if (actor.role === 'client')
@@ -274,8 +322,10 @@ export class AssistantContext {
           curriculum.scope !== 'global' &&
           curriculum.authorCounselorId !== actor.id &&
           actor.role !== 'admin'
-        )
-          throw AppError.forbidden();
+        ) {
+          if (!clientId) throw AppError.forbidden();
+          await study.assertClientEnrolled(clientId, input.resourceId, true);
+        }
       }
       const lesson = await study.getStudyContent(input.resourceId, input.sessionNumber);
       let lessonPath = '/admin/courses';

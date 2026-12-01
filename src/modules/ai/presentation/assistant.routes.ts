@@ -14,6 +14,7 @@ const inputSchema = z
       'progress',
       'intake',
       'lesson',
+      'course',
       'worksheet',
       'feedback',
       'soap',
@@ -36,7 +37,7 @@ const inputSchema = z
         path: ['resourceId'],
         message: 'exercise resource is required',
       });
-    if (value.capability === 'article' && !value.resourceId)
+    if (['article', 'course'].includes(value.capability) && !value.resourceId)
       ctx.addIssue({ code: 'custom', path: ['resourceId'], message: 'resourceId is required' });
     if (value.capability === 'lesson' && (!value.resourceId || !value.sessionNumber))
       ctx.addIssue({

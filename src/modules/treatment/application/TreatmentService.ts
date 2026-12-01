@@ -81,6 +81,7 @@ export interface CurriculumWithSessions extends Record<string, unknown> {
   targetSpecialty: string[];
   populationSuitability: string[];
   techniques: string[];
+  outcomes: string[];
   sessions: CurriculumSessionDto[];
 }
 
@@ -299,7 +300,11 @@ export class TreatmentService {
   async createCurriculum(params: {
     title: string;
     shortTitle: string | null;
+    subtitle: string | null;
     summary: string | null;
+    level: string | null;
+    durationLabel: string | null;
+    outcomes: string[];
     targetSpecialty: string[];
     minSeverity: string;
     maxSeverity: string;
@@ -336,7 +341,11 @@ export class TreatmentService {
         id,
         title: params.title,
         shortTitle: params.shortTitle,
+        subtitle: params.subtitle,
         summary: params.summary,
+        level: params.level,
+        durationLabel: params.durationLabel,
+        outcomes: JSON.stringify(params.outcomes),
         targetSpecialty: JSON.stringify(params.targetSpecialty),
         minSeverity: params.minSeverity,
         maxSeverity: params.maxSeverity,
@@ -433,6 +442,10 @@ export class TreatmentService {
         title: template.title,
         shortTitle: template.shortTitle,
         summary: template.summary,
+        subtitle: template.subtitle,
+        level: template.level,
+        durationLabel: template.durationLabel,
+        outcomes: template.outcomes,
         targetSpecialty: template.targetSpecialty,
         minSeverity: template.minSeverity,
         maxSeverity: template.maxSeverity,
@@ -853,6 +866,7 @@ export class TreatmentService {
       targetSpecialty: parseJsonArray<string>(r.targetSpecialty),
       populationSuitability: parseJsonArray<string>(r.populationSuitability),
       techniques: parseJsonArray<string>(r.techniques),
+      outcomes: parseJsonArray<string>(r.outcomes),
       sessions: (byCurriculum.get(r.id) ?? []).map((s) => ({
         ...s,
         objectives: parseJsonArray<string>(s.objectives),
@@ -963,7 +977,12 @@ export function parseJsonArray<T>(raw: string | T[] | null | undefined): T[] {
  */
 function encodeCurriculumFields(fields: Record<string, unknown>): Record<string, unknown> {
   const out = { ...fields };
-  for (const col of ['targetSpecialty', 'populationSuitability', 'techniques'] as const) {
+  for (const col of [
+    'targetSpecialty',
+    'populationSuitability',
+    'techniques',
+    'outcomes',
+  ] as const) {
     const value = out[col];
     if (value === undefined || value === null) continue;
     out[col] = JSON.stringify(value);

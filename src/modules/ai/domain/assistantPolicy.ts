@@ -7,6 +7,7 @@ export const AssistantCapabilitySchema = z.enum([
   'progress',
   'intake',
   'lesson',
+  'course',
   'worksheet',
   'feedback',
   'soap',
