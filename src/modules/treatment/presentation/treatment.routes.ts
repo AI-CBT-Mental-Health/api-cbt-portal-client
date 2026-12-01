@@ -25,6 +25,7 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { type Db } from '../../../database/db.js';
 import { TreatmentService, type CurriculumWithSessions } from '../application/TreatmentService.js';
+import { CurriculumFeedbackService } from '../application/CurriculumFeedbackService.js';
 import { SessionStudyService } from '../application/SessionStudyService.js';
 import {
   MAX_LESSON_PLAN_LENGTH,
@@ -102,7 +103,6 @@ const createSchema = z.object({
   outcomes: z.array(z.string().max(500)).max(20).default([]),
   scheduleNote: z.string().max(1000).nullable().optional(),
   recommendations: z.string().max(10000).nullable().optional(),
-  testimonials: z.string().max(10000).nullable().optional(),
   facilitatorName: z.string().max(200).nullable().optional(),
   facilitatorBio: z.string().max(2000).nullable().optional(),
   targetSpecialty: z.array(z.string().max(200)).default([]),
@@ -126,7 +126,6 @@ const updateSchema = z.object({
   outcomes: z.array(z.string().max(500)).max(20).optional(),
   scheduleNote: z.string().max(1000).nullable().optional(),
   recommendations: z.string().max(10000).nullable().optional(),
-  testimonials: z.string().max(10000).nullable().optional(),
   facilitatorName: z.string().max(200).nullable().optional(),
   facilitatorBio: z.string().max(2000).nullable().optional(),
   targetSpecialty: z.array(z.string().max(200)).optional(),
@@ -272,6 +271,41 @@ export function createTreatmentRouter(db: Db): Router {
     }),
   );
 
+  router.get(
+    '/:id/feedback',
+    requireAuth,
+    ALL_ROLES,
+    asyncHandler(async (req, res) => {
+      await service.getCurriculum(req.params.id as string);
+      res.json(
+        await new CurriculumFeedbackService(db).list(
+          req.params.id as string,
+          req.user!.role === 'client' ? req.user!.id : undefined,
+        ),
+      );
+    }),
+  );
+  router.put(
+    '/:id/feedback',
+    requireAuth,
+    roleGuard('client'),
+    validate({
+      body: z.object({
+        rating: z.number().int().min(1).max(5),
+        comment: z.string().trim().min(1).max(2000),
+      }),
+    }),
+    asyncHandler(async (req, res) => {
+      await new CurriculumFeedbackService(db).submit(
+        req.params.id as string,
+        req.user!.id,
+        (req.body as { rating: number; comment: string }).rating,
+        (req.body as { rating: number; comment: string }).comment,
+      );
+      res.status(204).end();
+    }),
+  );
+
   /** GET /api/v1/curricula/:id — chi tiet curriculum. */
   router.get(
     '/:id',
@@ -376,7 +410,7 @@ export function createTreatmentRouter(db: Db): Router {
         outcomes: body.outcomes,
         scheduleNote: body.scheduleNote ?? null,
         recommendations: body.recommendations ?? null,
-        testimonials: body.testimonials ?? null,
+        testimonials: null,
         facilitatorName: body.facilitatorName ?? null,
         facilitatorBio: body.facilitatorBio ?? null,
         targetSpecialty: body.targetSpecialty,

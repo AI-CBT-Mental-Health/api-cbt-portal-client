@@ -230,6 +230,9 @@ export const enrollments = mssqlTable(
      * NULL = chưa bị hủy. Giữ lại sau khi hủy để tham vấn viên và giám sát
      * viên đọc được lý do — không xóa ghi danh.
      */
+    reviewRating: int('review_rating'),
+    reviewComment: nvarchar('review_comment', { length: 2000 }),
+    reviewedAt: datetime2('reviewed_at', { mode: 'string', precision: 7 }),
     cancellationReason: nvarchar('cancellation_reason', { length: 2000 }),
     /** Thời điểm hủy (ISO). */
     cancelledAt: datetime2('cancelled_at', { mode: 'string', precision: 7 }),

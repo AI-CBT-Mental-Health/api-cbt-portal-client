@@ -26,6 +26,10 @@
  * chỉ lo phần truy cận DB. Cache key và TTL không đổi.
  */
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import {
+  enrollmentBlocksDeletion,
+  sessionProtectsHistory,
+} from '../domain/curriculumProtection.js';
 
 import { AppError } from '../../../core/errors/AppError.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
@@ -173,7 +177,36 @@ export class TreatmentService {
     const [withSessions] = await this.attachSessions([curriculum]);
     const enrollmentRows = await this.listEnrollmentsByCurriculum(id);
 
-    return { curriculum: withSessions!, enrollments: enrollmentRows };
+    const appointments = await this.db
+      .select()
+      .from(therapySessions)
+      .where(eq(therapySessions.courseId, id));
+    const history = await this.db
+      .select()
+      .from(enrollments)
+      .where(eq(enrollments.curriculumId, id));
+    const protectedNumbers = [
+      ...new Set(
+        appointments
+          .filter(
+            (row) => sessionProtectsHistory(row) || ['scheduled', 'proposed'].includes(row.status),
+          )
+          .map((row) => row.sessionNumber)
+          .filter((n): n is number => n != null),
+      ),
+    ];
+    return {
+      curriculum: {
+        ...withSessions!,
+        protectedSessionNumbers: protectedNumbers,
+        canDelete: !history.some(enrollmentBlocksDeletion),
+        sessions: withSessions!.sessions.map((session) => ({
+          ...session,
+          locked: protectedNumbers.includes(session.number),
+        })),
+      },
+      enrollments: enrollmentRows,
+    };
   }
 
   /**
@@ -529,75 +562,125 @@ export class TreatmentService {
       throw AppError.forbidden('Chỉ tác giả chương trình mới được sửa bản này');
     }
 
-    const { sessions, ...scalars } = body;
+    const { sessions, testimonials: _testimonials, ...scalars } = body;
 
-    await withTx(async (tx) => {
-      if (Object.keys(scalars).length > 0) {
-        await tx
-          .update(treatmentCurricula)
-          .set({ ...encodeCurriculumFields(scalars), updatedAt: new Date().toISOString() })
-          .where(eq(treatmentCurricula.id, id));
-      }
-
-      if (sessions !== undefined) {
-        const list = sessions as Array<{
-          number: number;
-          title: string;
-          durationMin?: number | null;
-          objectives?: string[];
-          agenda?: string[];
-          lessonPlan?: string | null;
-          materials?: SessionMaterial[];
-        }>;
-        const completed = await tx
-          .select({ sessionNumber: therapySessions.sessionNumber })
-          .from(therapySessions)
-          .where(
-            and(
-              eq(therapySessions.courseId, id),
-              inArray(therapySessions.status, ['completed', 'scheduled', 'proposed']),
-            ),
-          );
-        if (
-          completed.some(
-            (session) =>
-              session.sessionNumber != null &&
-              !list.some((item) => item.number === session.sessionNumber),
-          )
-        ) {
-          throw AppError.validation(
-            undefined,
-            'Không thể xóa buổi đã hoàn thành hoặc còn lịch hẹn. Vui lòng hủy lịch hẹn trước.',
-          );
-        }
-        // Xoá hết session cũ (kể cả đã soft-delete) rồi ghi lại — `number` là
-        // khoá nghiệp vụ nên thay thế cả đơn giản hơn diff.
-        await tx.delete(curriculumSessions).where(eq(curriculumSessions.curriculumId, id));
-
-        if (list.length > 0) {
-          await tx.insert(curriculumSessions).values(
-            list.map((s) => ({
-              id: `cs-${id}-${s.number}`,
-              curriculumId: id,
-              number: s.number,
-              title: s.title,
-              durationMin: s.durationMin ?? existing.sessionDurationMin,
-              objectives: JSON.stringify(s.objectives ?? []),
-              agenda: JSON.stringify(s.agenda ?? []),
-              lessonPlan: s.lessonPlan ?? null,
-              materials: serializeMaterials(s.materials),
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            })),
-          );
+    await this.db.transaction(
+      async (tx) => {
+        if (Object.keys(scalars).length > 0) {
+          await tx
+            .update(treatmentCurricula)
+            .set({ ...encodeCurriculumFields(scalars), updatedAt: new Date().toISOString() })
+            .where(eq(treatmentCurricula.id, id));
         }
 
-        await tx
-          .update(treatmentCurricula)
-          .set({ sessionCount: list.length, updatedAt: new Date().toISOString() })
-          .where(eq(treatmentCurricula.id, id));
-      }
-    });
+        if (sessions !== undefined) {
+          const list = sessions as Array<{
+            number: number;
+            title: string;
+            durationMin?: number | null;
+            objectives?: string[];
+            agenda?: string[];
+            lessonPlan?: string | null;
+            materials?: SessionMaterial[];
+          }>;
+          const previous = await tx
+            .select()
+            .from(curriculumSessions)
+            .where(eq(curriculumSessions.curriculumId, id));
+          const completed = await tx
+            .select()
+            .from(therapySessions)
+            .where(eq(therapySessions.courseId, id));
+          const protectedNumbers = new Set(
+            completed
+              .filter(
+                (row) =>
+                  sessionProtectsHistory(row) || ['scheduled', 'proposed'].includes(row.status),
+              )
+              .map((row) => row.sessionNumber),
+          );
+          const locked = previous.filter((row) => protectedNumbers.has(row.number));
+          for (const old of locked) {
+            const next = list.find((item) => item.number === old.number);
+            if (
+              !next ||
+              next.title !== old.title ||
+              (next.durationMin ?? existing.sessionDurationMin) !== old.durationMin ||
+              JSON.stringify(next.objectives ?? []) !==
+                JSON.stringify(parseJsonArray(old.objectives)) ||
+              JSON.stringify(next.agenda ?? []) !== JSON.stringify(parseJsonArray(old.agenda)) ||
+              (next.lessonPlan || null) !== (old.lessonPlan || null) ||
+              JSON.stringify(
+                (next.materials ?? []).map((m) => ({
+                  url: m.url,
+                  name: m.name,
+                  mime: m.mime ?? null,
+                  size: m.size ?? null,
+                  publicId: m.publicId ?? null,
+                  instructions: m.instructions || '',
+                })),
+              ) !==
+                JSON.stringify(
+                  parseMaterials(old.materials).map((m) => ({
+                    url: m.url,
+                    name: m.name,
+                    mime: m.mime ?? null,
+                    size: m.size ?? null,
+                    publicId: m.publicId ?? null,
+                    instructions: m.instructions || '',
+                  })),
+                )
+            ) {
+              throw AppError.conflict(
+                'Không thể xóa, đánh số lại hoặc thay đổi nội dung buổi đã diễn ra hay đang có lịch hẹn. Lịch sử điều trị phải được giữ nguyên.',
+              );
+            }
+          }
+          if (
+            completed.some(
+              (session) =>
+                protectedNumbers.has(session.sessionNumber) &&
+                session.sessionNumber != null &&
+                !list.some((item) => item.number === session.sessionNumber),
+            )
+          ) {
+            throw AppError.validation(
+              undefined,
+              'Không thể xóa buổi đã hoàn thành hoặc còn lịch hẹn. Vui lòng hủy lịch hẹn trước.',
+            );
+          }
+          // Chỉ xóa bản nháp; giữ nguyên ID, nội dung và timestamp của lịch sử.
+          for (const old of previous.filter((row) => !protectedNumbers.has(row.number))) {
+            await tx.delete(curriculumSessions).where(eq(curriculumSessions.id, old.id));
+          }
+
+          const editable = list.filter((s) => !protectedNumbers.has(s.number));
+          if (editable.length > 0) {
+            await tx.insert(curriculumSessions).values(
+              editable.map((s) => ({
+                id: `cs-${id}-${s.number}`,
+                curriculumId: id,
+                number: s.number,
+                title: s.title,
+                durationMin: s.durationMin ?? existing.sessionDurationMin,
+                objectives: JSON.stringify(s.objectives ?? []),
+                agenda: JSON.stringify(s.agenda ?? []),
+                lessonPlan: s.lessonPlan ?? null,
+                materials: serializeMaterials(s.materials),
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              })),
+            );
+          }
+
+          await tx
+            .update(treatmentCurricula)
+            .set({ sessionCount: list.length, updatedAt: new Date().toISOString() })
+            .where(eq(treatmentCurricula.id, id));
+        }
+      },
+      { isolationLevel: 'serializable' },
+    );
 
     const [curriculum] = await this.attachSessions([await this.requireCurriculumRow(id)]);
     return curriculum!;
@@ -616,11 +699,22 @@ export class TreatmentService {
       throw AppError.forbidden('Chỉ tác giả chương trình mới được xóa bản này');
     }
 
-    const now = new Date().toISOString();
-    await this.db
-      .update(treatmentCurricula)
-      .set({ deletedAt: now, updatedAt: now })
-      .where(eq(treatmentCurricula.id, id));
+    await this.db.transaction(
+      async (tx) => {
+        const history = await tx.select().from(enrollments).where(eq(enrollments.curriculumId, id));
+        if (history.some(enrollmentBlocksDeletion)) {
+          throw AppError.conflict(
+            'Không thể xóa chương trình đang có người tham gia hoặc đã có người hoàn thành. Chỉ xóa khi chưa có người học hoặc tất cả thân chủ đã hủy tham gia.',
+          );
+        }
+        const now = new Date().toISOString();
+        await tx
+          .update(treatmentCurricula)
+          .set({ deletedAt: now, updatedAt: now })
+          .where(eq(treatmentCurricula.id, id));
+      },
+      { isolationLevel: 'serializable' },
+    );
   }
 
   /* ----------------------------------------------------------- enrollments */
