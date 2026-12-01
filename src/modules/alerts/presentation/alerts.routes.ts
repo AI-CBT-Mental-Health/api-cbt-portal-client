@@ -50,6 +50,7 @@ const createSchema = z.object({
 });
 
 const listSchema = z.object({
+  search: z.string().max(200).optional(),
   status: z.enum(['pending', 'acknowledged', 'resolved', 'dismissed']).optional(),
   severity: z.enum(['low', 'medium', 'high']).optional(),
   clientId: z.string().max(64).optional(),
@@ -125,6 +126,7 @@ export function createAlertsRouter(db: Db): Router {
       const q = (req as unknown as { validatedQuery: z.infer<typeof listSchema> }).validatedQuery;
 
       const page = await service.list({
+        search: q.search,
         status: q.status,
         severity: q.severity,
         clientId: q.clientId,

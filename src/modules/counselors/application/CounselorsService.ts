@@ -27,7 +27,7 @@
  * đây vì vậy không dùng `.top()`; `counselor_profiles.user_id` có UNIQUE
  * (`UQ_b9b371ffdc488d632a0f46f9f34`) nên tối đa 1 row — không cần `TOP 1`.
  */
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, like, or } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
@@ -245,6 +245,64 @@ export class CounselorsService {
    * `@DeleteDateColumn` của TypeORM tự lọc `deleted_at IS NULL`; bản `users`
    * được join theo `users.id` (không lọc soft-delete) — khớp hành vi cũ.
    */
+  async listProfilesPage({
+    page,
+    limit,
+    search,
+    crisis,
+    severity,
+  }: {
+    page: number;
+    limit: number;
+    search?: string;
+    crisis?: boolean;
+    severity?: string;
+  }): Promise<{
+    counselors: CounselorView[];
+    total: number;
+    page: number;
+    limit: number;
+    hasMore: boolean;
+  }> {
+    const pattern = search?.trim() ? `%${search.trim()}%` : undefined;
+    const where = and(
+      isNull(counselorProfiles.deletedAt),
+      isNull(users.deletedAt),
+      pattern
+        ? or(
+            like(users.fullName, pattern),
+            like(users.nickname, pattern),
+            like(users.uniqueCode, pattern),
+          )
+        : undefined,
+      crisis === undefined ? undefined : eq(counselorProfiles.crisisCompetent, crisis),
+      severity ? eq(counselorProfiles.maxSeverity, severity) : undefined,
+    );
+    const [rows, totals] = await Promise.all([
+      this.db
+        .select(PROFILE_COLUMNS)
+        .from(counselorProfiles)
+        .innerJoin(users, eq(users.id, counselorProfiles.userId))
+        .where(where)
+        .orderBy(asc(counselorProfiles.id))
+        .offset((page - 1) * limit)
+        .fetch(limit),
+      this.db
+        .select({ total: count() })
+        .from(counselorProfiles)
+        .innerJoin(users, eq(users.id, counselorProfiles.userId))
+        .where(where),
+    ]);
+    const total = Number(totals[0]?.total ?? 0);
+    return {
+      counselors: rows.map((row) => toView(row as unknown as RawProfileRow)),
+      total,
+      page,
+      limit,
+      hasMore: page * limit < total,
+    };
+  }
+
   async listProfiles(): Promise<CounselorView[]> {
     const rows = await this.db
       .select(PROFILE_COLUMNS)

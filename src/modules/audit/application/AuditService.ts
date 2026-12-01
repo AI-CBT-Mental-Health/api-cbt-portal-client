@@ -1,6 +1,6 @@
-import { and, count, desc, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, isNotNull, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
-import { auditLogs } from '../../../database/drizzle/schema.js';
+import { auditLogs, users } from '../../../database/drizzle/schema.js';
 import type { AuditInput, AuditRecorder } from './AuditRecorder.js';
 
 /** Re-export contract để code cũ import `AuditInput` từ đây vẫn chạy. */
@@ -11,7 +11,13 @@ export interface AuditStats {
   last24h: number;
   byAction: Record<string, number>;
   byEntity: Record<string, number>;
-  topActors: { actorId: string; count: number }[];
+  topActors: {
+    actorId: string;
+    count: number;
+    actorFullName?: string | null;
+    actorName?: string | null;
+    actorCode?: string | null;
+  }[];
   byDay: { date: string; count: number }[];
   /**
    * Mốc bắt đầu của cửa sổ 30 ngày (ISO) — dùng cho biểu đồ.
@@ -43,6 +49,9 @@ export interface AuditRow {
   updatedAt: string;
   deletedAt: string | null;
   actorId: string | null;
+  actorFullName?: string | null;
+  actorName?: string | null;
+  actorCode?: string | null;
   action: string;
   entity: string;
   entityId: string;
@@ -55,10 +64,13 @@ export interface AuditListFilters {
   entity?: string;
   entityId?: string;
   actorId?: string;
+  actorQuery?: string;
   userId?: string;
   from?: string;
   to?: string;
   limit?: number;
+  page?: number;
+  action?: string;
 }
 
 /**
@@ -99,14 +111,27 @@ export class AuditService implements AuditRecorder {
   }
 
   async list(filters: AuditListFilters): Promise<AuditRow[]> {
+    const limit = Math.min(filters.limit ?? 100, 500);
     const rows = await this.db
-      .select()
-      .top(Math.min(filters.limit ?? 100, 500))
+      .select({
+        log: auditLogs,
+        actorFullName: users.fullName,
+        actorName: users.nickname,
+        actorCode: users.uniqueCode,
+      })
       .from(auditLogs)
+      .leftJoin(users, eq(users.id, auditLogs.actorId))
       .where(this.buildWhere(filters))
-      .orderBy(desc(auditLogs.createdAt));
+      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+      .offset((Math.max(1, filters.page ?? 1) - 1) * limit)
+      .fetch(limit);
 
-    return rows.map(toAuditRow);
+    return rows.map((row) => ({
+      ...toAuditRow(row.log),
+      actorFullName: row.actorFullName,
+      actorName: row.actorName,
+      actorCode: row.actorCode,
+    }));
   }
 
   /**
@@ -132,7 +157,9 @@ export class AuditService implements AuditRecorder {
   /** Stats dashboard — admin only. */
   async stats(): Promise<AuditStats> {
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const thirtyDaysAgo = new Date(
+      `${new Date(Date.now() + 7 * 3_600_000 - 29 * 86_400_000).toISOString().slice(0, 10)}T00:00:00+07:00`,
+    ).toISOString();
 
     const [totalResult] = await this.db.select({ n: count() }).from(auditLogs);
     const [last24hResult] = await this.db
@@ -164,13 +191,32 @@ export class AuditService implements AuditRecorder {
 
     // `FORMAT(createdAt, 'yyyy-MM-dd')` — raw SQL trả string, giống hệt
     // `getRawMany` của TypeORM.
-    const dayExpr = sql<string>`FORMAT(${auditLogs.createdAt}, 'yyyy-MM-dd')`;
+    const dayExpr = sql<string>`CONVERT(varchar(10), DATEADD(hour, 7, ${auditLogs.createdAt}), 23)`;
     const byDayRows = await this.db
       .select({ date: dayExpr, cnt: count() })
       .from(auditLogs)
       .where(gte(auditLogs.createdAt, thirtyDaysAgo))
       .groupBy(dayExpr)
       .orderBy(dayExpr);
+
+    const actorIdentities =
+      topActorsRows.length === 0
+        ? []
+        : await this.db
+            .select({
+              id: users.id,
+              actorFullName: users.fullName,
+              actorName: users.nickname,
+              actorCode: users.uniqueCode,
+            })
+            .from(users)
+            .where(
+              or(
+                ...topActorsRows
+                  .filter((row) => row.actorId !== null)
+                  .map((row) => eq(users.id, row.actorId!)),
+              ),
+            );
 
     return {
       totalLogs: Number(totalResult?.n ?? 0),
@@ -180,9 +226,13 @@ export class AuditService implements AuditRecorder {
       topActors: topActorsRows
         // `actorId` non-null do `where isNotNull` nhưng TS không suy ra được.
         .filter((r): r is { actorId: string; cnt: number } => r.actorId !== null)
-        .map((r) => ({ actorId: r.actorId, count: Number(r.cnt) })),
+        .map((r) => ({
+          ...actorIdentities.find((actor) => actor.id === r.actorId),
+          actorId: r.actorId,
+          count: Number(r.cnt),
+        })),
       byDay: byDayRows.map((r) => ({ date: r.date, count: Number(r.cnt) })),
-      from: thirtyDaysAgo,
+      from: new Date(new Date(thirtyDaysAgo).getTime() + 7 * 3_600_000).toISOString(),
     };
   }
 
@@ -230,9 +280,40 @@ export class AuditService implements AuditRecorder {
   private buildWhere(filters: AuditListFilters) {
     return and(
       isNull(auditLogs.deletedAt),
+      filters.action !== undefined ? eq(auditLogs.action, filters.action) : undefined,
       filters.entity !== undefined ? eq(auditLogs.entity, filters.entity) : undefined,
       filters.entityId !== undefined ? eq(auditLogs.entityId, filters.entityId) : undefined,
       filters.actorId !== undefined ? eq(auditLogs.actorId, filters.actorId) : undefined,
+      filters.actorQuery?.trim()
+        ? or(
+            eq(auditLogs.actorId, filters.actorQuery.trim()),
+            sql`exists (${this.db
+              .select({ id: users.id })
+              .from(users)
+              .where(
+                and(
+                  eq(users.id, auditLogs.actorId),
+                  or(
+                    like(
+                      users.fullName,
+                      `%${filters.actorQuery.trim().replace(/[[\]%_]/g, '[$&]')}%`,
+                    ),
+                    like(
+                      users.nickname,
+                      `%${filters.actorQuery.trim().replace(/[[\]%_]/g, '[$&]')}%`,
+                    ),
+                    like(
+                      users.uniqueCode,
+                      `%${filters.actorQuery
+                        .trim()
+                        .replace(/^@/, '')
+                        .replace(/[[\]%_]/g, '[$&]')}%`,
+                    ),
+                  ),
+                ),
+              )})`,
+          )
+        : undefined,
       // Audit "liên quan tới user": vừa là actor (người thực hiện), vừa là
       // entity_id (đối tượng bị tác động). Dùng cho tab "Hành vi" trên trang
       // detail người dùng.
@@ -240,10 +321,20 @@ export class AuditService implements AuditRecorder {
         ? sql`(${auditLogs.actorId} = ${filters.userId} OR ${auditLogs.entityId} = ${filters.userId})`
         : undefined,
       filters.from !== undefined
-        ? gte(auditLogs.createdAt, new Date(filters.from).toISOString())
+        ? gte(
+            auditLogs.createdAt,
+            new Date(
+              filters.from.length === 10 ? `${filters.from}T00:00:00+07:00` : filters.from,
+            ).toISOString(),
+          )
         : undefined,
       filters.to !== undefined
-        ? lte(auditLogs.createdAt, new Date(`${filters.to}T23:59:59.999Z`).toISOString())
+        ? lte(
+            auditLogs.createdAt,
+            new Date(
+              filters.to.length === 10 ? `${filters.to}T23:59:59.999+07:00` : filters.to,
+            ).toISOString(),
+          )
         : undefined,
     );
   }

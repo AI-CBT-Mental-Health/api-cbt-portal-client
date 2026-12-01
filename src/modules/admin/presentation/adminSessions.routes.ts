@@ -16,7 +16,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import {
   phq9Assessments,
@@ -28,10 +28,12 @@ import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 
 /** Schema validate query — loc theo trang thai/counselor/client/thoi gian. */
-    const statsQuerySchema = z.object({
-  status: z
-    .enum(['scheduled', 'proposed', 'completed', 'cancelled', 'no-show'])
-    .optional(),
+const statsQuerySchema = z.object({
+  search: z.string().max(200).optional(),
+  courseTitle: z.string().max(255).optional(),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  status: z.enum(['scheduled', 'proposed', 'completed', 'cancelled', 'no-show']).optional(),
   counselorId: z.string().max(64).optional(),
   clientId: z.string().max(64).optional(),
   from: z.coerce.date().optional(),
@@ -111,7 +113,7 @@ export function createAdminSessionsRouter(db: Db): Router {
     '/stats',
     requireAuth,
     roleGuard('admin', 'supervisor'),
-      validate({ query: statsQuerySchema }),
+    validate({ query: statsQuerySchema }),
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof statsQuerySchema> })
         .validatedQuery;
@@ -130,17 +132,25 @@ export function createAdminSessionsRouter(db: Db): Router {
         .groupBy(therapySessions.status);
 
       const totalInWindow = kpiRows.reduce((sum, r) => sum + Number(r.cnt), 0);
-      const completedInWindow = Number(
-        kpiRows.find((r) => r.status === 'completed')?.cnt ?? 0,
-      );
+      const completedInWindow = Number(kpiRows.find((r) => r.status === 'completed')?.cnt ?? 0);
       const completionRatePct =
-        totalInWindow > 0
-          ? Math.round((completedInWindow / totalInWindow) * 100)
-          : 0;
+        totalInWindow > 0 ? Math.round((completedInWindow / totalInWindow) * 100) : 0;
       const phq9ImprovementPct = await computePhq9ImprovementPct(db);
 
       // === Sessions: 100 phien moi nhat, loc theo query ===
       const conditions = [isNull(therapySessions.deletedAt)];
+      if (q.search?.trim()) {
+        const pattern = `%${q.search.trim()}%`;
+        conditions.push(sql`(${therapySessions.clientName} LIKE ${pattern} OR EXISTS (
+          SELECT 1 FROM ${users} WHERE (${users.id} = ${therapySessions.clientId} OR ${users.id} = ${therapySessions.counselorId})
+          AND (${users.fullName} LIKE ${pattern} OR ${users.nickname} LIKE ${pattern} OR ${users.uniqueCode} LIKE ${pattern})
+        ))`);
+      }
+      if (q.courseTitle) {
+        conditions.push(
+          sql`EXISTS (SELECT 1 FROM ${treatmentCurricula} WHERE ${treatmentCurricula.id} = ${therapySessions.courseId} AND ${treatmentCurricula.title} = ${q.courseTitle})`,
+        );
+      }
       if (q.status) conditions.push(eq(therapySessions.status, q.status));
       if (q.counselorId) conditions.push(eq(therapySessions.counselorId, q.counselorId));
       if (q.clientId) conditions.push(eq(therapySessions.clientId, q.clientId));
@@ -149,10 +159,15 @@ export function createAdminSessionsRouter(db: Db): Router {
 
       const sessions = await db
         .select()
-        .top(100)
         .from(therapySessions)
         .where(and(...conditions))
-        .orderBy(desc(therapySessions.scheduledAt));
+        .orderBy(desc(therapySessions.scheduledAt), desc(therapySessions.id))
+        .offset((q.page - 1) * q.limit)
+        .fetch(q.limit);
+      const [totals] = await db
+        .select({ total: count() })
+        .from(therapySessions)
+        .where(and(...conditions));
 
       // Gom client + counselor + curriculum theo batch de giam N+1.
       const userIds = new Set<string>();
@@ -210,7 +225,10 @@ export function createAdminSessionsRouter(db: Db): Router {
           phq9ImprovementPct,
         },
         sessions: sessionPayload,
-        });
+        total: Number(totals?.total ?? 0),
+        page: q.page,
+        limit: q.limit,
+      });
     }),
   );
 

@@ -19,7 +19,7 @@
  * cột trong DB), nên client không cần sửa adapter.
  */
 import { Router } from 'express';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
 
 import { asyncHandler } from '../../../core/http/validate.js';
 import { cachedRead } from '../../../core/cache/index.js';
@@ -61,7 +61,15 @@ export function createContentRouter(db: Db): Router {
   ): void => {
     router.get(
       path,
-      asyncHandler(async (_req, res) => {
+      asyncHandler(async (req, res) => {
+        if (req.query['page'] !== undefined) {
+          const page = Math.max(1, Math.min(1000000, Number(req.query['page']) || 1));
+          const limit = Math.max(1, Math.min(200, Number(req.query['limit']) || 50));
+          res.json(
+            await service.listPage(table, key, page, limit, req.query['published'] === 'true'),
+          );
+          return;
+        }
         const load = () => service.list<TTable, string, unknown>(table, key);
         const result =
           table === 'crisis_resources' || table === 'handouts'
@@ -76,7 +84,20 @@ export function createContentRouter(db: Db): Router {
   // Map tại đây để client không phải tự tính lại và không phụ thuộc schema entity.
   router.get(
     '/how-it-works',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
+      if (req.query['page'] !== undefined) {
+        const page = Math.max(1, Math.min(1000000, Math.floor(Number(req.query['page']) || 1)));
+        const limit = Math.max(1, Math.min(200, Math.floor(Number(req.query['limit']) || 50)));
+        const result = await service.listPage('how_it_works', 'steps', page, limit);
+        res.json({
+          ...result,
+          steps: result['steps'].map((step, index) => ({
+            ...step,
+            step: (page - 1) * limit + index + 1,
+          })),
+        });
+        return;
+      }
       /** @type {{ steps?: HowItWorksStepDto[] }} */
       const { data } = await cachedRead(
         'v1:content:how_it_works:list',
@@ -101,7 +122,22 @@ export function createContentRouter(db: Db): Router {
   // Staff/admin vẫn xem full qua content admin / DB tool nếu cần moderation.
   router.get(
     '/testimonials',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
+      if (req.query['page'] !== undefined) {
+        const page = Math.max(1, Math.min(1000000, Math.floor(Number(req.query['page']) || 1)));
+        const limit = Math.max(1, Math.min(200, Math.floor(Number(req.query['limit']) || 50)));
+        const result = await service.listPage('testimonials', 'testimonials', page, limit);
+        res.json({
+          ...result,
+          testimonials: result['testimonials'].map((item) => ({
+            ...item,
+            name: maskFullName(typeof item.name === 'string' ? item.name : '') ?? '',
+            avatar: null,
+            imagePublicId: null,
+          })),
+        });
+        return;
+      }
       type TestimonialDto = {
         id: string;
         name: string;
@@ -153,12 +189,27 @@ export function createContentRouter(db: Db): Router {
    */
   router.get(
     '/courses',
-    asyncHandler(async (_req, res) => {
-      const rows = await db
+    asyncHandler(async (req, res) => {
+      const paged = req.query['page'] !== undefined;
+      const page = Math.max(1, Math.min(1000000, Math.floor(Number(req.query['page']) || 1)));
+      const limit = Math.max(1, Math.min(200, Math.floor(Number(req.query['limit']) || 50)));
+      const where = and(
+        isNull(treatmentCurricula.deletedAt),
+        eq(treatmentCurricula.isListing, true),
+      );
+      const query = db
         .select()
         .from(treatmentCurricula)
-        .where(and(isNull(treatmentCurricula.deletedAt), eq(treatmentCurricula.isListing, true)))
-        .orderBy(desc(treatmentCurricula.featured), asc(treatmentCurricula.createdAt));
+        .where(where)
+        .orderBy(
+          desc(treatmentCurricula.featured),
+          asc(treatmentCurricula.createdAt),
+          asc(treatmentCurricula.id),
+        );
+      const rows = await (paged ? query.offset((page - 1) * limit).fetch(limit) : query);
+      const [totals] = paged
+        ? await db.select({ total: count() }).from(treatmentCurricula).where(where)
+        : [];
 
       const courses = rows.map((c) => ({
         id: c.id,
@@ -180,11 +231,19 @@ export function createContentRouter(db: Db): Router {
         counselorId: c.marketingCounselorId,
       }));
 
-      res.json({ courses });
+      res.json({
+        courses,
+        ...(paged
+          ? {
+              total: Number(totals?.total ?? 0),
+              page,
+              limit,
+              hasMore: page * limit < Number(totals?.total ?? 0),
+            }
+          : {}),
+      });
     }),
   );
-
-
 
   return router;
 }
@@ -195,7 +254,6 @@ export function createContentRouter(db: Db): Router {
  * Nuốt lỗi parse và trả `{}`: câu hỏi hỏng payload không được làm sập
  * endpoint của cả kho câu hỏi — bank picker sẽ render được phần còn lại.
  */
-
 
 /**
  * `ntext` chứa JSON array → mảng string.

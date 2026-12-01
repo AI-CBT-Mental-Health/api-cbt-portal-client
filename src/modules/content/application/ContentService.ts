@@ -39,7 +39,7 @@
  * `HowItWorksStepDto`). Generic `<TItem>` ở `list()` giữ **hợp đồng** với
  * bản TypeORM để không phải sửa call site, còn runtime thì trả row thô.
  */
-import { and, asc, eq, isNull, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, type SQL } from 'drizzle-orm';
 
 import { type Db } from '../../../database/db.js';
 import {
@@ -138,11 +138,58 @@ export class ContentService {
     const orderBy = options.order ?? this.defaultOrder(table, resolved);
 
     const query = orderBy
-      ? this.db.select().from(resolved).where(and(...conditions)).orderBy(orderBy)
-      : this.db.select().from(resolved).where(and(...conditions));
+      ? this.db
+          .select()
+          .from(resolved)
+          .where(and(...conditions))
+          .orderBy(orderBy)
+      : this.db
+          .select()
+          .from(resolved)
+          .where(and(...conditions));
 
     const rows = (await query) as ContentRow[];
     return { [key]: rows } as ResourceEnvelope<TKey, TItem>;
+  }
+
+  async listPage<TKey extends string>(
+    table: ContentTableName,
+    key: TKey,
+    page: number,
+    limit: number,
+    published = false,
+  ): Promise<
+    ResourceEnvelope<TKey, ContentRow> & {
+      total: number;
+      page: number;
+      limit: number;
+      hasMore: boolean;
+    }
+  > {
+    const resolved = this.resolve(table);
+    const where = and(
+      isNull(resolved.deletedAt),
+      published && table === 'articles' ? eq(articles.published, true) : undefined,
+    );
+    const [rows, totals] = await Promise.all([
+      this.db
+        .select()
+        .from(resolved)
+        .where(where)
+        .orderBy(
+          ...(this.defaultOrder(table, resolved)
+            ? [this.defaultOrder(table, resolved)!, asc(resolved.id)]
+            : [asc(resolved.id)]),
+        )
+        .offset((page - 1) * limit)
+        .fetch(limit),
+      this.db.select({ total: count() }).from(resolved).where(where),
+    ]);
+    const total = Number(totals[0]?.total ?? 0);
+    return { [key]: rows, total, page, limit, hasMore: page * limit < total } as ResourceEnvelope<
+      TKey,
+      ContentRow
+    > & { total: number; page: number; limit: number; hasMore: boolean };
   }
 
   /**

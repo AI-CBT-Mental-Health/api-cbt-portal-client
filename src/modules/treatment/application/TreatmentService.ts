@@ -25,7 +25,7 @@
  * Route giữ nguyên lớp cache (`cachedRead` / `cacheInvalidate`) — service
  * chỉ lo phần truy cận DB. Cache key và TTL không đổi.
  */
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import {
   enrollmentBlocksDeletion,
   sessionProtectsHistory,
@@ -120,6 +120,10 @@ export class TreatmentService {
     counselorId?: string;
     actorId: string;
     limit: number;
+    page?: number;
+    search?: string;
+    severity?: string;
+    length?: string;
     scope?: 'global' | 'personal';
     /**
      * Lọc theo cờ landing (marketing).
@@ -130,7 +134,7 @@ export class TreatmentService {
      * giữa thư viện template. Landing đọc qua endpoint riêng `/courses`.
      */
     listing?: boolean;
-  }): Promise<CurriculumWithSessions[]> {
+  }): Promise<{ curricula: CurriculumWithSessions[]; total: number }> {
     const conditions = [isNull(treatmentCurricula.deletedAt)];
 
     if (filter.scope) conditions.push(eq(treatmentCurricula.scope, filter.scope));
@@ -143,14 +147,35 @@ export class TreatmentService {
     const authorId = filter.counselorId ?? (filter.mine ? filter.actorId : undefined);
     if (authorId) conditions.push(eq(treatmentCurricula.authorCounselorId, authorId));
 
+    if (filter.search?.trim()) {
+      const term = `%${filter.search.trim().replace(/[[\]%_]/g, (char) => `[${char}]`)}%`;
+      const search = or(
+        like(treatmentCurricula.title, term),
+        like(treatmentCurricula.summary, term),
+      );
+      if (search) conditions.push(search);
+    }
+    if (filter.length === 'short') conditions.push(sql`${treatmentCurricula.sessionCount} <= 6`);
+    if (filter.length === 'long') conditions.push(sql`${treatmentCurricula.sessionCount} > 6`);
+    const levels = ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'];
+    const level = levels.indexOf(filter.severity ?? '');
+    if (level >= 0) {
+      conditions.push(inArray(treatmentCurricula.minSeverity, levels.slice(0, level + 1)));
+      conditions.push(inArray(treatmentCurricula.maxSeverity, levels.slice(level)));
+    }
     const rows = await this.db
       .select()
-      .top(filter.limit)
       .from(treatmentCurricula)
       .where(and(...conditions))
-      .orderBy(asc(treatmentCurricula.createdAt));
+      .orderBy(asc(treatmentCurricula.createdAt), asc(treatmentCurricula.id))
+      .offset(((filter.page ?? 1) - 1) * filter.limit)
+      .fetch(filter.limit);
 
-    return this.attachSessions(rows);
+    const [totalRow] = await this.db
+      .select({ total: count() })
+      .from(treatmentCurricula)
+      .where(and(...conditions));
+    return { curricula: await this.attachSessions(rows), total: Number(totalRow?.total ?? 0) };
   }
 
   /** Chi tiết curriculum + enrollment của nó. */

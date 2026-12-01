@@ -57,7 +57,11 @@ const listSchema = z.object({
    * Không truyền → trả tất cả (admin dùng).
    */
   scope: z.enum(['global', 'personal']).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+  search: z.string().max(200).optional(),
+  severity: z.string().max(32).optional(),
+  length: z.enum(['all', 'short', 'long']).optional(),
 });
 
 /**
@@ -193,22 +197,32 @@ export function createTreatmentRouter(db: Db): Router {
       // Cache key gom userId (mine filter) + query (counselorId, limit).
       // TTL 10 phut: list curricula thay doi cham, nhung author co the vua
       // tao curriculum moi nen write-handler phai invalidate pattern.
-      const cacheKey = `curricula:list:${req.user!.id}:${queryHash(q)}`;
+      const cacheKey = `curricula:list:v2:${req.user!.id}:${queryHash(q)}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
-          const curricula = await service.listCurricula({
+          const result = await service.listCurricula({
             mine: q.mine,
             counselorId: q.counselorId,
             actorId: req.user!.id,
+            page: q.page,
+            search: q.search,
+            severity: q.severity,
+            length: q.length,
             limit: q.limit,
             scope: q.scope,
           });
-          return { curricula };
+          return result;
         },
         600, // 10 phut
       );
-      res.json({ curricula: data.curricula.map(forViewer(req.user!.role)) });
+      res.json({
+        curricula: data.curricula.map(forViewer(req.user!.role)),
+        total: data.total,
+        page: q.page,
+        limit: q.limit,
+        hasMore: q.page * q.limit < data.total,
+      });
     }),
   );
 
@@ -502,6 +516,7 @@ export function createTreatmentRouter(db: Db): Router {
       const id = req.params.id as string;
       const body = req.body as Record<string, unknown>;
 
+      const { curriculum: previous } = await service.getCurriculum(id);
       const updated = await service.updateCurriculum(id, body, {
         id: req.user!.id,
         role: req.user!.role,
@@ -514,7 +529,21 @@ export function createTreatmentRouter(db: Db): Router {
         entityId: id,
         // Chỉ liệt kê field **thật sự** được gửi — body có key `undefined` vẫn
         // bị đếm là "đã đổi" nếu dùng `Object.keys(body)`.
-        metadata: { fields: Object.keys(body).filter((k) => body[k] !== undefined) },
+        metadata: {
+          changes: Object.fromEntries(
+            Object.entries(body)
+              .filter(
+                ([field, value]) =>
+                  value !== undefined &&
+                  JSON.stringify(previous[field as keyof typeof previous]) !==
+                    JSON.stringify(value),
+              )
+              .map(([field, value]) => [
+                field,
+                { old: previous[field as keyof typeof previous] ?? null, new: value },
+              ]),
+          ),
+        },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });

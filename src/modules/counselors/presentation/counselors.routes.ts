@@ -161,6 +161,26 @@ export function createCounselorsRouter(db: Db): Router {
     optionalAuth,
     asyncHandler(async (req, res) => {
       const viewerRole = req.user?.role ?? null;
+      if (req.query['page'] !== undefined) {
+        const filters = z
+          .object({
+            page: z.coerce.number().int().min(1).max(1000000).default(1),
+            limit: z.coerce.number().int().min(1).max(200).default(50),
+            search: z.string().max(200).optional(),
+            crisis: z.enum(['yes', 'no']).optional(),
+            severity: z.enum(['mild', 'moderate', 'moderately-severe', 'severe']).optional(),
+          })
+          .parse(req.query);
+        const result = await service.listProfilesPage({
+          ...filters,
+          crisis: filters.crisis === undefined ? undefined : filters.crisis === 'yes',
+        });
+        res.json({
+          ...result,
+          counselors: result.counselors.map((c) => toPublicCounselor(c, viewerRole)),
+        });
+        return;
+      }
       // Cache key gom role vi response counselor duoc mask theo audience.
       // Mỗi role nhận cùng profile data, không phụ thuộc user id.
       // Anonymous: key 'public'. Client: key 'client:<id>'. Staff: key 'staff:<id>'.

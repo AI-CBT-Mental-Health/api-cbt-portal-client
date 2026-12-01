@@ -27,7 +27,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { cacheInvalidate } from '../../../core/cache/index.js';
@@ -498,9 +498,10 @@ export function createContentAdminRouter(db: Db): Router {
 
         // Verify tat ca id ton tai (chua soft-delete) — tranh stale id.
         const existing = await db
-          .select({ id: table.id })
+          .select({ id: table.id, position: table.position })
           .from(table)
-          .where(and(inArray_(table.id, ids), isNull(table.deletedAt)));
+          .where(and(inArray_(table.id, ids), isNull(table.deletedAt)))
+          .orderBy(asc(table.position), asc(table.id));
 
         if (existing.length !== ids.length) {
           throw AppError.validation(
@@ -509,12 +510,15 @@ export function createContentAdminRouter(db: Db): Router {
           );
         }
 
-        // Gan position 0..N-1, transaction de all-or-nothing.
+        // Preserve the selected rows' position slots when reordering a page.
         await withTx(async (tx) => {
           for (let i = 0; i < ids.length; i++) {
             const rowId = ids[i];
             if (rowId === undefined) continue;
-            await tx.update(table).set({ position: i }).where(eq(table.id, rowId));
+            await tx
+              .update(table)
+              .set({ position: existing[i]!.position })
+              .where(eq(table.id, rowId));
           }
         });
 
@@ -626,6 +630,15 @@ export function createContentAdminRouter(db: Db): Router {
           action: 'update',
           entity: tableNameFor(path),
           entityId: id,
+          metadata: {
+            changes: Object.fromEntries(
+              Object.entries(body)
+                .filter(
+                  ([field, value]) => JSON.stringify(existing[field]) !== JSON.stringify(value),
+                )
+                .map(([field, value]) => [field, { old: existing[field] ?? null, new: value }]),
+            ),
+          },
           ipAddress: req.ip,
           userAgent: req.headers['user-agent'],
         });

@@ -41,6 +41,8 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
  *   limit  : optional, 1-200, default 100.
  */
 const querySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+  risk: z.enum(['highrisk', 'hardblock']).optional(),
   role: z.enum(['client', 'therapist', 'supervisor', 'admin']).optional(),
   search: z.string().trim().min(1).max(255).optional(),
   limit: z.preprocess(
@@ -87,7 +89,11 @@ export function createAdminUsersRouter(db: Db): Router {
       // Điều kiện động: giữ nguyên string SQL cho từng filter, nối bằng `AND`.
       // Bản TypeORM dùng `@${params.length}` — ở đây dùng fragment `sql` của
       // Drizzle để driver tự sinh tên param, khỏi phải đếm thủ công.
-      const conditions: SQL[] = [sql`1=1`];
+      const conditions: SQL[] = [sql`u.deleted_at IS NULL`];
+      if (q.risk)
+        conditions.push(
+          sql`u.role = 'client' AND cp.phq9_score >= ${q.risk === 'hardblock' ? 15 : 10}`,
+        );
 
       if (q.role) conditions.push(sql`u.role = ${q.role}`);
 
@@ -102,7 +108,7 @@ export function createAdminUsersRouter(db: Db): Router {
       }
 
       const result = await db.execute(sql`
-        SELECT TOP (${limit})
+        SELECT
           u.id,
           u.email,
           u.full_name AS fullName,
@@ -121,7 +127,13 @@ export function createAdminUsersRouter(db: Db): Router {
         LEFT JOIN client_profiles cp ON cp.user_id = u.id
         WHERE ${sql.join(conditions, sql` AND `)}
         ORDER BY u.created_at DESC, u.id ASC
+        OFFSET ${(q.page - 1) * limit} ROWS FETCH NEXT ${limit} ROWS ONLY
       `);
+      const totals = rawRows<{ total: number }>(
+        await db.execute(
+          sql`SELECT COUNT(*) AS total FROM users u LEFT JOIN client_profiles cp ON cp.user_id = u.id WHERE ${sql.join(conditions, sql` AND `)}`,
+        ),
+      );
 
       const rows = rawRows<AdminUserRow>(result).map((u) => ({
         ...u,
@@ -149,7 +161,7 @@ export function createAdminUsersRouter(db: Db): Router {
         return u;
       });
 
-      res.json({ users });
+      res.json({ users, total: Number(totals[0]?.total ?? 0), page: q.page, limit });
     }),
   );
 

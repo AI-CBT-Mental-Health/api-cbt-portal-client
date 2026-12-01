@@ -26,7 +26,7 @@
  * Timestamp là **chuỗi ISO** (cột `datetime2({ mode: 'string' })`) — khi
  * `res.json()` serialize ra cũng là ISO nên client không nhận thấy khác biệt.
  */
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import {
   parseMaterials,
@@ -98,6 +98,10 @@ export interface ListExercisesFilter {
    */
   counselorScopeId?: string;
   limit: number;
+  page?: number;
+  search?: string;
+  sessionNumber?: number;
+  ids?: string[];
 }
 
 export class ExerciseService {
@@ -115,6 +119,21 @@ export class ExerciseService {
       // Soft delete: TypeORM tự thêm, Drizzle phải viết tường minh.
       isNull(exercises.deletedAt),
     ];
+    if (filter.ids) {
+      if (filter.ids.length === 0) return [];
+      conditions.push(inArray(exercises.id, filter.ids));
+    }
+    if (filter.search?.trim()) {
+      const pattern = `%${filter.search.trim()}%`;
+      conditions.push(
+        sql`(${exercises.title} LIKE ${pattern} OR EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${exercises.clientId} AND (${users.nickname} LIKE ${pattern} OR ${users.uniqueCode} LIKE ${pattern})))`,
+      );
+    }
+    if (filter.sessionNumber !== undefined) {
+      conditions.push(
+        sql`EXISTS (SELECT 1 FROM ${curriculumSessions} WHERE ${curriculumSessions.id} = ${exercises.sessionId} AND ${curriculumSessions.number} = ${filter.sessionNumber})`,
+      );
+    }
     if (filter.clientId) conditions.push(eq(exercises.clientId, filter.clientId));
     if (filter.status) {
       conditions.push(
@@ -132,12 +151,11 @@ export class ExerciseService {
 
     const rows = await this.db
       .select()
-      // MSSQL: `.top()` thay cho `.limit()`, và phải gọi **trước** `.from()`
-      // (nếu gọi sau `.where()`/`orderBy()` thì object không còn `.top`).
-      .top(filter.limit)
       .from(exercises)
       .where(and(...conditions))
-      .orderBy(desc(exercises.createdAt));
+      .orderBy(desc(exercises.createdAt), desc(exercises.id))
+      .offset(((filter.page ?? 1) - 1) * filter.limit)
+      .fetch(filter.limit);
 
     return this.attachSessionNumbers(rows);
   }

@@ -50,6 +50,14 @@ const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const statusEnum = z.enum(['assigned', 'in_progress', 'submitted', 'graded']);
 
 const listSchema = z.object({
+  search: z.string().max(200).optional(),
+  sessionNumber: z.coerce.number().int().min(1).max(1000).optional(),
+  ids: z
+    .string()
+    .max(14000)
+    .transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.string().max(64)).max(200))
+    .optional(),
   clientId: z.string().max(64).optional(),
   // Một hoặc nhiều status, phân tách bằng dấu phẩy: `?status=submitted,graded`.
   status: z
@@ -64,6 +72,7 @@ const listSchema = z.object({
     .pipe(z.array(statusEnum).min(1).max(4))
     .optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
 });
 
 const createSchema = z.object({
@@ -115,11 +124,15 @@ export function createExercisesRouter(db: Db): Router {
         status: q.status,
         counselorScopeId: role === 'therapist' ? req.user!.id : undefined,
         limit: q.limit,
+        page: q.page,
+        search: q.search,
+        sessionNumber: q.sessionNumber,
+        ids: q.ids,
       });
 
       // Tên bệnh nhân do service dựng sẵn ở dạng `Biệt danh (@mã)` — không
       // mask thêm ở route (mask lần 2 sẽ phá vỡ chuỗi đã đúng).
-      res.json({ exercises: rows });
+      res.json({ exercises: rows, page: q.page, limit: q.limit, hasMore: rows.length === q.limit });
     }),
   );
 

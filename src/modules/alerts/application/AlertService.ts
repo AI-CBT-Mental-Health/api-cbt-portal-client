@@ -26,7 +26,7 @@
  * ## Cột DB ≠ tên field entity
  * `Alert.assignedToId` → cột `assigned_to` (Drizzle: `assignedTo`).
  */
-import { and, count, desc, eq, isNull, notInArray } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, notInArray, or, like } from 'drizzle-orm';
 import { getTableColumns } from 'drizzle-orm';
 
 import { AppError } from '../../../core/errors/AppError.js';
@@ -55,6 +55,8 @@ export type AlertStatus = 'pending' | 'acknowledged' | 'resolved' | 'dismissed';
 export interface AlertRecord {
   id: string;
   clientId: string | null;
+  clientName?: string | null;
+  clientCode?: string | null;
   counselorId: string | null;
   severity: AlertSeverity;
   type: string;
@@ -84,6 +86,7 @@ export interface CreateAlertInput {
 }
 
 export interface ListAlertsFilter {
+  search?: string;
   status?: AlertStatus;
   severity?: AlertSeverity;
   clientId?: string;
@@ -133,6 +136,16 @@ export class AlertService {
     if (filter.severity) conditions.push(eq(alerts.severity, filter.severity));
     if (filter.clientId) conditions.push(eq(alerts.clientId, filter.clientId));
     if (filter.assignedToId) conditions.push(eq(alerts.assignedTo, filter.assignedToId));
+    if (filter.search?.trim()) {
+      const term = `%${filter.search.trim().replace(/[[\]%_]/g, (char) => `[${char}]`)}%`;
+      const search = or(
+        like(alerts.title, term),
+        like(alerts.description, term),
+        like(users.nickname, term),
+        like(users.uniqueCode, term),
+      );
+      if (search) conditions.push(search);
+    }
     conditions.push(...scopeConditions(filter.scope));
 
     const cursorFilter = cursorCondition(
@@ -146,6 +159,8 @@ export class AlertService {
     const rows = await this.db
       .select({
         ...getTableColumns(alerts),
+        clientName: users.nickname,
+        clientCode: users.uniqueCode,
         // Sort key dạng text thô — cursor mang chuỗi này để so sánh
         // chính xác tới 100ns (xem `core/http/cursor.ts`).
         sortKey: datetimeSortKey(alerts.createdAt),
@@ -154,12 +169,25 @@ export class AlertService {
       // `limit + 1` → dòng thừa biết ngay còn trang sau hay không.
       .top(filter.limit + 1)
       .from(alerts)
+      .leftJoin(users, eq(users.id, alerts.clientId))
       .where(and(...conditions))
       .orderBy(desc(alerts.createdAt), desc(alerts.id));
 
     const hasMore = rows.length > filter.limit;
     const pageRows = hasMore ? rows.slice(0, filter.limit) : rows;
-    const items = pageRows.map(mapRow);
+    const items = pageRows.map((row) => ({
+      ...mapRow(row),
+      clientName: row.clientName,
+      clientCode: row.clientCode,
+      title: row.clientId
+        ? row.title.replaceAll(
+            row.clientId,
+            row.clientCode
+              ? `${row.clientName || 'Thân chủ'} (${row.clientCode})`
+              : row.clientName || 'Thân chủ',
+          )
+        : row.title,
+    }));
 
     const last = pageRows[pageRows.length - 1];
     const nextCursor =
@@ -184,7 +212,26 @@ export class AlertService {
       .where(and(eq(alerts.id, id), isNull(alerts.deletedAt)));
 
     const row = rows[0];
-    return row ? mapRow(row) : null;
+    if (!row) return null;
+    const [client] = row.clientId
+      ? await this.db
+          .select({ nickname: users.nickname, uniqueCode: users.uniqueCode })
+          .from(users)
+          .where(eq(users.id, row.clientId))
+      : [];
+    return {
+      ...mapRow(row),
+      clientName: client?.nickname ?? null,
+      clientCode: client?.uniqueCode ?? null,
+      title: row.clientId
+        ? row.title.replaceAll(
+            row.clientId,
+            client?.uniqueCode
+              ? `${client.nickname || 'Thân chủ'} (${client.uniqueCode})`
+              : client?.nickname || 'Thân chủ',
+          )
+        : row.title,
+    };
   }
 
   /**

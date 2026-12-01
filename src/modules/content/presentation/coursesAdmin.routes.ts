@@ -332,7 +332,21 @@ export function createCoursesAdminRouter(db: Db): Router {
         action: 'update',
         entity: 'treatment_curricula',
         entityId: id,
-        metadata: { listing: true },
+        metadata: {
+          listing: true,
+          changes: Object.fromEntries(
+            Object.entries(columns)
+              .filter(
+                ([field, value]) =>
+                  JSON.stringify(existing[field as keyof typeof existing]) !==
+                  JSON.stringify(value),
+              )
+              .map(([field, value]) => [
+                field,
+                { old: existing[field as keyof typeof existing] ?? null, new: value },
+              ]),
+          ),
+        },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });

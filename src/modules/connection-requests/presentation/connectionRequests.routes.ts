@@ -385,6 +385,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
     requireAuth,
     CLIENT_ONLY,
     asyncHandler(async (req, res) => {
+      const limit = Math.max(1, Math.min(200, Number(req.query['limit']) || 50));
+      const page = Math.max(1, Number(req.query['page']) || 1);
       const rows = await db
         .select({
           request: connectionRequests,
@@ -397,8 +399,31 @@ export function createConnectionRequestsRouter(db: Db): Router {
         .where(
           and(eq(connectionRequests.clientId, req.user!.id), isNull(connectionRequests.deletedAt)),
         )
-        .orderBy(desc(connectionRequests.createdAt));
+        .orderBy(
+          sql`CASE ${connectionRequests.status} WHEN 'awaiting_client' THEN 0 WHEN 'pending' THEN 1 WHEN 'approved' THEN 2 WHEN 'accepted' THEN 3 WHEN 'declined' THEN 4 WHEN 'cancelled' THEN 5 WHEN 'terminated' THEN 6 ELSE 99 END`,
+          desc(connectionRequests.createdAt),
+          desc(connectionRequests.id),
+        )
+        .offset((page - 1) * limit)
+        .fetch(limit);
+      const [totals] = await db
+        .select({ total: count() })
+        .from(connectionRequests)
+        .where(
+          and(eq(connectionRequests.clientId, req.user!.id), isNull(connectionRequests.deletedAt)),
+        );
 
+      const statusCounts = await db
+        .select({
+          status: connectionRequests.status,
+          origin: connectionRequests.origin,
+          count: count(),
+        })
+        .from(connectionRequests)
+        .where(
+          and(eq(connectionRequests.clientId, req.user!.id), isNull(connectionRequests.deletedAt)),
+        )
+        .groupBy(connectionRequests.status, connectionRequests.origin);
       // Map ra shape gon cho FE.
       // Client xem request cua minh: ten hien thi la `Bien danh (@ma)` — KHONG
       // phai ten phap ly (dau cho client lien lac ngoai he thong qua kenh nay).
@@ -423,7 +448,27 @@ export function createConnectionRequestsRouter(db: Db): Router {
         .select({ assignedCounselorId: clientProfiles.assignedCounselorId })
         .from(clientProfiles)
         .where(and(eq(clientProfiles.userId, req.user!.id), isNull(clientProfiles.deletedAt)));
-      res.json({ requests: items, assignedCounselorId: profile?.assignedCounselorId ?? null });
+      res.json({
+        requests: items,
+        total: Number(totals?.total ?? 0),
+        summary: {
+          awaiting: statusCounts
+            .filter((row) => row.status === 'awaiting_client')
+            .reduce((sum, row) => sum + Number(row.count), 0),
+          active: statusCounts
+            .filter((row) => ['accepted', 'approved'].includes(row.status))
+            .reduce((sum, row) => sum + Number(row.count), 0),
+          closed: statusCounts
+            .filter((row) => ['declined', 'cancelled', 'terminated'].includes(row.status))
+            .reduce((sum, row) => sum + Number(row.count), 0),
+          pending: statusCounts
+            .filter((row) => row.status === 'pending' && row.origin === 'client')
+            .reduce((sum, row) => sum + Number(row.count), 0),
+        },
+        page,
+        limit,
+        assignedCounselorId: profile?.assignedCounselorId ?? null,
+      });
     }),
   );
 

@@ -13,12 +13,21 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { AuditService } from '../application/AuditService.js';
 
 const listSchema = z.object({
+  action: z.string().max(64).optional(),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
   entity: z.string().max(64).optional(),
   entityId: z.string().max(64).optional(),
   actorId: z.string().max(64).optional(),
+  actorQuery: z.string().trim().max(255).optional(),
   userId: z.string().max(64).optional(),
-  from: z.string().optional(),
-  to: z.string().optional(),
+  from: z
+    .string()
+    .refine((value) => Number.isFinite(Date.parse(value)), 'Ngày không hợp lệ')
+    .optional(),
+  to: z
+    .string()
+    .refine((value) => Number.isFinite(Date.parse(value)), 'Ngày không hợp lệ')
+    .optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 
@@ -37,7 +46,13 @@ export function createAuditRouter(db: Db): Router {
       // `count` = TỔNG số bản ghi khớp filter (không bị `limit` cắt), nên UI
       // hiển thị đúng "đang xem N / tổng M" thay vì luôn "50 / 50".
       const { rows, total } = await service.listWithTotal(q);
-      res.json({ auditLogs: rows, count: total });
+      res.json({
+        auditLogs: rows,
+        count: total,
+        page: q.page,
+        limit: q.limit,
+        hasMore: q.page * q.limit < total,
+      });
     }),
   );
 
@@ -88,13 +103,24 @@ export function createAuditRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const fromStr = req.query['from'] as string | undefined;
       const toStr = req.query['to'] as string | undefined;
-      const from = fromStr ? new Date(fromStr) : new Date(Date.now() - 365 * 86_400_000);
-      const to = toStr ? new Date(toStr) : new Date();
+      const from = fromStr
+        ? new Date(fromStr.length === 10 ? `${fromStr}T00:00:00+07:00` : fromStr)
+        : new Date(Date.now() - 365 * 86_400_000);
+      const to = toStr
+        ? new Date(toStr.length === 10 ? `${toStr}T23:59:59.999+07:00` : toStr)
+        : new Date();
+      if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime())) {
+        res.status(400).json({ message: 'Khoảng ngày không hợp lệ' });
+        return;
+      }
 
       const rows = await service.listWithDateRange({ from, to, limit: 50_000 });
 
       res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="audit-log-${new Date().toISOString().slice(0, 10)}.csv"`);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="audit-log-${new Date().toISOString().slice(0, 10)}.csv"`,
+      );
       res.write('timestamp,actorId,action,entity,entityId,ipAddress\n');
       for (const row of rows) {
         const ts = row.createdAt ? new Date(row.createdAt).toISOString() : '';
@@ -105,7 +131,9 @@ export function createAuditRouter(db: Db): Router {
           if (s === null || s === undefined) return '';
           return s.replace(/"/g, '""');
         };
-        res.write(`${ts},"${escaped(row.actorId)}","${escaped(row.action)}","${escaped(row.entity)}","${escaped(row.entityId)}","${escaped(row.ipAddress ?? '')}"\n`);
+        res.write(
+          `${ts},"${escaped(row.actorId)}","${escaped(row.action)}","${escaped(row.entity)}","${escaped(row.entityId)}","${escaped(row.ipAddress ?? '')}"\n`,
+        );
       }
       res.end();
     }),
@@ -126,7 +154,8 @@ export function createAuditRouter(db: Db): Router {
       }),
     }),
     asyncHandler(async (req, res) => {
-      const beforeStr = (req as unknown as { validatedQuery: { before: string } }).validatedQuery.before;
+      const beforeStr = (req as unknown as { validatedQuery: { before: string } }).validatedQuery
+        .before;
       const beforeDate = new Date(beforeStr + 'T00:00:00Z');
       const deletedCount = await service.purgeOlderThan(beforeDate);
       // Ghi audit log riêng cho thao tác purge
@@ -139,7 +168,10 @@ export function createAuditRouter(db: Db): Router {
         ipAddress: req.ip ?? null,
         userAgent: req.headers['user-agent'] ?? null,
       });
-      res.json({ deletedCount, message: `Đã xoá ${deletedCount} bản ghi audit log cũ hơn ${beforeStr}.` });
+      res.json({
+        deletedCount,
+        message: `Đã xoá ${deletedCount} bản ghi audit log cũ hơn ${beforeStr}.`,
+      });
     }),
   );
 

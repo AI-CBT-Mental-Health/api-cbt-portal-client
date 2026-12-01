@@ -23,10 +23,7 @@ import { eq, like, or } from 'drizzle-orm';
 
 import { ensureDatabase, closeDatabase } from './harness.js';
 import { getDb } from '../../src/database/db.js';
-import {
-  connectionRequests,
-  counselorProfiles,
-} from '../../src/database/drizzle/schema.js';
+import { connectionRequests, counselorProfiles } from '../../src/database/drizzle/schema.js';
 import { CounselorsService } from '../../src/modules/counselors/application/CounselorsService.js';
 
 describe('Pha 3 — counselors (Drizzle)', () => {
@@ -147,6 +144,32 @@ describe('Pha 3 — counselors (Drizzle)', () => {
       expect(found!.userId).toBe(COUNSELOR_USER);
       expect(found!.experienceYears).toBe(7);
       expect(found!.rating).toBe(4.5);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('listProfilesPage: filters in SQL and returns stable pages with totals', async () => {
+    expect(dbOk).toBe(true);
+    const db = await getDb();
+    await cleanup();
+    try {
+      await seedFixtures();
+      await seedProfile('cp-test-2', OTHER_USER);
+      const service = new CounselorsService(db);
+      const first = await service.listProfilesPage({ page: 1, limit: 1, search: 'Test 1' });
+      const second = await service.listProfilesPage({ page: 2, limit: 1, search: 'Test 1' });
+      expect(first.total).toBeGreaterThanOrEqual(2);
+      expect(first.counselors).toHaveLength(1);
+      expect(second.counselors).toHaveLength(1);
+      expect(first.counselors[0]?.id).not.toBe(second.counselors[0]?.id);
+      const filtered = await service.listProfilesPage({
+        page: 1,
+        limit: 1,
+        search: 'Phạm Hoàng Sơn',
+      });
+      expect(filtered.total).toBe(1);
+      expect(filtered.counselors[0]?.id).toBe(COUNSELOR_USER);
     } finally {
       await cleanup();
     }
