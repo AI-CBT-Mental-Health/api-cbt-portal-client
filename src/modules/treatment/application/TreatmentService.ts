@@ -305,6 +305,11 @@ export class TreatmentService {
     level: string | null;
     durationLabel: string | null;
     outcomes: string[];
+    scheduleNote?: string | null;
+    recommendations?: string | null;
+    testimonials?: string | null;
+    facilitatorName?: string | null;
+    facilitatorBio?: string | null;
     targetSpecialty: string[];
     minSeverity: string;
     maxSeverity: string;
@@ -346,6 +351,11 @@ export class TreatmentService {
         level: params.level,
         durationLabel: params.durationLabel,
         outcomes: JSON.stringify(params.outcomes),
+        scheduleNote: params.scheduleNote ?? null,
+        recommendations: params.recommendations ?? null,
+        testimonials: params.testimonials ?? null,
+        facilitatorName: params.facilitatorName ?? null,
+        facilitatorBio: params.facilitatorBio ?? null,
         targetSpecialty: JSON.stringify(params.targetSpecialty),
         minSeverity: params.minSeverity,
         maxSeverity: params.maxSeverity,
@@ -446,6 +456,11 @@ export class TreatmentService {
         level: template.level,
         durationLabel: template.durationLabel,
         outcomes: template.outcomes,
+        scheduleNote: template.scheduleNote,
+        recommendations: template.recommendations,
+        testimonials: template.testimonials,
+        facilitatorName: template.facilitatorName,
+        facilitatorBio: template.facilitatorBio,
         targetSpecialty: template.targetSpecialty,
         minSeverity: template.minSeverity,
         maxSeverity: template.maxSeverity,

@@ -90,6 +90,11 @@ export const treatmentCurricula = mssqlTable(
     durationLabel: nvarchar('duration_label', { length: 100 }),
     /** Kết quả đạt được — JSON array string. */
     outcomes: ntext(),
+    scheduleNote: nvarchar('schedule_note', { length: 1000 }),
+    recommendations: ntext(),
+    testimonials: ntext(),
+    facilitatorName: nvarchar('facilitator_name', { length: 200 }),
+    facilitatorBio: nvarchar('facilitator_bio', { length: 2000 }),
     /** Có cấp chứng chỉ hay không. */
     certificate: bit().default(false).notNull(),
     /** Chương trình giảng dạy nổi bật trên landing. */
