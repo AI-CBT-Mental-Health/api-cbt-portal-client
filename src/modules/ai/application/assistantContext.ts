@@ -121,7 +121,13 @@ export class AssistantContext {
       const data =
         actor.role === 'therapist'
           ? { counts: (await dashboard.therapistDashboard(actor.id)).counts }
-          : await dashboard.supervisorDashboard({});
+          : {
+              scope:
+                actor.role === 'admin'
+                  ? 'Vận hành hệ thống; không có dữ liệu lâm sàng cá nhân.'
+                  : 'Chỉ xem khách hàng và tham vấn viên trong phạm vi giám sát đã được cấp.',
+              liveMetricsAvailable: false,
+            };
       sources.push(source('dashboard', 'Tổng quan hiện tại', `${base}/dashboard`, data));
     }
     if (
@@ -182,7 +188,9 @@ export class AssistantContext {
             actor.role === 'client'
               ? '/client/mood'
               : `${base}/clients/${encodeURIComponent(clientId)}`,
-            moods,
+            actor.role === 'client'
+              ? moods
+              : moods.map(({ loggedOn, mood }) => ({ loggedOn, mood })),
           ),
         );
       if (input.capability === 'overview') {
@@ -360,6 +368,23 @@ export class AssistantContext {
     if (input.sharedText?.trim()) {
       sources.push(source('shared', 'Nội dung bạn chủ động chia sẻ', '', input.sharedText.trim()));
     }
+    sources.push(
+      source('account-guidance', 'Hướng dẫn theo vai trò đã xác thực', '', {
+        role: actor.role,
+        scope:
+          'Chỉ tài khoản đang đăng nhập và tài nguyên đã được kiểm tra quyền; không có quyền đọc dữ liệu khác qua câu hỏi.',
+        guidance:
+          actor.role === 'client'
+            ? 'Có thể chia sẻ cảm xúc, tự quan sát tình trạng và nhờ soạn nội dung để trao đổi với người phụ trách. AI không tự gửi thông báo hoặc kết luận chẩn đoán.'
+            : actor.role === 'therapist'
+              ? 'Hỗ trợ chuẩn bị buổi tham vấn, giao và chấm bài, theo dõi khách hàng được phân công. Đề xuất chuyên môn cần người phụ trách kiểm tra.'
+              : actor.role === 'supervisor'
+                ? 'Hỗ trợ điều phối, rà soát cảnh báo và xác minh sự cố trong phạm vi giám sát; không có dữ liệu ngoài tài nguyên đã cấp.'
+                : 'Hỗ trợ quản trị nội dung, đọc nhật ký và xác minh sự cố vận hành, bảo mật; không được truy cập hồ sơ lâm sàng cá nhân.',
+        limitations:
+          'Chỉ trả lời và soạn gợi ý, không thực hiện thao tác, không có cấu hình nội bộ, thông tin xác thực hoặc lịch sử trò chuyện tài khoản khác. Nếu nguồn chưa mô tả thao tác cụ thể thì nói rõ chưa đủ thông tin.',
+      }),
+    );
     return sources;
   }
 }

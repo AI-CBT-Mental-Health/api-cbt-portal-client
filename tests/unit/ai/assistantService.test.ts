@@ -39,6 +39,14 @@ beforeEach(() => {
   });
 });
 describe('assistant service', () => {
+  it('isolates cached answers by authenticated account and role for the same question', async () => {
+    const service = new AssistantService({} as Db);
+    const input = { capability: 'overview' as const, question: 'Tôi nên làm gì tiếp theo?' };
+    await service.run({ id: 'account-one', role: 'therapist' }, input);
+    await service.run({ id: 'account-two', role: 'therapist' }, input);
+    await service.run({ id: 'account-one', role: 'supervisor' }, input);
+    expect(new Set(mocks.get.mock.calls.map(([key]) => String(key))).size).toBe(3);
+  });
   it('anchors therapist guidance to the authenticated role rather than the client being reviewed', async () => {
     await new AssistantService({} as Db).run(
       { id: 't1', role: 'therapist' },

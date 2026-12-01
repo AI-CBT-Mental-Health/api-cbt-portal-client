@@ -90,8 +90,9 @@ describe('assistant context authorization', () => {
     dashboards.supervisorDashboard.mockResolvedValue({ counts: { clients: 12 } });
     const context = contextWithProfiles([{ id: 'a1', status: 'active', role: 'admin' }]);
     const sources = await context.load({ id: 'a1', role: 'admin' }, { capability: 'operations' });
-    expect(sources).toHaveLength(1);
-    expect(sources[0]?.data).toEqual({ counts: { clients: 12 } });
+    expect(sources).toHaveLength(2);
+    expect(sources[0]?.data).toMatchObject({ liveMetricsAvailable: false });
+    expect(sources[1]?.data).toMatchObject({ role: 'admin' });
   });
   it('denies administrators access to individual clinical records in the loader', async () => {
     const context = contextWithProfiles([{ assignedCounselorId: 't1' }]);
@@ -224,8 +225,11 @@ describe('assistant context authorization', () => {
       { id: 't1', role: 'therapist' },
       { capability: 'conversation', sharedText: '  Đoạn được chọn  ' },
     );
-    expect(sources).toHaveLength(1);
+    expect(sources.filter((source) => source.id !== 'account-guidance')).toHaveLength(1);
     expect(sources[0]?.data).toBe('Đoạn được chọn');
+    expect(sources.find((source) => source.id === 'account-guidance')?.data).toMatchObject({
+      role: 'therapist',
+    });
   });
   it('includes upcoming sessions and enrollment progress in client overviews', async () => {
     const clientDashboard = vi.fn().mockResolvedValue({
