@@ -1,0 +1,2 @@
+ALTER TABLE [therapy_sessions] DROP CONSTRAINT [CK_ts_status];--> statement-breakpoint
+ALTER TABLE [therapy_sessions] ADD CONSTRAINT [CK_ts_status] CHECK (([status]='no-show' OR [status]='cancelled' OR [status]='completed' OR [status]='in_progress' OR [status]='scheduled' OR [status]='proposed'));

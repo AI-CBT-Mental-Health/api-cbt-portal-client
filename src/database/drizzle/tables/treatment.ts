@@ -332,7 +332,7 @@ export const therapySessions = mssqlTable(
     index('IDX_cdca1e106137b52f8a3fd93bdd').on(table.clientId, table.scheduledAt),
     check(
       'CK_ts_status',
-      sql`([status]='no-show' OR [status]='cancelled' OR [status]='completed' OR [status]='in_progress' OR [status]='scheduled')`,
+      sql`([status]='no-show' OR [status]='cancelled' OR [status]='completed' OR [status]='in_progress' OR [status]='scheduled' OR [status]='proposed')`,
     ),
   ],
 );
