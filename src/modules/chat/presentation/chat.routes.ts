@@ -19,7 +19,18 @@ import { logger } from '../../../core/logger/logger.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db } from '../../../database/db.js';
-import { users, enrollments } from '../../../database/drizzle/schema.js';
+import {
+  users,
+  enrollments,
+  sessionRooms,
+  sessionRecordings,
+  chatThreads,
+} from '../../../database/drizzle/schema.js';
+import {
+  dedupeRecordingsByCallId,
+  RECORDING_MESSAGE_ID_PREFIX,
+} from '../domain/recordingTimeline.js';
+import { LearningRoomService } from '../../session-room/application/learningRoomService.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { decodeCursor } from '../../../core/http/cursor.js';
 import { CHAT_CURSOR_SCOPE } from '../domain/chatService.js';
@@ -192,11 +203,9 @@ export function createChatRouter(db: Db): Router {
 
       const thread = await chatService.getOrCreateThread(clientId, counselorId);
       const [named] = await chatService.withParticipantNames([thread]);
-      res
-        .status(201)
-        .json({
-          thread: serializeThreadFor(named!, req.user!.id, therapist ? 'therapist' : 'client'),
-        });
+      res.status(201).json({
+        thread: serializeThreadFor(named!, req.user!.id, therapist ? 'therapist' : 'client'),
+      });
     }),
   );
 
@@ -307,9 +316,77 @@ export function createChatRouter(db: Db): Router {
         req.user!.role ?? '',
       );
 
+      const [room] = await db
+        .select({
+          id: sessionRooms.id,
+          therapySessionId: sessionRooms.therapySessionId,
+        })
+        .from(sessionRooms)
+        .where(eq(sessionRooms.chatThreadId, id));
+      const recordingMessages = [];
+      let recordingRooms = room ? [room] : [];
+      if (!room) {
+        const { thread } = await chatService.assertCanRead(id, userId, req.user!.role);
+        if (thread.kind === 'care' && thread.counselorId) {
+          recordingRooms = await db
+            .select({
+              id: sessionRooms.id,
+              therapySessionId: sessionRooms.therapySessionId,
+            })
+            .from(sessionRooms)
+            .innerJoin(chatThreads, eq(chatThreads.id, sessionRooms.chatThreadId))
+            .where(
+              and(
+                eq(chatThreads.clientId, thread.clientId),
+                eq(chatThreads.counselorId, thread.counselorId),
+                isNull(chatThreads.deletedAt),
+              ),
+            );
+        }
+      }
+      for (const room of recordingRooms) {
+        await new LearningRoomService(db).appointment(room.therapySessionId, req.user!);
+        const recordings = await db
+          .select({
+            id: sessionRecordings.id,
+            callId: sessionRecordings.callId,
+            durationSeconds: sessionRecordings.durationSeconds,
+            mime: sessionRecordings.mime,
+            createdAt: sessionRecordings.createdAt,
+          })
+          .from(sessionRecordings)
+          .where(eq(sessionRecordings.roomId, room.id));
+        for (const recording of dedupeRecordingsByCallId(recordings)) {
+          recordingMessages.push({
+            id: `${RECORDING_MESSAGE_ID_PREFIX}${recording.id}`,
+            threadId: id,
+            senderId: 'system',
+            senderRole: 'system',
+            kind: 'call-recording',
+            body: 'Bản ghi cuộc gọi',
+            createdAt: recording.createdAt,
+            recording: {
+              id: recording.id,
+              sessionId: room.therapySessionId,
+              durationSeconds: recording.durationSeconds,
+              mime: recording.mime,
+            },
+          });
+        }
+      }
+      const timeline = [
+        ...result.messages.map((m) => serializeMessage(m, wrapsByMessageId.get(m.id))),
+        ...recordingMessages,
+      ]
+        .filter((message) => !cursor || Date.parse(message.createdAt) < Date.parse(cursor))
+        .sort(
+          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id),
+        );
+      const page = timeline.slice(0, limit);
       res.json({
-        messages: result.messages.map((m) => serializeMessage(m, wrapsByMessageId.get(m.id))),
-        nextCursor: result.nextCursor ?? null,
+        messages: [...page].reverse(),
+        nextCursor:
+          timeline.length > limit ? (page.at(-1)?.createdAt ?? null) : (result.nextCursor ?? null),
       });
     }),
   );

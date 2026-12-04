@@ -161,8 +161,35 @@ beforeEach(() => {
 });
 
 describe('worksheet review draft service', () => {
+  it('reads structured worksheet answers using the assigned field labels', async () => {
+    const { db } = dbWith({
+      versions: [{
+        id: 'v1', exerciseId: 'ex-1', version: 1,
+        answer: JSON.stringify({ worksheetRows: [{ fieldId: 'situation', value: 'Tôi nhận phản hồi từ quản lý.' }] }),
+        review: null, submittedAt: '2026-12-01T00:00:00.000Z',
+      }],
+    });
+    const result = await new WorksheetReviewService(db).draft({ actor: therapist, exerciseId: 'ex-1', version: 1 });
+    expect(result.status).toBe('ready');
+    const prompt = JSON.parse(mocks.completion.mock.calls[0]![0][1].content);
+    expect(prompt.submission.text).toContain('Tình huống');
+    expect(prompt.submission.text).toContain('Tôi nhận phản hồi từ quản lý.');
+  });
+  it('does not send an empty worksheet to the model', async () => {
+    const { db } = dbWith({
+      versions: [{
+        id: 'v1', exerciseId: 'ex-1', version: 1,
+        answer: JSON.stringify({ worksheetRows: [{ fieldId: 'situation', value: '  ' }] }),
+        review: null, submittedAt: '2026-12-01T00:00:00.000Z',
+      }],
+    });
+    const result = await new WorksheetReviewService(db).draft({ actor: therapist, exerciseId: 'ex-1', version: 1 });
+    expect(result.status).toBe('insufficient_content');
+    expect(mocks.completion).not.toHaveBeenCalled();
+  });
+
   it('produces a draft bound to the requested submission version', async () => {
-    const { db, versions } = dbWith({
+    const { db } = dbWith({
       versions: [
         {
           id: 'v2',

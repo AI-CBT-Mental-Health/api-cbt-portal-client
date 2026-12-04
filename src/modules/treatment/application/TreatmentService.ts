@@ -32,6 +32,7 @@ import {
 } from '../domain/curriculumProtection.js';
 
 import { AppError } from '../../../core/errors/AppError.js';
+import { findSystemTemplateReference } from '../domain/referenceTemplate.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
@@ -286,7 +287,7 @@ export class TreatmentService {
    * `isListing=0` (outline lâm sàng của hệ thống CBT).
    */
   async listTemplates(): Promise<CurriculumTemplateRow[]> {
-    return this.db
+    const templates = await this.db
       .select()
       .from(treatmentCurricula)
       .where(
@@ -296,6 +297,18 @@ export class TreatmentService {
           eq(treatmentCurricula.isListing, false),
         ),
       );
+    return templates.map((template) => {
+      const reference = template.authorCounselorId ? null : findSystemTemplateReference(template.id);
+      if (!reference) return template;
+      return {
+        ...template,
+        title: `${reference.title} (${reference.sessionCount} buổi)`,
+        shortTitle: reference.title,
+        summary: `Đề cương mẫu tham khảo: ${reference.sourceRef}.`,
+        sessionCount: reference.sessionCount,
+        source: reference.sourceRef,
+      };
+    });
   }
 
   /* -------------------------------------------------------------- sessions */
@@ -490,16 +503,40 @@ export class TreatmentService {
         ),
       );
 
-    const template = rows[0];
-    if (!template) throw AppError.notFound('curriculum template');
+    const storedTemplate = rows[0];
+    if (!storedTemplate) throw AppError.notFound('curriculum template');
+    const reference = storedTemplate.authorCounselorId
+      ? null
+      : findSystemTemplateReference(storedTemplate.id);
+    const template = reference
+      ? {
+          ...storedTemplate,
+          title: `${reference.title} (${reference.sessionCount} buổi)`,
+          shortTitle: reference.title,
+          summary: `Đề cương mẫu tham khảo: ${reference.sourceRef}.`,
+          sessionCount: reference.sessionCount,
+          source: reference.sourceRef,
+        }
+      : storedTemplate;
 
-    const sourceSessions = await this.db
+    const storedSessions = await this.db
       .select()
       .from(curriculumSessions)
       .where(
         and(eq(curriculumSessions.curriculumId, templateId), isNull(curriculumSessions.deletedAt)),
       )
       .orderBy(asc(curriculumSessions.number));
+    const sourceSessions = reference
+      ? reference.sessions.map((session) => ({
+          number: session.number,
+          title: session.title,
+          durationMin: template.sessionDurationMin,
+          objectives: JSON.stringify(session.objectives),
+          agenda: JSON.stringify(session.agenda.map((item) => ({ item }))),
+          lessonPlan: null,
+          materials: JSON.stringify([]),
+        }))
+      : storedSessions;
 
     const id = `cur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const now = new Date().toISOString();

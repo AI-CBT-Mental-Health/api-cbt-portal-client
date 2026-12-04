@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { randomUUID } from 'node:crypto';
+import { SessionRecordingService } from '../application/sessionRecordingService.js';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../../database/db.js';
@@ -33,7 +33,12 @@ export function recordingRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof recordingSchema>;
       const { session, observer } = await service.appointment(req.params.id as string, req.user!);
-      if (observer || !req.file || !/^audio\/(webm|ogg|mp4)(;.*)?$/.test(req.file.mimetype))
+      if (
+        observer ||
+        !req.file ||
+        req.file.mimetype.length > 64 ||
+        !/^audio\/(webm|ogg|mp4)(;.*)?$/.test(req.file.mimetype)
+      )
         throw AppError.forbidden('Bản ghi âm không hợp lệ.');
       const [room] = await db
         .select()
@@ -45,9 +50,7 @@ export function recordingRouter(db: Db): Router {
         .from(sessionCalls)
         .where(and(eq(sessionCalls.id, body.callId), eq(sessionCalls.roomId, room.id)));
       if (!call) throw AppError.forbidden('Không có cuộc gọi phù hợp.');
-      const id = randomUUID();
-      await db.insert(sessionRecordings).values({
-        id,
+      const saved = await new SessionRecordingService(db).save({
         roomId: room.id,
         callId: call.id,
         uploadedBy: req.user!.id,
@@ -55,7 +58,7 @@ export function recordingRouter(db: Db): Router {
         audio: req.file.buffer,
         durationSeconds: body.durationSeconds,
       });
-      res.status(201).json({ id });
+      res.status(saved.created ? 201 : 200).json({ id: saved.id });
     }),
   );
   router.get(

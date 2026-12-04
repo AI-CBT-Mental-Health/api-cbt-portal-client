@@ -51,11 +51,12 @@
  * ⚠ KHÔNG BAO GIỜ chạy ở production (env.NODE_ENV === 'production' → throw).
  */
 import 'dotenv/config';
+import { applyReferenceTemplate } from '../../modules/treatment/domain/referenceTemplate.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hash } from 'bcryptjs';
-import { isNull, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { getTableName, type Table } from 'drizzle-orm';
 import { logger } from '../../core/logger/logger.js';
 import { env } from '../../config/env.js';
@@ -464,7 +465,7 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   // có `scope='global'` + `is_listing=0`. Sessions nằm ở `curriculum_sessions`.
   const feTemplates = readFe<{
     templates: Array<Record<string, unknown> & { id: string }>;
-  }>('curriculum-templates').templates;
+  }>('curriculum-templates').templates.map(applyReferenceTemplate);
   if (feTemplates.length > 0) {
     const templateRows = feTemplates.map((t) => ({
       id: toText(t.id),

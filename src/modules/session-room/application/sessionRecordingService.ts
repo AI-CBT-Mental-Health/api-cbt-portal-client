@@ -32,8 +32,6 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../../database/db.js';
 import { sessionRecordings } from '../../../database/drizzle/schema.js';
 import { rawRows } from '../../../database/drizzle/mssqlResult.js';
-import type { MsSqlSelectBuilder, SelectedFields } from 'drizzle-orm/mssql-core';
-
 export interface SaveRecordingInput {
   /** Room (phòng phiên) chứa cuộc gọi. */
   roomId: string;
@@ -59,25 +57,8 @@ interface MergeRow {
   inserted: number;
 }
 
-/**
- * Executor tối thiểu cho truy vấn đọc — tương thích cả `Db` lẫn
- * transaction (`tx`) của Drizzle MSSQL.
- *
- * ## Vì sao không dùng `Db` cho `tx`
- *
- * `Db` = `MsSqlDatabase & { $client: AutoPool }` còn `tx` là
- * `MsSqlTransaction` (extends `MsSqlDatabase`, **không** có `$client`).
- * Nên `tx` không gán được cho tham số kiểu `Db` — phải ép `as unknown as Db`
- * để compile, mà ép kiểu như vậy là che mất hợp đồng thật của API.
- *
- * Interface này chỉ giữ phần `select()` mà `findExisting` dùng — thứ mà cả
- * hai đều có **cùng chữ ký** (`MsSqlSelectBuilder`), nên không cần ép kiểu.
- */
-interface RecordingQueryExecutor {
-  select<TSelection extends SelectedFields>(
-    fields: TSelection,
-  ): MsSqlSelectBuilder<TSelection, any>;
-}
+/** Accept both database and transaction select executors. */
+type RecordingQueryExecutor = Pick<Db, 'select'>;
 
 export class SessionRecordingService {
   constructor(private readonly db: Db) {}
@@ -99,6 +80,9 @@ export class SessionRecordingService {
           MERGE session_recordings WITH (HOLDLOCK) AS target
           USING (SELECT ${input.callId} AS call_id) AS src
             ON target.call_id = src.call_id AND target.room_id = ${input.roomId}
+          WHEN MATCHED AND target.duration_seconds < ${input.durationSeconds} THEN
+            UPDATE SET audio = ${input.audio}, mime = ${input.mime},
+              duration_seconds = ${input.durationSeconds}, uploaded_by = ${input.uploadedBy}
           WHEN NOT MATCHED THEN
             INSERT (id, room_id, call_id, uploaded_by, mime, audio, duration_seconds, created_at)
             VALUES (${id}, ${input.roomId}, ${input.callId}, ${input.uploadedBy},
@@ -113,9 +97,8 @@ export class SessionRecordingService {
           // MERGE không trả row ⇒ không có gì được insert (row đã tồn tại
           // từ trước và target đã match) → đọc lại id bản ghi hiện có.
           const existing = await this.findExisting(tx, input.roomId, input.callId);
-          return existing
-            ? { id: existing.id, created: false }
-            : { id, created: true };
+          if (!existing) throw new Error('Recording save did not return a persisted recording.');
+          return { id: existing.id, created: false };
         }
         return { id: row.id, created: Number(row.inserted) === 1 };
       },
@@ -137,9 +120,7 @@ export class SessionRecordingService {
       })
       .top(1)
       .from(sessionRecordings)
-      .where(
-        and(eq(sessionRecordings.roomId, roomId), eq(sessionRecordings.callId, callId)),
-      );
+      .where(and(eq(sessionRecordings.roomId, roomId), eq(sessionRecordings.callId, callId)));
     return rows[0] ?? null;
   }
 }

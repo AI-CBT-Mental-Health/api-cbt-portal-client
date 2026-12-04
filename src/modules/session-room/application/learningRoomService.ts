@@ -32,7 +32,10 @@ type LearningRoom = typeof sessionRooms.$inferSelect &
       | 'sessionNumber'
     >;
     recordings: Array<
-      Pick<typeof sessionRecordings.$inferSelect, 'id' | 'callId' | 'durationSeconds' | 'createdAt'>
+      Pick<
+        typeof sessionRecordings.$inferSelect,
+        'id' | 'callId' | 'durationSeconds' | 'createdAt' | 'mime'
+      >
     >;
   };
 
@@ -133,6 +136,7 @@ export class LearningRoomService {
         callId: sessionRecordings.callId,
         durationSeconds: sessionRecordings.durationSeconds,
         createdAt: sessionRecordings.createdAt,
+        mime: sessionRecordings.mime,
       })
       .from(sessionRecordings)
       .where(eq(sessionRecordings.roomId, room.id))

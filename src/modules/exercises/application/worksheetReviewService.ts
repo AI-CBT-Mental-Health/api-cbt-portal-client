@@ -38,6 +38,7 @@ import {
 } from '../../../database/drizzle/schema.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { logger } from '../../../core/logger/logger.js';
+import { parseWorksheetSnapshot as readAssignedWorksheet, worksheetSubmissionSchema } from '../domain/worksheetAssignment.js';
 import { callWithSchema } from '../../ai/application/aiService.js';
 import {
   aiReviewDraftSchema,
@@ -150,7 +151,7 @@ export class WorksheetReviewService {
     const answer = parseAnswer(version.answer);
     const attachments = await this.loadAttachmentMetadata(exercise.id, answer.attachments ?? []);
     const extraction = extractSubmissionText({
-      text: answer.text ?? null,
+      text: structuredWorksheetText(version.answer, exercise.worksheetSnapshot) || answer.text || null,
       html: answer.html ?? null,
       attachments,
     });
@@ -336,6 +337,24 @@ function anchorSummaryWithTitle(draft: AiReviewDraft, title: string): AiReviewDr
 }
 
 /** `answer` là JSON string trong DB — parse lỗi thì coi như không có nội dung. */
+function structuredWorksheetText(answer: string, snapshot: string | null): string {
+  const worksheet = readAssignedWorksheet(snapshot);
+  if (!worksheet) return '';
+  let raw: unknown;
+  try {
+    raw = JSON.parse(answer);
+  } catch {
+    return '';
+  }
+  const submission = worksheetSubmissionSchema.safeParse(raw);
+  if (!submission.success) return '';
+  const rows = new Map(submission.data.worksheetRows.map((row) => [row.fieldId, row.value]));
+  if (!worksheet.fields.some((field) => rows.get(field.id)?.trim())) return '';
+  return worksheet.fields
+    .map((field) => `${field.label}: ${rows.get(field.id)?.trim() || '(chưa điền)'}`)
+    .join('\n');
+}
+
 function parseAnswer(raw: string): {
   text?: string;
   html?: string;
