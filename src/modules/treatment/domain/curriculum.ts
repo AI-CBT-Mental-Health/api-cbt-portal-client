@@ -76,7 +76,9 @@ export function validateCurriculumForClient(
   const warnings: string[] = [];
 
   if (client?.hasCrisis) {
-    reasons.push('Thân chủ đang trong tình trạng khủng hoảng. Cần thống nhất kế hoạch an toàn trước.');
+    reasons.push(
+      'Thân chủ đang trong tình trạng khủng hoảng. Cần thống nhất kế hoạch an toàn trước.',
+    );
   }
 
   const clientSeverity =
@@ -261,39 +263,24 @@ export function enrollmentStatusAfterProgress(
 }
 
 export interface SessionCountRecommendation {
-  recommended: number;
+  recommended: number | null;
   min: number;
   max: number;
   reason: string;
+  source: string;
 }
 
-/** So buoi toi uu theo PHQ-9 severity. */
+/** The manuals describe a flexible framework, not a PHQ-9 dosing algorithm. */
 export function recommendSessionCount(
-  phq9Score: number,
-  population = 'adults',
+  _phq9Score: number,
+  _population = 'adults',
 ): SessionCountRecommendation {
-  const severity = phq9SeverityFromScore(phq9Score || 0).severity;
-  void population;
-
-  switch (severity) {
-    case 'minimal':
-    case 'mild':
-      return { recommended: 4, min: 4, max: 6, reason: 'Mức độ nhẹ: 4–6 buổi là đủ' };
-    case 'moderate':
-      return {
-        recommended: 8,
-        min: 6,
-        max: 8,
-        reason: 'Mức độ trung bình: 6–8 buổi theo mô hình CBT ngắn hạn',
-      };
-    case 'moderately-severe':
-      return { recommended: 10, min: 8, max: 12, reason: 'Mức độ trung bình nặng: 8–12 buổi' };
-    case 'severe':
-      return {
-        recommended: 12,
-        min: 10,
-        max: 14,
-        reason: 'Mức độ nặng: 10–14 buổi và cân nhắc dùng thuốc',
-      };
-  }
+  return {
+    recommended: null,
+    min: 4,
+    max: 8,
+    reason:
+      'Khung CBT ngắn hạn tham khảo gồm 4–8 buổi; tham vấn viên cùng thân chủ quyết định số buổi theo đánh giá, mục tiêu và tiến triển. Điểm PHQ-9 không quyết định số buổi.',
+    source: 'Provider Guide 2021, tr. 7–8; Therapist Guide 2008, tr. 6–7',
+  };
 }

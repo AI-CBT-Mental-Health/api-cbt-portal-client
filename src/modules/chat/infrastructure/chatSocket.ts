@@ -30,7 +30,6 @@ import { MessageKeyService } from '../../crypto/application/messageKeyService.js
 import { callPeersOf } from '../domain/chatSupervision.js';
 import { getPresence, markOffline, markOnline, PRESENCE_HEARTBEAT_MS } from './presenceStore.js';
 import { handleMessageSend, type AckResponse, type MessageSendPayload } from './chatMessageSend.js';
-
 // Re-export cho consumer cu (server.ts / test) — nguon suy luat duy nhat
 // nay la `chatMessageSend.ts`.
 export { serializeMessage } from './chatMessageSend.js';

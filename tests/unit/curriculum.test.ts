@@ -4,7 +4,7 @@
  * Trong ky kiem thu:
  * - `severityInRange` phai chuan hoa ca hai dau (client va curriculum).
  * - `nextSessionAfter` KHONG duoc gan bai tap — giao trinh CBT khong soan san.
- * - `recommendSessionCount` theo Brief CBT 4/8/10/12 buoi.
+ * - `recommendSessionCount` returns the sourced 4–8-session framework without PHQ-9 dosing.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -367,27 +367,18 @@ describe('enrollmentStatusAfterProgress', () => {
   });
 });
 
-describe('recommendSessionCount — theo muc do PHQ-9', () => {
-  it.each([
-    [0, 4],
-    [7, 4],
-    [12, 8],
-    [17, 10],
-    [24, 12],
-  ])('PHQ-9 %i -> %i buoi', (score, expected) => {
-    expect(recommendSessionCount(score).recommended).toBe(expected);
+describe('recommendSessionCount — sourced brief CBT planning', () => {
+  it.each([0, 7, 12, 17, 24])('does not prescribe a session count from PHQ-9 %i', (score) => {
+    expect(recommendSessionCount(score)).toEqual({
+      recommended: null,
+      min: 4,
+      max: 8,
+      reason: expect.stringContaining('tham vấn viên'),
+      source: 'Provider Guide 2021, tr. 7–8; Therapist Guide 2008, tr. 6–7',
+    });
   });
 
-  it('khoang min/max luon bao ham recommended', () => {
-    for (const score of [0, 7, 12, 17, 24]) {
-      const r = recommendSessionCount(score);
-      expect(r.min).toBeLessThanOrEqual(r.recommended);
-      expect(r.recommended).toBeLessThanOrEqual(r.max);
-    }
-  });
-
-  it('muc nang -> nhac dung thuoc', () => {
-    // Nội dung hiển thị phải giữ đầy đủ dấu tiếng Việt.
-    expect(recommendSessionCount(24).reason).toContain('thuốc');
+  it('does not infer medication advice from a screening score', () => {
+    expect(recommendSessionCount(24).reason).not.toMatch(/thuốc|là đủ/i);
   });
 });

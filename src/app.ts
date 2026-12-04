@@ -32,6 +32,7 @@ import { generalLimiter } from './core/http/rateLimit.js';
 import { errorHandler, notFoundHandler } from './core/errors/errorHandler.js';
 import { AppError, ERROR_CODES } from './core/errors/AppError.js';
 import { corsOrigins } from './config/env.js';
+import { isOriginAllowed } from './config/cors.js';
 import { createV1Router } from './routes/index.js';
 import { openApiSpec } from './docs/openapi.js';
 
@@ -63,11 +64,9 @@ export function createApp(db: Db): Express {
     cors({
       origin: (origin, callback) => {
         // Cho phep request khong co Origin (curl, server-to-server, mobile).
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
-        if (corsOrigins.includes(origin) || corsOrigins.includes('*')) {
+        // `isOriginAllowed` xu ly ca wildcard `*` va so sanh chinh xac —
+        // cung logic voi WebSocket (chatSocket.ts).
+        if (isOriginAllowed(corsOrigins, origin)) {
           callback(null, true);
           return;
         }

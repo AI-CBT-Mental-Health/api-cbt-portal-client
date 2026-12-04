@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { z } from 'zod';
+import { z } from 'zod';
 type Review = z.infer<typeof reviewSchema>;
 type Submission = z.infer<typeof submissionSchema>;
 import { and, desc, eq } from 'drizzle-orm';
@@ -18,12 +18,40 @@ import {
   rubricSchema,
   submissionSchema,
 } from '../domain/submissionPolicy.js';
+import {
+  parseWorksheetSnapshot,
+  validateWorksheetRows,
+  worksheetSubmissionSchema,
+} from '../domain/worksheetAssignment.js';
 import { requireAuth } from '../../auth/presentation/middleware.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
 import { clinicalLimiter } from '../../../core/http/rateLimit.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { logger } from '../../../core/logger/logger.js';
 import { NotificationService } from '../../notifications/domain/notificationService.js';
+import { WorksheetReviewService } from '../application/worksheetReviewService.js';
+import { reviewDraftRequestSchema } from '../domain/worksheetReviewPolicy.js';
+
+/**
+ * Body bài nộp — **hai dạng** được chấp nhận:
+ *
+ * 1. Tệp: `{ html?, text?, attachments }` — schema `submissionSchema` (bắt
+ *    buộc có ít nhất một tệp).
+ * 2. Worksheet có cấu trúc: `{ worksheetRows }` — schema
+ *    `worksheetSubmissionSchema`. Chỉ hợp lệ khi bài giao **có** snapshot
+ *    worksheet; validate theo snapshot đó (xem `validateWorksheetRows`).
+ *
+ * `submissionPolicy.ts` thuộc agent AI khác nên ta **không** sửa nó — dạng
+ * worksheet dùng schema riêng ở `worksheetAssignment.ts`.
+ */
+const workSubmissionSchema = z.union([submissionSchema, worksheetSubmissionSchema]);
+
+/** Phân biệt 2 dạng bài nộp mà không cần parse lại body. */
+function isWorksheetSubmission(body: unknown): body is { worksheetRows: unknown[] } {
+  return (
+    typeof body === 'object' && body !== null && 'worksheetRows' in body && !('attachments' in body)
+  );
+}
 
 export function submissionReviewRouter(db: Db): Router {
   const router = Router();
@@ -59,6 +87,11 @@ export function submissionReviewRouter(db: Db): Router {
           status: exercise.status,
           answer: exercise.answer ? JSON.parse(exercise.answer) : null,
           submittedAt: exercise.submittedAt,
+          /**
+           * Ảnh chụp worksheet lúc giao — FE dựng form có cấu trúc từ đây.
+           * `null` khi bài tập chỉ nộp tệp.
+           */
+          worksheetSnapshot: parseWorksheetSnapshot(exercise.worksheetSnapshot),
         },
         rubric: rubric ? rubricSchema.parse(JSON.parse(rubric.criteria)) : [],
         files,
@@ -96,7 +129,7 @@ export function submissionReviewRouter(db: Db): Router {
   );
   router.post(
     '/:id/work',
-    validate({ body: submissionSchema }),
+    validate({ body: workSubmissionSchema }),
     asyncHandler(async (req, res) => {
       const exercise = await exerciseAccess(db, req.params.id as string, req.user!);
       if (req.user!.role !== 'client') throw AppError.forbidden();
@@ -106,7 +139,27 @@ export function submissionReviewRouter(db: Db): Router {
         Date.now() > new Date(`${exercise.dueDate}T23:59:59.999+07:00`).getTime()
       )
         throw AppError.forbidden('Đã hết hạn nộp bài.');
-      const body = submissionSchema.parse(req.body);
+      /**
+       * Nhánh worksheet: bài giao có snapshot → validate câu trả lời theo đúng
+       * snapshot đó (bắt buộc đủ ô, số trong khoảng, đúng lựa chọn).
+       *
+       * Bài giao **không** có snapshot mà client gửi `worksheetRows` → từ chối,
+       * vì không có schema để kiểm.
+       */
+      if (isWorksheetSubmission(req.body)) {
+        const snapshot = parseWorksheetSnapshot(exercise.worksheetSnapshot);
+        if (!snapshot) {
+          throw AppError.validation(
+            {},
+            'Bài tập này không có worksheet có cấu trúc. Vui lòng tải tệp bài làm lên.',
+          );
+        }
+        const validation = validateWorksheetRows(snapshot, req.body);
+        if (!validation.valid) {
+          throw AppError.validation({ worksheetRows: validation.errors }, validation.errors.join(' '));
+        }
+      }
+      const body = workSubmissionSchema.parse(req.body);
       await db.transaction(
         async (tx) => {
           const versions = await tx
@@ -115,7 +168,7 @@ export function submissionReviewRouter(db: Db): Router {
             .where(eq(exerciseVersions.exerciseId, exercise.id))
             .orderBy(desc(exerciseVersions.version));
           const latest = versions[0];
-          for (const attachment of body.attachments) {
+          for (const attachment of 'attachments' in body ? body.attachments : []) {
             const [file] = await tx
               .select({ id: exerciseFiles.id })
               .from(exerciseFiles)
@@ -194,6 +247,39 @@ export function submissionReviewRouter(db: Db): Router {
         { isolationLevel: 'serializable' },
       );
       res.json({ withdrawn: true });
+    }),
+  );
+  /**
+   * Soạn **bản nháp** phản hồi bằng AI cho một phiên bản bài nộp.
+   *
+   * Đây là endpoint **chỉ đọc**: nó không ghi `exercise_versions.review`, không
+   * đổi `exercises.status`, không đặt điểm và không gửi thông báo. Bản nháp
+   * trả về cho tham vấn viên đọc và sửa; lưu kết quả thật vẫn là
+   * `POST /:id/work/review`.
+   *
+   * `version` là bắt buộc: bản nháp gắn với đúng phiên bản bài nộp đang mở,
+   * không phải "bài mới nhất" — tránh việc tham vấn viên duyệt nhầm phiên bản
+   * khác khi bệnh nhân vừa nộp lại.
+   */
+  router.post(
+    '/:id/work/review/ai-draft',
+    validate({ body: reviewDraftRequestSchema }),
+    asyncHandler(async (req, res) => {
+      const body = reviewDraftRequestSchema.parse(req.body);
+      // Chặn ở route trước khi gọi service: bệnh nhân không tự xem lại bài
+      // của mình qua AI, và tham vấn viên khác không xem bài ngoài phạm vi
+      // phụ trách của mình.
+      if (req.user!.role !== 'therapist') throw AppError.forbidden();
+      const exercise = await exerciseAccess(db, req.params.id as string, req.user!);
+      if (exercise.counselorId !== req.user!.id)
+        throw AppError.forbidden('Bài tập này không thuộc phạm vi phụ trách của bạn.');
+      const result = await new WorksheetReviewService(db).draft({
+        actor: { id: req.user!.id, role: req.user!.role },
+        exerciseId: exercise.id,
+        version: body.version,
+      });
+      res.set('Cache-Control', 'private, no-store');
+      res.json({ draft: result });
     }),
   );
   router.post(

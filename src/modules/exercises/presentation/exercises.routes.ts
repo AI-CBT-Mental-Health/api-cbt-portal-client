@@ -42,6 +42,7 @@ import { submissionFilesRouter } from './submissionFiles.routes.js';
 import { submissionReviewRouter } from './submissionReview.routes.js';
 import { exerciseAccess } from '../application/submissionAccess.js';
 import { rubricSchema } from '../domain/submissionPolicy.js';
+import { worksheetSnapshotSchema } from '../domain/worksheetAssignment.js';
 import { exerciseRubrics } from '../../../database/drizzle/schema.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
@@ -77,13 +78,20 @@ const listSchema = z.object({
 
 const createSchema = z.object({
   clientId: z.string().min(1).max(64),
-  title: z.string().min(1).max(500),
+    title: z.string().min(1).max(500),
   rubric: rubricSchema.optional(),
   materials: z.array(materialSchema).max(MAX_MATERIALS_PER_SESSION).default([]),
   description: z.string().max(2000).nullable().optional(),
   dueDate: z.iso.date().nullable().optional(),
   allowLateSubmission: z.boolean().optional(),
   sessionId: z.string().max(64).nullable().optional(),
+  /**
+   * Ảnh chụp worksheet lúc giao (provenance).
+   *
+   * Không có → bài tập nộp tệp thuần (như cũ). Có → bệnh nhân điền form có
+   * cấu trúc theo đúng schema này.
+   */
+  worksheetSnapshot: worksheetSnapshotSchema.nullable().optional(),
 });
 
 const submitSchema = z.object({
@@ -94,6 +102,29 @@ const gradeSchema = z.object({
   score: z.number().int().min(0).max(100),
   feedback: z.string().max(2000).nullable().optional(),
 });
+
+/**
+ * Body sửa bài tập — chỉ các field được phép chỉnh sửa.
+ *
+ * `.strict()` chặn mass-assignment: client không thể gửi `status`,
+ * `answer`, `gradeScore`, `clientId`… để tự chấm điểm hoặc chuyển bài sang
+ * người khác.
+ *
+ * `title`/`description`/`dueDate` là **field sửa được**. `worksheetSnapshot`
+ * cũng sửa được nhưng **bị khoá khi bài đã nộp** (xem `ExerciseService.update`).
+ */
+const updateSchema = z
+  .object({
+    title: z.string().min(1).max(500).optional(),
+    description: z.string().max(2000).nullable().optional(),
+    dueDate: z.iso.date().nullable().optional(),
+    allowLateSubmission: z.boolean().optional(),
+    worksheetSnapshot: worksheetSnapshotSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, {
+    error: 'Cần ít nhất một trường để cập nhật.',
+  });
 
 export function createExercisesRouter(db: Db): Router {
   const router = Router();
@@ -154,6 +185,7 @@ export function createExercisesRouter(db: Db): Router {
         dueDate: body.dueDate ?? null,
         allowLateSubmission: body.allowLateSubmission,
         sessionId: body.sessionId ?? null,
+        worksheetSnapshot: body.worksheetSnapshot ?? null,
       });
 
       await audit.record({
@@ -181,6 +213,116 @@ export function createExercisesRouter(db: Db): Router {
         logger.error({ err, exerciseId: created.id }, 'Assignment notification failed');
       }
       res.status(201).json(created);
+    }),
+  );
+
+  /**
+   * PATCH /api/v1/exercises/:id — tham vấn viên sửa bài tập mình giao.
+   *
+   * Chỉ sửa được `title` / `description` / `dueDate` / `allowLateSubmission` /
+   * `worksheetSnapshot` (khi bài chưa nộp). Bài đã nộp giữ nguyên `answer` /
+   * `submittedAt` / điểm đã chấm.
+   *
+   * Sau khi sửa thành công → bệnh nhân nhận **một** thông báo in-app
+   * (`exercise_updated`) + email/web-push theo ma trận kênh. Nội dung thông
+   * báo chỉ có id / tiêu đề / hạn nộp — **không** có nội dung bài, mô tả hay
+   * danh tính bệnh nhân.
+   */
+  router.patch(
+    '/:id',
+    requireAuth,
+    COUNSELOR_UP,
+    clinicalLimiter,
+    validate({ body: updateSchema }),
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      const body = req.body as z.infer<typeof updateSchema>;
+
+      const updated = await service.update(id, {
+        actor: { id: req.user!.id, role: req.user!.role },
+        title: body.title,
+        description: body.description,
+        dueDate: body.dueDate,
+        allowLateSubmission: body.allowLateSubmission,
+        worksheetSnapshot: body.worksheetSnapshot,
+      });
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'update',
+        entity: 'exercise',
+        entityId: updated.id,
+        metadata: { clientId: updated.clientId },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      // Thông báo chỉ gửi **sau** khi mutation thành công → đúng 1 lần.
+      // Lỗi thông báo không được làm fail request (mutation đã xong).
+      try {
+        await new NotificationService(db).dispatch('exercise_updated', {
+          userId: updated.clientId,
+          actorId: req.user!.id,
+          actionUrl: `/client/exercises?exerciseId=${encodeURIComponent(updated.id)}`,
+          data: {
+            exerciseId: updated.id,
+            exerciseTitle: updated.title,
+            dueDate: updated.dueDate,
+          },
+        });
+      } catch (err) {
+        logger.error({ err, exerciseId: updated.id }, 'Assignment update notification failed');
+      }
+      res.json(updated);
+    }),
+  );
+
+  /**
+   * DELETE /api/v1/exercises/:id — tham vấn viên xoá bài tập mình giao.
+   *
+   * **Xoá mềm**: set `exercises.deleted_at`. Bài đã nộp giữ nguyên `answer` /
+   * `submittedAt` / điểm và toàn bộ `exercise_versions` — lịch sử lâm sàng
+   * không bị mất (và không vi phạm FK `exercise_versions.exercise_id`).
+   *
+   * Sau khi xoá thành công → bệnh nhân nhận **một** thông báo in-app
+   * (`exercise_deleted`).
+   */
+  router.delete(
+    '/:id',
+    requireAuth,
+    COUNSELOR_UP,
+    clinicalLimiter,
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+
+      const deleted = await service.softDelete(id, {
+        actor: { id: req.user!.id, role: req.user!.role },
+      });
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'delete',
+        entity: 'exercise',
+        entityId: deleted.id,
+        metadata: { clientId: deleted.clientId },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      try {
+        await new NotificationService(db).dispatch('exercise_deleted', {
+          userId: deleted.clientId,
+          actorId: req.user!.id,
+          actionUrl: '/client/exercises',
+          data: {
+            exerciseId: deleted.id,
+            exerciseTitle: deleted.title,
+          },
+        });
+      } catch (err) {
+        logger.error({ err, exerciseId: deleted.id }, 'Assignment delete notification failed');
+      }
+      res.json({ deleted: true, id: deleted.id });
     }),
   );
 

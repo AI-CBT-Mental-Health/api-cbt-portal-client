@@ -109,12 +109,12 @@ export const SOLVED_STEPS = ['S', 'O', 'L', 'V', 'E', 'D'] as const;
 export type SolvedStep = (typeof SOLVED_STEPS)[number];
 
 export const SOLVED_STEP_DETAIL: Record<SolvedStep, { vi: string; en: string }> = {
-  S: { vi: 'Chọn vấn đề', en: 'Select the problem' },
-  O: { vi: 'Nêu các lựa chọn', en: 'Open up the alternatives' },
-  L: { vi: 'Nhìn xét khả năng', en: 'Look at the likelihood' },
-  V: { vi: 'Cân nhắc hệ quả', en: 'Consider the consequences' },
-  E: { vi: 'Trải nghiệm và đánh giá', en: 'Emotionally experience and evaluate' },
-  D: { vi: 'Thực hiện kế hoạch', en: 'Decide and act' },
+  S: { vi: 'Chọn một vấn đề cụ thể', en: 'Select a specific problem' },
+  O: { vi: 'Mở rộng góc nhìn', en: 'Open your mind' },
+  L: { vi: 'Liệt kê các giải pháp khả thi', en: 'List possible solutions' },
+  V: { vi: 'Xác minh giải pháp tốt nhất', en: 'Verify best solution' },
+  E: { vi: 'Thực hiện giải pháp (các bước và khung thời gian)', en: 'Enact solution steps and time frame' },
+  D: { vi: 'Đánh giá giải pháp có hiệu quả không', en: 'Decide if your solution worked' },
 };
 
 /** Loại hình exposure — Provider Guide Module 14. */

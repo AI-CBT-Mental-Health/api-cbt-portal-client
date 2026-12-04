@@ -46,6 +46,16 @@ export const exercises = mssqlTable(
     submittedAt: datetime2('submitted_at', { mode: 'string', precision: 7 }),
     answer: ntext(),
     materials: ntext(),
+    /**
+     * Ảnh chụp worksheet có cấu trúc tại thời điểm giao bài — JSON string.
+     *
+     * Vì sao cần: bài tập phải truy được về đúng worksheet trong giáo trình.
+     * Khớp theo `title` là giòn (trùng tên / tham vấn viên sửa catalog), nên ta
+     * lưu kèm schema + `handoutId` + `source` + `catalogVersion`. Bài nộp
+     * validate theo snapshot này nên catalog sửa sau không làm hỏng bài đang
+     * chạy. Xem `modules/exercises/domain/worksheetAssignment.ts`.
+     */
+    worksheetSnapshot: ntext('worksheet_snapshot'),
     gradeScore: int('grade_score'),
     gradeFeedback: nvarchar('grade_feedback', { length: 2000 }),
     gradedBy: nvarchar('graded_by', { length: 64 }),

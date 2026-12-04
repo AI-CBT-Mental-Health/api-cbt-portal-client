@@ -11,6 +11,7 @@ import {
   phq9Assessments,
 } from '../../../database/drizzle/schema.js';
 import { parseMaterials } from '../../treatment/domain/sessionContent.js';
+import { parseWorksheetSnapshot } from '../../exercises/domain/worksheetAssignment.js';
 import { AppError } from '../../../core/errors/AppError.js';
 
 export function clientLearning(
@@ -136,6 +137,8 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
     assignments: assignments.map((assignment) => ({
       ...assignment,
       materials: parseMaterials(assignment.materials),
+      // Ảnh chụp worksheet đã parse — FE dựng form có cấu trúc từ đây.
+      worksheetSnapshot: parseWorksheetSnapshot(assignment.worksheetSnapshot),
     })),
   };
 }

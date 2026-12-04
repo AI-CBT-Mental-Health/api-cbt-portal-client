@@ -75,6 +75,22 @@ const TEMPLATES: Record<
         `<p>Tham vấn viên vừa giao bài tập. Mở ứng dụng để đọc hướng dẫn và tài liệu.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở bài tập') : ''}`,
       ),
   },
+  exercise_updated: {
+    subject: 'Bài tập của bạn vừa được cập nhật',
+    body: (ctx) =>
+      WRAPPER(
+        'Bài tập được cập nhật',
+        `<p>Tham vấn viên vừa cập nhật bài tập của bạn. Mở ứng dụng để xem nội dung và hạn nộp mới nhất.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở bài tập') : ''}`,
+      ),
+  },
+  exercise_deleted: {
+    subject: 'Bài tập của bạn đã được huỷ',
+    body: (ctx) =>
+      WRAPPER(
+        'Bài tập đã được huỷ',
+        `<p>Tham vấn viên vừa huỷ một bài tập của bạn. Bài nộp cũ (nếu có) vẫn được giữ trong lịch sử.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Xem bài tập') : ''}`,
+      ),
+  },
   exercise_due_soon: {
     subject: 'Bài tập sắp đến hạn nộp',
     body: (ctx) =>

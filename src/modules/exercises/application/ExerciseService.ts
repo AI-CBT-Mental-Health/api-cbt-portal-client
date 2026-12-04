@@ -37,11 +37,15 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db } from '../../../database/db.js';
 import {
-  clientProfiles,
+    clientProfiles,
   curriculumSessions,
   exercises,
   users,
 } from '../../../database/drizzle/schema.js';
+import {
+  parseWorksheetSnapshot,
+  type WorksheetSnapshot,
+} from '../domain/worksheetAssignment.js';
 
 /** Trạng thái vòng đời bài tập — khớp `CK_ex_status` ở DB. */
 export type ExerciseStatus = 'assigned' | 'in_progress' | 'submitted' | 'graded';
@@ -63,6 +67,13 @@ export interface ExerciseRecord {
   submittedAt: string | null;
   /** **Đã parse từ JSON string**, hoặc null. Xem giải thích ở header. */
   answer: Record<string, unknown> | null;
+  /**
+   * Ảnh chụp worksheet có cấu trúc lúc giao bài — đã parse, hoặc `null`.
+   *
+   * Đây là **provenance**: bài nộp validate theo snapshot này, không khớp theo
+   * `title`. Xem `domain/worksheetAssignment.ts`.
+   */
+  worksheetSnapshot: WorksheetSnapshot | null;
   gradeScore: number | null;
   gradeFeedback: string | null;
   /** Cột DB tên `graded_by`, entity TypeORM cũ gọi là `gradedById`. */
@@ -85,6 +96,14 @@ export interface CreateExerciseInput {
   dueDate?: string | null;
   allowLateSubmission?: boolean;
   sessionId?: string | null;
+  /**
+   * Ảnh chụp worksheet lúc giao. `null` → bài tập nộp tệp thuần (như cũ).
+   *
+   * Service **không** tự dựng snapshot từ catalog: tham vấn viên chọn
+   * worksheet trong UI, FE gửi kèm snapshot đã chọn. Nhờ vậy bài giao luôn
+   * gắn với đúng phiên bản catalog mà tham vấn viên nhìn thấy.
+   */
+  worksheetSnapshot?: WorksheetSnapshot | null;
 }
 
 /** Bộ lọc list — mọi field tuỳ chọn. */
@@ -212,6 +231,9 @@ export class ExerciseService {
         dueDate: input.dueDate ?? null,
         allowLateSubmission: input.allowLateSubmission ?? true,
         sessionId: input.sessionId ?? null,
+        worksheetSnapshot: input.worksheetSnapshot
+          ? JSON.stringify(input.worksheetSnapshot)
+          : null,
         status: 'assigned',
         submittedAt: null,
         answer: null,
@@ -306,6 +328,103 @@ export class ExerciseService {
       status: 'graded',
       updatedAt: new Date().toISOString(),
     });
+  }
+
+  /**
+   * Tham vấn viên sửa bài tập **mình giao**.
+   *
+   * ## Phân quyền
+   *
+   * Chỉ `therapist` sở hữu bài (`exercises.counselor_id = actor.id`) được sửa.
+   * `supervisor`/`admin` cũng được sửa (vai trò quản lý), nhưng bệnh nhân thì
+   * **không** — bệnh nhân không tự sửa đề bài của mình.
+   *
+   * ## Vì sao KHÔNG cho đổi `worksheetSnapshot` sau khi đã nộp
+   *
+   * `worksheet_snapshot` là provenance: bài nộp validate theo đúng schema lúc
+   * giao. Đổi snapshot sau khi bệnh nhân đã nộp → bài nộp cũ không còn khớp
+   * schema → validate fail, bệnh nhân mất bài đã làm. Vì vậy đã nộp thì khoá
+   * (409) — tham vấn viên muốn đổi thì xoá rồi giao lại.
+   *
+   * ## Vì sao không đụng `answer` / `submittedAt` / `grade_*`
+   *
+   * Bài đã nộp là **dữ liệu lâm sàng của bệnh nhân**. Sửa tiêu đề / hạn nộp
+   * không được làm mất bài nộp hay điểm đã chấm — chỉ UPDATE đúng cột được
+   * yêu cầu.
+   */
+  async update(
+    id: string,
+    input: {
+      actor: { id: string; role: string };
+      title?: string;
+      description?: string | null;
+      dueDate?: string | null;
+      allowLateSubmission?: boolean;
+      worksheetSnapshot?: WorksheetSnapshot | null;
+    },
+  ): Promise<ExerciseRecord> {
+    const existing = await this.getById(id);
+    if (!existing) throw AppError.notFound('exercise');
+    assertExerciseOwner(existing, input.actor);
+
+    const updates: Partial<typeof exercises.$inferInsert> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (input.title !== undefined) updates.title = input.title;
+    if (input.description !== undefined) updates.description = input.description;
+    if (input.dueDate !== undefined) updates.dueDate = input.dueDate;
+    if (input.allowLateSubmission !== undefined) {
+      updates.allowLateSubmission = input.allowLateSubmission;
+    }
+    if (input.worksheetSnapshot !== undefined) {
+      // Bài đã nộp → khoá schema worksheet (xem giải thích ở trên).
+      if (existing.submittedAt || existing.status === 'submitted' || existing.status === 'graded') {
+        throw AppError.conflict(
+          'Không thể đổi worksheet sau khi bệnh nhân đã nộp bài. Hãy xoá bài và giao lại.',
+        );
+      }
+      updates.worksheetSnapshot = input.worksheetSnapshot
+        ? JSON.stringify(input.worksheetSnapshot)
+        : null;
+    }
+
+    return this.updateReturning(id, updates);
+  }
+
+  /**
+   * Xoá mềm bài tập — set `exercises.deleted_at`.
+   *
+   * ## Vì sao KHÔNG xoá vật lý
+   *
+   * Bài đã nộp có lịch sử ở `exercise_versions` + `exercises.answer` +
+   * `exercises.grade_*`. Xoá vật lý sẽ mất dữ liệu lâm sàng và vi phạm FK
+   * (`exercise_versions.exercise_id` → `exercises.id`). Cột `deleted_at` **đã
+   * có sẵn** trong schema nên không cần migration.
+   *
+   * Bài đã nộp vẫn giữ nguyên `answer` / `submitted_at` / `grade_*` / các
+   * `exercise_versions` — lịch sử bảo toàn.
+   */
+  async softDelete(
+    id: string,
+    input: { actor: { id: string; role: string } },
+  ): Promise<ExerciseRecord> {
+    const existing = await this.getById(id);
+    if (!existing) throw AppError.notFound('exercise');
+    assertExerciseOwner(existing, input.actor);
+
+    const now = new Date().toISOString();
+    const rows = await this.db
+      .update(exercises)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(exercises.id, id), isNull(exercises.deletedAt)))
+      .output();
+
+    const row = rows[0];
+    if (!row) throw AppError.notFound('exercise');
+
+    const [record] = await this.attachSessionNumbers([row]);
+    if (!record) throw new Error('[exercises] Could not map the freshly deleted row');
+    return record;
   }
 
   // ---------------------------------------------------------------- internals
@@ -410,6 +529,7 @@ export class ExerciseService {
       status: row.status as ExerciseStatus,
       submittedAt: row.submittedAt,
       answer: parseAnswer(row.answer),
+      worksheetSnapshot: parseWorksheetSnapshot(row.worksheetSnapshot),
       gradeScore: row.gradeScore,
       gradeFeedback: row.gradeFeedback,
       // Cột DB là `graded_by` — map sang tên `gradedById` cho khớp hợp đồng cũ.
@@ -424,6 +544,29 @@ export class ExerciseService {
 
 /** Row thô của Drizzle — `answer` là JSON string, timestamp là ISO string. */
 type ExerciseRow = typeof exercises.$inferSelect;
+
+/**
+ * Chặn tham vấn viên không phụ trách sửa/xoá bài của người khác.
+ *
+ * - `therapist` → chỉ bài **mình giao** (`counselor_id = actor.id`).
+ * - `supervisor` / `admin` → được phép (vai trò quản lý, quyền giám sát).
+ * - Bệnh nhân (`client`) → **không** được sửa/xoá đề bài của mình.
+ *
+ * Bài không có `counselor_id` (giao từ hệ thống cũ) thì tham vấn viên nào
+ * cũng không sửa được → 403 an toàn hơn là cho sửa bài của nhau.
+ */
+function assertExerciseOwner(
+  exercise: Pick<ExerciseRecord, 'counselorId'>,
+  actor: { id: string; role: string },
+): void {
+  if (actor.role === 'supervisor' || actor.role === 'admin') return;
+  if (actor.role !== 'therapist') {
+    throw AppError.forbidden('Bạn không có quyền thực hiện thao tác này');
+  }
+  if (!exercise.counselorId || exercise.counselorId !== actor.id) {
+    throw AppError.forbidden('Bài tập này không thuộc phạm vi phụ trách của bạn.');
+  }
+}
 
 /**
  * `ntext` → object. Trả `null` nếu NULL/rỗng/JSON hỏng.

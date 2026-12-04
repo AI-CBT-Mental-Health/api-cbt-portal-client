@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveCorsOrigins } from './cors.js';
 
 /**
  * Schema kiểm tra biến môi trường. Fail-fast lúc startup: nếu thiếu secret
@@ -284,7 +285,13 @@ export const isProduction = env.NODE_ENV === 'production';
 export const isTest = env.NODE_ENV === 'test';
 export const isDevelopment = env.NODE_ENV === 'development';
 
-/** Danh sách origin được phép gọi API (dùng cho cors). */
-export const corsOrigins: string[] = env.CORS_ORIGINS.split(',')
-  .map((origin) => origin.trim())
-  .filter((origin) => origin.length > 0);
+/**
+ * Danh sách origin được phép gọi API (dùng cho CORS HTTP và WebSocket).
+ *
+ * Dùng `resolveCorsOrigins` thay vì tách chuỗi thô:
+ * - Non-production: tự động bảo đảm có `http://localhost:5173` và
+ *   `http://127.0.0.1:5173` (hai origin khác nhau theo RFC 6454) dù
+ *   `CORS_ORIGINS` có cấu hình thiếu hay không.
+ * - Production: chỉ dùng đúng `CORS_ORIGINS` — KHÔNG tự thêm origin dev.
+ */
+export const corsOrigins: string[] = resolveCorsOrigins(env.CORS_ORIGINS, { isProduction });

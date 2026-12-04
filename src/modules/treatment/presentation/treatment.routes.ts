@@ -34,6 +34,7 @@ import {
   redactSessionContent,
 } from '../domain/sessionContent.js';
 import { REVIEW_GRADES } from '../domain/sessionReview.js';
+import { getCbtReferenceCatalog } from '../domain/cbtReference.js';
 import { cancelEnrollment } from '../application/cancelEnrollment.js';
 import { NotificationService } from '../../notifications/domain/notificationService.js';
 import { logger } from '../../../core/logger/logger.js';
@@ -282,6 +283,36 @@ export function createTreatmentRouter(db: Db): Router {
           curriculum: redact(r.curriculum as CurriculumWithSessions),
         })),
       });
+    }),
+  );
+
+  /**
+   * GET /api/v1/curricula/cbt-reference — catalog nguồn CBT (module, worksheet,
+   * 2 outline mẫu Appendix B).
+   *
+   * ## Vì sao phải đặt TRƯỚC `/:id`
+   *
+   * Express khớp route theo thứ tự đăng ký. Nếu `/cbt-reference` nằm sau
+   * `/:id` thì router sẽ bắt "cbt-reference" như một `id` và trả 404. Vì vậy
+   * route này phải khai báo trước `router.get('/:id', ...)`.
+   *
+   * ## Auth
+   *
+   * Yêu cầu đăng nhập (mọi vai trò) vì đây là tài liệu chuyên môn dành cho
+   * người soạn chương trình — không phải nội dung bệnh nhân.
+   *
+   * Catalog là dữ liệu tĩnh trong code nên cache dài (1 giờ); TTL ngắn chỉ
+   * tốn Redis mà không đổi nội dung.
+   */
+  router.get(
+    '/cbt-reference',
+    requireAuth,
+    ALL_ROLES,
+    asyncHandler(async (_req, res) => {
+      const { data } = await cachedRead('curricula:cbt-reference', async () => {
+        return getCbtReferenceCatalog();
+      }, 3600); // 1 giờ
+      res.json(data);
     }),
   );
 

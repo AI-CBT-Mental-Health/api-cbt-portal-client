@@ -124,6 +124,8 @@ function getPushTitle(event: NotificationEvent): string {
     session_confirmed: 'Buổi hẹn đã xác nhận',
     exercise_submitted: 'Thân chủ vừa nộp hoặc cập nhật bài tập',
     exercise_assigned: 'Bạn có bài tập mới',
+    exercise_updated: 'Bài tập của bạn vừa được cập nhật',
+    exercise_deleted: 'Bài tập của bạn đã được huỷ',
     exercise_due_soon: 'Bài tập sắp đến hạn nộp',
     curriculum_invited: 'Lời mời tham gia chương trình điều trị',
     session_invited: 'Lời mời vào buổi trị liệu',
@@ -145,6 +147,10 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
       return `${safe('exerciseTitle')}: thân chủ vừa gửi bài làm. Mở để xem bản mới nhất.`;
     case 'exercise_assigned':
       return 'Tham vấn viên vừa giao bài tập. Mở ứng dụng để xem tài liệu và hướng dẫn.';
+    case 'exercise_updated':
+      return 'Tham vấn viên vừa cập nhật bài tập của bạn. Mở ứng dụng để xem nội dung và hạn nộp mới nhất.';
+    case 'exercise_deleted':
+      return 'Tham vấn viên vừa huỷ một bài tập của bạn. Bài nộp cũ (nếu có) vẫn được giữ trong lịch sử.';
     case 'exercise_due_soon':
       return 'Bạn có bài tập chưa nộp sẽ đến hạn trong 24 giờ tới.';
     case 'curriculum_invited':
@@ -177,5 +183,12 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
       return `Cảnh báo khủng hoảng từ ${safe('clientName')}. Xử lý ngay!`;
     case 'crypto_setup_required':
       return 'Thiết lập mã hóa đầu cuối để nhắn tin với thân chủ.';
+    default: {
+      // Guard exhaustive: `switch` tren khong duoc compiler bat buoc day du
+      // (thieu `case` no im lang `return undefined` → push rong). Khi
+      // `eventMatrix` them event moi, bien nay lai bat loi compile-time.
+      const _exhaustive: never = event;
+      throw new Error(`Unhandled notification event: ${_exhaustive}`);
+    }
   }
 }
