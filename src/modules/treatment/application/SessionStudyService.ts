@@ -30,6 +30,7 @@ export interface SessionStudyContent {
   number: number;
   title: string;
   durationMin: number | null;
+  moduleIds: string[];
   objectives: string[];
   agenda: string[];
   lessonPlan: string | null;
@@ -83,6 +84,7 @@ export class SessionStudyService {
       number: session.number,
       title: session.title,
       durationMin: session.durationMin,
+      moduleIds: parseStringArray(session.moduleIds),
       objectives: parseStringArray(session.objectives),
       agenda: parseStringArray(session.agenda),
       lessonPlan: session.lessonPlan,

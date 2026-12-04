@@ -51,7 +51,6 @@
  * ⚠ KHÔNG BAO GIỜ chạy ở production (env.NODE_ENV === 'production' → throw).
  */
 import 'dotenv/config';
-import { applyReferenceTemplate } from '../../modules/treatment/domain/referenceTemplate.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -459,67 +458,8 @@ export async function runSeeds(db: Db = getDbSync()): Promise<void> {
   }
   counts.crisisResources = feHotlines.length;
 
-  // ─── 12. Curriculum templates (kho chung cho bác sĩ clone) ─────────
-  //
-  // Phase E: template không còn ở bảng riêng — là dòng `treatment_curricula`
-  // có `scope='global'` + `is_listing=0`. Sessions nằm ở `curriculum_sessions`.
-  const feTemplates = readFe<{
-    templates: Array<Record<string, unknown> & { id: string }>;
-  }>('curriculum-templates').templates.map(applyReferenceTemplate);
-  if (feTemplates.length > 0) {
-    const templateRows = feTemplates.map((t) => ({
-      id: toText(t.id),
-      title: toText(t.name),
-      shortTitle: toText(t.shortTitle) || null,
-      summary: toText(t.description) || null,
-      sessionCount: Number(t.sessionCount ?? 1),
-      sessionDurationMin: Number(t.sessionDurationMin ?? 50),
-      minSeverity: toText(t.minSeverity) || 'mild',
-      maxSeverity: toText(t.maxSeverity) || 'severe',
-      // 4 cột `simple-json` → `ntext`
-      targetSpecialty: encodeJson(t.targetSpecialty ?? null),
-      populationSuitability: encodeJson(t.populationSuitability ?? null),
-      techniques: encodeJson(t.techniques ?? null),
-      source: toText(t.source) || null,
-      format: 'video',
-      scope: 'global',
-      isListing: false,
-      price: 0,
-      certificate: false,
-      featured: false,
-      createdAt: now,
-      updatedAt: now,
-    }));
-
-    await db.insert(treatmentCurricula).values(templateRows);
-
-    // Sessions: fixture có `sessions` là JSON array trong 1 field.
-    const sessionRows = feTemplates.flatMap((t) => {
-      const raw = t.sessions;
-      if (!Array.isArray(raw)) return [];
-      const curriculumId = toText(t.id);
-      return raw.map((s, index) => {
-        const session = (s ?? {}) as Record<string, unknown>;
-        const number = Number(session.number ?? index + 1);
-        return {
-          id: `cs-${curriculumId}-${number}`,
-          curriculumId,
-          number,
-          title: toText(session.title) || `Buổi ${number}`,
-          durationMin: optionalInt(session.durationMin) ?? Number(t.sessionDurationMin ?? 50),
-          objectives: encodeJson(session.objectives ?? []),
-          agenda: encodeJson(session.agenda ?? []),
-          createdAt: now,
-          updatedAt: now,
-        };
-      });
-    });
-
-    if (sessionRows.length > 0) {
-      await db.insert(curriculumSessions).values(sessionRows);
-    }
-  }
-  counts.curriculumTemplates = feTemplates.length;
+  // Clinical authoring templates are bundled with the frontend.
+  counts.curriculumTemplates = 0;
 
   // ─── 14. Full domain data + operational data + local media assets ──
   const domain = await seedDomain(db);

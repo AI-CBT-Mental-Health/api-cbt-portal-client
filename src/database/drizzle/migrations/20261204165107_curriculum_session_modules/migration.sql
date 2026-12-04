@@ -1,0 +1,1 @@
+ALTER TABLE [curriculum_sessions] ADD [module_ids] ntext;

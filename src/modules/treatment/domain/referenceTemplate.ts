@@ -23,7 +23,9 @@ type ReferenceTemplate = {
   }[];
 };
 
-export function applyReferenceTemplate<T extends { id: string }>(template: T): T | (T & ReferenceTemplate) {
+export function applyReferenceTemplate<T extends { id: string }>(
+  template: T,
+): T | (T & ReferenceTemplate) {
   const reference = findSystemTemplateReference(template.id);
   if (!reference) return template;
 

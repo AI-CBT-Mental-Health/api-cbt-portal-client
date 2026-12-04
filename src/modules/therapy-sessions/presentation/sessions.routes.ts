@@ -78,6 +78,7 @@ const createSchema = z.object({
   durationMin: z.number().int().min(5).max(480).default(50),
   type: z.string().max(32).default('video'),
   videoUrl: z.string().max(500).nullable().optional(),
+  moduleIds: z.array(z.string().regex(/^provider-m(0[1-9]|1[0-8])$/)).max(18).optional(),
   notes: z.string().max(4000).nullable().optional(),
   recurringRuleId: z.string().max(64).nullable().optional(),
 });
@@ -93,6 +94,7 @@ const updateSchema = z.object({
   status: z.enum(SESSION_STATUSES).optional(),
   type: z.string().max(32).optional(),
   videoUrl: z.string().max(500).nullable().optional(),
+  moduleIds: z.array(z.string().regex(/^provider-m(0[1-9]|1[0-8])$/)).max(18).optional(),
   notes: z.string().max(4000).nullable().optional(),
   counselorId: z.string().max(64).nullable().optional(),
 });
@@ -169,6 +171,7 @@ export function createTherapySessionsRouter(db: Db): Router {
         durationMin: body.durationMin,
         type: body.type,
         videoUrl: body.videoUrl ?? null,
+        moduleIds: body.moduleIds,
         notes: body.notes ?? null,
       };
       // `z.coerce.date()` cho `Date` → service nhận chuỗi ISO.
@@ -360,6 +363,7 @@ export function createTherapySessionsRouter(db: Db): Router {
         status: body.status,
         type: body.type,
         videoUrl: body.videoUrl,
+        moduleIds: body.moduleIds,
         notes: body.notes,
         counselorId: body.counselorId,
       };

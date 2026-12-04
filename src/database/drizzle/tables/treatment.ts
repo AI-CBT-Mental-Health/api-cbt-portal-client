@@ -139,6 +139,7 @@ export const curriculumSessions = mssqlTable(
     durationMin: int('duration_min'),
     objectives: ntext(),
     agenda: ntext(),
+    moduleIds: ntext('module_ids'),
     /** Giáo án soạn trực tiếp — HTML từ TipTap (FE sanitize khi render). */
     lessonPlan: ntext('lesson_plan'),
     /** Tài liệu đính kèm — JSON array `{ url, name, mime, size, publicId }`. */
@@ -300,6 +301,7 @@ export const therapySessions = mssqlTable(
     counselorId: nvarchar('counselor_id', { length: 64 }),
     courseId: nvarchar('course_id', { length: 64 }),
     sessionNumber: int('session_number'),
+    moduleIds: ntext('module_ids'),
     title: nvarchar({ length: 500 }),
     scheduledAt: datetime2('scheduled_at', { mode: 'string', precision: 7 }),
     durationMin: int('duration_min').default(50).notNull(),

@@ -59,6 +59,7 @@ export interface TherapySessionRecord {
   /** Id curriculum đầy đủ trong DB (không phải slug của FE). */
   courseId: string | null;
   sessionNumber: number | null;
+  moduleIds: string[];
   title: string | null;
   /** Chuỗi ISO — null nếu chưa xác định. */
   scheduledAt: string | null;
@@ -97,6 +98,7 @@ export interface CreateSessionInput {
   counselorId?: string | null;
   courseId?: string | null;
   sessionNumber?: number | null;
+  moduleIds?: string[];
   title?: string | null;
   scheduledAt: string;
   durationMin?: number;
@@ -113,6 +115,7 @@ export interface UpdateSessionInput {
   clientId?: string;
   courseId?: string;
   sessionNumber?: number | null;
+  moduleIds?: string[];
   title?: string | null;
   scheduledAt?: string;
   durationMin?: number;
@@ -254,6 +257,7 @@ export class TherapySessionService {
         clientName: input.clientName ?? null,
         counselorId: input.counselorId ?? null,
         courseId: input.courseId ?? null,
+        moduleIds: JSON.stringify(input.moduleIds ?? []),
         sessionNumber: input.sessionNumber ?? null,
         title: input.title ?? null,
         scheduledAt: input.scheduledAt,
@@ -323,7 +327,8 @@ export class TherapySessionService {
           clientName: input.clientName ?? null,
           counselorId: input.counselorId ?? null,
           courseId: input.courseId ?? null,
-          sessionNumber: input.sessionNumber ?? null,
+          moduleIds: JSON.stringify(input.moduleIds ?? []),
+        sessionNumber: input.sessionNumber ?? null,
           title: input.title ?? null,
           scheduledAt: scheduledAt.toISOString(),
           durationMin: input.durationMin ?? 50,
@@ -397,6 +402,7 @@ export class TherapySessionService {
     if (input.clientId !== undefined) updates.clientId = input.clientId;
     if (input.courseId !== undefined) updates.courseId = input.courseId;
     if (input.sessionNumber !== undefined) updates.sessionNumber = input.sessionNumber;
+    if (input.moduleIds !== undefined) updates.moduleIds = JSON.stringify(input.moduleIds);
     if (input.title !== undefined) updates.title = input.title;
     if (input.scheduledAt !== undefined) updates.scheduledAt = input.scheduledAt;
     if (input.durationMin !== undefined) updates.durationMin = input.durationMin;
@@ -486,6 +492,7 @@ function mapSession(row: typeof therapySessions.$inferSelect): TherapySessionRec
     counselorId: row.counselorId,
     courseId: row.courseId,
     sessionNumber: row.sessionNumber,
+    moduleIds: parseJsonArray<string>(row.moduleIds) ?? [],
     title: row.title,
     scheduledAt: row.scheduledAt,
     durationMin: row.durationMin,

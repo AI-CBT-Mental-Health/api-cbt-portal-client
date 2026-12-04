@@ -1,0 +1,1 @@
+ALTER TABLE [therapy_sessions] ADD [module_ids] ntext;

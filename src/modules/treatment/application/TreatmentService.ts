@@ -93,8 +93,9 @@ export interface CurriculumWithSessions extends Record<string, unknown> {
 /** Session trả về cho client — các cột JSON đã parse thành mảng. */
 export type CurriculumSessionDto = Omit<
   CurriculumSessionRow,
-  'objectives' | 'agenda' | 'materials'
+  'objectives' | 'agenda' | 'materials' | 'moduleIds'
 > & {
+  moduleIds: string[];
   objectives: string[];
   agenda: string[];
   materials: SessionMaterial[];
@@ -393,6 +394,7 @@ export class TreatmentService {
       number: number;
       title: string;
       durationMin: number | null;
+      moduleIds?: string[];
       objectives: string[];
       agenda: string[];
       lessonPlan?: string | null;
@@ -455,6 +457,7 @@ export class TreatmentService {
           number: s.number,
           title: s.title,
           durationMin: s.durationMin ?? params.sessionDurationMin,
+          moduleIds: JSON.stringify(s.moduleIds ?? []),
           objectives: JSON.stringify(s.objectives),
           agenda: JSON.stringify(s.agenda),
           lessonPlan: s.lessonPlan ?? null,
@@ -531,8 +534,9 @@ export class TreatmentService {
           number: session.number,
           title: session.title,
           durationMin: template.sessionDurationMin,
+          moduleIds: JSON.stringify(session.number === 1 ? ['provider-m04', 'provider-m05', 'provider-m06', 'provider-m07', 'provider-m08'] : session.moduleId ? [session.moduleId] : []),
           objectives: JSON.stringify(session.objectives),
-          agenda: JSON.stringify(session.agenda.map((item) => ({ item }))),
+          agenda: JSON.stringify(session.agenda),
           lessonPlan: null,
           materials: JSON.stringify([]),
         }))
@@ -585,6 +589,7 @@ export class TreatmentService {
               number,
               title: s.title,
               durationMin: s.durationMin ?? template.sessionDurationMin,
+              moduleIds: s.moduleIds ?? JSON.stringify([]),
               objectives: s.objectives ?? JSON.stringify([]),
               agenda: s.agenda ?? JSON.stringify([]),
               lessonPlan: s.lessonPlan,
@@ -640,6 +645,7 @@ export class TreatmentService {
             number: number;
             title: string;
             durationMin?: number | null;
+            moduleIds?: string[];
             objectives?: string[];
             agenda?: string[];
             lessonPlan?: string | null;
@@ -671,6 +677,7 @@ export class TreatmentService {
               JSON.stringify(next.objectives ?? []) !==
                 JSON.stringify(parseJsonArray(old.objectives)) ||
               JSON.stringify(next.agenda ?? []) !== JSON.stringify(parseJsonArray(old.agenda)) ||
+              (next.moduleIds !== undefined && JSON.stringify(next.moduleIds) !== JSON.stringify(parseJsonArray(old.moduleIds))) ||
               (next.lessonPlan || null) !== (old.lessonPlan || null) ||
               JSON.stringify(
                 (next.materials ?? []).map((m) => ({
@@ -725,6 +732,7 @@ export class TreatmentService {
                 number: s.number,
                 title: s.title,
                 durationMin: s.durationMin ?? existing.sessionDurationMin,
+                moduleIds: JSON.stringify(s.moduleIds ?? parseJsonArray(previous.find((old) => old.number === s.number)?.moduleIds)),
                 objectives: JSON.stringify(s.objectives ?? []),
                 agenda: JSON.stringify(s.agenda ?? []),
                 lessonPlan: s.lessonPlan ?? null,
@@ -1040,6 +1048,7 @@ export class TreatmentService {
       outcomes: parseJsonArray<string>(r.outcomes),
       sessions: (byCurriculum.get(r.id) ?? []).map((s) => ({
         ...s,
+        moduleIds: parseJsonArray<string>(s.moduleIds),
         objectives: parseJsonArray<string>(s.objectives),
         agenda: parseJsonArray<string>(s.agenda),
         materials: parseMaterials(s.materials),

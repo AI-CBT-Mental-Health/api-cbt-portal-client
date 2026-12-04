@@ -42,6 +42,7 @@ import { cachedRead, cacheInvalidate, queryHash } from '../../../core/cache/inde
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
+const CURRICULUM_AUTHORS = roleGuard('therapist', 'supervisor');
 
 const listSchema = z.object({
   counselorId: z.string().max(64).optional(),
@@ -92,6 +93,7 @@ const sessionSchema = z.object({
   number: z.number().int().min(1),
   title: z.string().min(1).max(500),
   durationMin: z.number().int().min(5).max(240).nullable().optional(),
+  moduleIds: z.array(z.string().regex(/^provider-m(0[1-9]|1[0-8])$/)).max(18).optional(),
   objectives: z.array(z.string().max(1000)).default([]),
   agenda: z.array(z.string().max(1000)).default([]),
   lessonPlan: z.string().max(MAX_LESSON_PLAN_LENGTH).nullable().optional(),
@@ -309,8 +311,8 @@ export function createTreatmentRouter(db: Db): Router {
     requireAuth,
     ALL_ROLES,
     asyncHandler(async (_req, res) => {
-      const { data } = await cachedRead('curricula:cbt-reference', async () => {
-        return getCbtReferenceCatalog();
+      const { data } = await cachedRead('curricula:cbt-reference', () => {
+        return Promise.resolve(getCbtReferenceCatalog());
       }, 3600); // 1 giờ
       res.json(data);
     }),
@@ -440,7 +442,7 @@ export function createTreatmentRouter(db: Db): Router {
   router.post(
     '/',
     requireAuth,
-    COUNSELOR_UP,
+    CURRICULUM_AUTHORS,
     validate({ body: createSchema }),
     asyncHandler(async (req, res) => {
       const body = req.body as z.infer<typeof createSchema>;
@@ -470,15 +472,14 @@ export function createTreatmentRouter(db: Db): Router {
           number: s.number,
           title: s.title,
           durationMin: s.durationMin ?? null,
+          moduleIds: s.moduleIds,
           objectives: s.objectives,
           agenda: s.agenda,
           lessonPlan: s.lessonPlan ?? null,
           materials: s.materials,
         })),
         authorCounselorId: req.user?.id ?? null,
-        // Phase E — admin soạn kho chung (bác sĩ clone về kho riêng), bác sĩ
-        // tự soạn thì vào kho riêng của họ.
-        scope: req.user?.role === 'admin' ? 'global' : 'personal',
+        scope: 'personal',
       });
 
       await audit.record({
@@ -502,17 +503,11 @@ export function createTreatmentRouter(db: Db): Router {
   router.post(
     '/templates/:templateId/clone',
     requireAuth,
-    COUNSELOR_UP,
+    CURRICULUM_AUTHORS,
     asyncHandler(async (req, res) => {
       const templateId = req.params.templateId as string;
 
-      // Phase E — admin nhân bản trong kho chung (`scope='global'`), bác sĩ
-      // clone về kho riêng (`scope='personal'`).
-      const { curriculum } = await service.cloneTemplate(
-        templateId,
-        req.user?.id ?? null,
-        req.user?.role === 'admin' ? 'global' : 'personal',
-      );
+      const { curriculum } = await service.cloneTemplate(templateId, req.user?.id ?? null, 'personal');
 
       await audit.record({
         actorId: req.user?.id ?? null,
@@ -541,7 +536,7 @@ export function createTreatmentRouter(db: Db): Router {
   router.patch(
     '/:id',
     requireAuth,
-    COUNSELOR_UP,
+    CURRICULUM_AUTHORS,
     validate({ body: updateSchema }),
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
@@ -618,7 +613,7 @@ export function createTreatmentRouter(db: Db): Router {
   router.delete(
     '/:id',
     requireAuth,
-    COUNSELOR_UP,
+    CURRICULUM_AUTHORS,
     asyncHandler(async (req, res) => {
       const id = req.params.id as string;
 

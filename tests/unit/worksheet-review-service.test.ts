@@ -52,10 +52,7 @@ function createQuery(rowsFor: (table: unknown) => unknown[]) {
     top: vi.fn(() => builder),
     limit: vi.fn(() => builder),
     offset: vi.fn(() => builder),
-    then: (
-      resolve: (value: unknown[]) => unknown,
-      reject?: (reason: unknown) => unknown,
-    ) => {
+    then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) => {
       let rows = rowsFor(builder.table);
       const wanted = whereVersion(builder.filter);
       if (wanted !== undefined) {
@@ -163,13 +160,24 @@ beforeEach(() => {
 describe('worksheet review draft service', () => {
   it('reads structured worksheet answers using the assigned field labels', async () => {
     const { db } = dbWith({
-      versions: [{
-        id: 'v1', exerciseId: 'ex-1', version: 1,
-        answer: JSON.stringify({ worksheetRows: [{ fieldId: 'situation', value: 'Tôi nhận phản hồi từ quản lý.' }] }),
-        review: null, submittedAt: '2026-12-01T00:00:00.000Z',
-      }],
+      versions: [
+        {
+          id: 'v1',
+          exerciseId: 'ex-1',
+          version: 1,
+          answer: JSON.stringify({
+            worksheetRows: [{ fieldId: 'situation', value: 'Tôi nhận phản hồi từ quản lý.' }],
+          }),
+          review: null,
+          submittedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
     });
-    const result = await new WorksheetReviewService(db).draft({ actor: therapist, exerciseId: 'ex-1', version: 1 });
+    const result = await new WorksheetReviewService(db).draft({
+      actor: therapist,
+      exerciseId: 'ex-1',
+      version: 1,
+    });
     expect(result.status).toBe('ready');
     const prompt = JSON.parse(mocks.completion.mock.calls[0]![0][1].content);
     expect(prompt.submission.text).toContain('Tình huống');
@@ -177,13 +185,22 @@ describe('worksheet review draft service', () => {
   });
   it('does not send an empty worksheet to the model', async () => {
     const { db } = dbWith({
-      versions: [{
-        id: 'v1', exerciseId: 'ex-1', version: 1,
-        answer: JSON.stringify({ worksheetRows: [{ fieldId: 'situation', value: '  ' }] }),
-        review: null, submittedAt: '2026-12-01T00:00:00.000Z',
-      }],
+      versions: [
+        {
+          id: 'v1',
+          exerciseId: 'ex-1',
+          version: 1,
+          answer: JSON.stringify({ worksheetRows: [{ fieldId: 'situation', value: '  ' }] }),
+          review: null,
+          submittedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
     });
-    const result = await new WorksheetReviewService(db).draft({ actor: therapist, exerciseId: 'ex-1', version: 1 });
+    const result = await new WorksheetReviewService(db).draft({
+      actor: therapist,
+      exerciseId: 'ex-1',
+      version: 1,
+    });
     expect(result.status).toBe('insufficient_content');
     expect(mocks.completion).not.toHaveBeenCalled();
   });
