@@ -10,6 +10,7 @@ import {
   enrollments,
   therapySessions,
 } from '../../src/database/drizzle/schema.js';
+import { clientLearning } from '../../src/modules/session-room/application/clientLearning.js';
 import { TreatmentService } from '../../src/modules/treatment/application/TreatmentService.js';
 import { CurriculumFeedbackService } from '../../src/modules/treatment/application/CurriculumFeedbackService.js';
 
@@ -83,6 +84,12 @@ describe('client feedback and durable curriculum history', () => {
     ] }, { id: therapist, role: 'therapist' });
     const [updated] = await db.select().from(enrollments).where(eq(enrollments.id, enrollment));
     expect(updated).toMatchObject({ progress: 50, status: 'active' });
+    // Older rows may still contain cached 100% from before outline changes.
+    await db.update(enrollments).set({ progress: 100, status: 'completed' }).where(eq(enrollments.id, enrollment));
+    const learning = await clientLearning(db, client, { id: therapist, role: 'therapist' });
+    expect(learning.programs.find((program) => program.enrollment.id === enrollment)?.enrollment)
+      .toMatchObject({ progress: 50, status: 'active' });
+    await db.update(enrollments).set({ progress: 50, status: 'active' }).where(eq(enrollments.id, enrollment));
   });
   it('enforces eligibility, one review per enrollment, immutable sessions and enrollment-aware deletion', async () => {
     const db = await getDb(),

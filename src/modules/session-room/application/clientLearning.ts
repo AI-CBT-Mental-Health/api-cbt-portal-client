@@ -10,6 +10,7 @@ import {
   clientProfiles,
   phq9Assessments,
 } from '../../../database/drizzle/schema.js';
+import { enrollmentProgressPercent, enrollmentStatusAfterProgress } from '../../treatment/domain/curriculum.js';
 import { parseMaterials } from '../../treatment/domain/sessionContent.js';
 import { parseWorksheetSnapshot } from '../../exercises/domain/worksheetAssignment.js';
 import { AppError } from '../../../core/errors/AppError.js';
@@ -112,9 +113,23 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
   return {
     client: { ...identity[0], ...profileRows[0] },
     phq9: scores[0] ? { score: scores[0].score, severity: scores[0].severity } : null,
-    programs: enrolled.map((enrollment) => ({
+    programs: enrolled.map((enrollment) => {
+      const currentNumbers = new Set(lessons
+        .filter((lesson) => lesson.curriculumId === enrollment.curriculumId)
+        .map((lesson) => lesson.number));
+      const completedNumbers = new Set(appointments.filter((appointment) =>
+        appointment.courseId === enrollment.curriculumId &&
+        appointment.status === 'completed' && appointment.sessionNumber != null &&
+        currentNumbers.has(appointment.sessionNumber),
+      ).map((appointment) => appointment.sessionNumber));
+      const progress = currentNumbers.size === 0 ? 0
+        : enrollmentProgressPercent(currentNumbers.size, completedNumbers.size);
+      return ({ 
       enrollment: {
         ...enrollment,
+        progress,
+        status: ['active', 'completed'].includes(enrollment.status)
+          ? enrollmentStatusAfterProgress(enrollment.status, progress) : enrollment.status,
         cancelledByName:
           cancellers.find((user) => user.id === enrollment.cancelledBy)?.nickname ?? null,
         cancelledByUniqueCode:
@@ -133,7 +148,8 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
       appointments: appointments
         .filter((s) => s.courseId === enrollment.curriculumId)
         .map((s) => ({ ...s, notes: viewer.role === 'client' ? null : s.notes })),
-    })),
+      });
+    }),
     assignments: assignments.map((assignment) => ({
       ...assignment,
       materials: parseMaterials(assignment.materials),
