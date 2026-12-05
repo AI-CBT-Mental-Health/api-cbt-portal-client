@@ -403,12 +403,9 @@ export function createCounselorsRouter(db: Db): Router {
         }));
       const key = `counselors:match:ai:${clientId}:${queryHash({
         intake: intake && {
-          assessmentId: intake.assessmentId ?? null,
-          assessedAt: intake.assessedAt ?? intake.completedAt ?? null,
-          phq9Score: intake.phq9Score ?? null,
-          gad7Score: intake.gad7Score ?? null,
-          phq9Crisis: intake.phq9Crisis ?? null,
-          intakeText: intake.intakeText ?? null,
+          version: '5p-v1',
+          completedAt: intake.completedAt ?? null,
+          formulation: intake.formulation ?? null,
           ageGroup: intake.ageGroup ?? null,
         },
         counselors: counselors.map((c) => ({

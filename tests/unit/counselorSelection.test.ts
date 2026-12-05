@@ -47,6 +47,11 @@ describe('AI selection output contract', () => {
     const messages = completion.mock.calls[0]?.[0];
     expect(JSON.stringify(messages)).not.toContain('private@example.test');
     expect(JSON.stringify(messages)).not.toContain('Private name');
+    const payload = JSON.parse(messages![1]!.content);
+    expect(payload.intake).not.toHaveProperty('phq9Score');
+    expect(payload.intake).not.toHaveProperty('gad7Score');
+    expect(payload.intake).not.toHaveProperty('phq9Crisis');
+    expect(payload.intake).not.toHaveProperty('intakeText');
   });
   it.each([
     { suggestedSpecialties: [], recommendations: [{ counselorId: 't-1', explanation: ' ' }] },

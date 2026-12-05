@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { recommendCounselors } from '../../src/modules/matching/application/recommendCounselors.js';
+import type { CaseFormulation } from '../../src/modules/intake/domain/caseFormulation.js';
+
+const formulation: CaseFormulation = {
+  presentingProblems: ['Lo âu khi làm việc'],
+  predisposingFactors: [],
+  precipitatingFactors: [],
+  perpetuatingFactors: ['Né tránh'],
+  protectiveFactors: [],
+  cbtHypothesis: null,
+  riskAssessment: { level: 'unknown', rationale: 'Thiếu dữ kiện', immediateDanger: false },
+  suggestedSpecialties: ['Lo âu'],
+  suggestedPopulations: ['adults'],
+  severity: 'moderate',
+  missingInformation: [],
+};
 
 const intake = {
   completedAt: '2026-11-26',
@@ -8,6 +23,7 @@ const intake = {
   phq9Crisis: false,
   intakeText: 'Tôi lo âu',
   ageGroup: 'adult',
+  formulation,
 };
 const counselors = Array.from({ length: 5 }, (_, i) => ({
   id: `t-${i}`,
@@ -87,6 +103,31 @@ describe('AI counselor recommendations', () => {
     expect(result.counselors).toHaveLength(1);
     expect(result.otherCounselors).toHaveLength(4);
   });
+  it('uses the 5P needs and not PHQ/GAD scores to determine capacity', async () => {
+    const ai = vi.fn().mockResolvedValue({ ...output, recommendations: [] });
+    await recommendCounselors(
+      counselors.map((c) => ({ ...c, maxSeverity: 'moderate' })),
+      { ...intake, phq9Score: 27, gad7Score: 21 },
+      ai,
+    );
+    expect(ai).toHaveBeenCalledOnce();
+  });
+  it('requires a formulation for legacy intakes without falling back to scores', async () => {
+    const ai = vi.fn();
+    expect(
+      (await recommendCounselors(counselors, { ...intake, formulation: null }, ai)).status,
+    ).toBe('intake_required');
+    expect(ai).not.toHaveBeenCalled();
+  });
+  it('does not silently consider unknown severity safe for limited-capacity profiles', async () => {
+    const ai = vi.fn().mockResolvedValue({ ...output, recommendations: [] });
+    await recommendCounselors(
+      [{ ...counselors[0]!, maxSeverity: 'mild' }, counselors[1]!],
+      { ...intake, formulation: { ...formulation, severity: null } },
+      ai,
+    );
+    expect(ai.mock.calls[0]?.[0].counselors.map((c: { id: string }) => c.id)).toEqual(['t-1']);
+  });
   it('does not send unsupported crisis or severity profiles to AI', async () => {
     const ai = vi.fn().mockResolvedValue({ ...output, recommendations: [] });
     const unsafe = [
@@ -95,7 +136,14 @@ describe('AI counselor recommendations', () => {
     ];
     const result = await recommendCounselors(
       unsafe,
-      { ...intake, phq9Crisis: true, phq9Score: 22 },
+      {
+        ...intake,
+        formulation: {
+          ...formulation,
+          severity: 'severe',
+          riskAssessment: { level: 'high', rationale: 'Cần hỗ trợ khẩn', immediateDanger: true },
+        },
+      },
       ai,
     );
     expect(result.status).toBe('no_match');

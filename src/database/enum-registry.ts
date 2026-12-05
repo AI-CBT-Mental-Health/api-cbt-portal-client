@@ -145,6 +145,15 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
     constraint: 'CK_ci_phq9_sev',
     column: 'phq9_severity',
     values: ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'],
+    nullable: true,
+  },
+  {
+    table: 'client_intakes',
+    constraint: 'CK_ci_safety_answer',
+    column: 'safety_answer',
+    // Luồng 5P: client tự trả lời về nguy cơ tự hại.
+    values: ['no', 'yes', 'unsure'],
+    nullable: true,
   },
   {
     table: 'suicide_risk_assessments',
@@ -281,7 +290,8 @@ export const RANGE_CHECKS: readonly RangeCheck[] = [
   {
     table: 'client_intakes',
     constraint: 'CK_ci_phq9_score',
-    expression: 'phq9_score >= 0 AND phq9_score <= 27',
+    // NULLABLE từ luồng 5P: không làm PHQ-9 thì không có điểm (không ghi 0).
+    expression: 'phq9_score IS NULL OR (phq9_score >= 0 AND phq9_score <= 27)',
   },
   {
     table: 'client_intakes',

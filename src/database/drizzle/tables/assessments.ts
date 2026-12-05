@@ -99,6 +99,21 @@ check("CK_gr_qnum", sql`([question_number]>=(1) AND [question_number]<=(7))`),ch
  *
  * Một client = một dòng (upsert theo `clientId`). Lịch sử điểm số theo thời
  * gian đã có sẵn ở `phq9_assessments` / `gad7_assessments` — không nhân bản.
+ *
+ * ## Luồng 5P — formulation thay cho PHQ-9 bắt buộc
+ *
+ * Wizard nay thu thập CÂU CHUYỆN tự do (`intake_text`) thay vì 9 câu PHQ-9.
+ * Server sinh `formulation` (JSON 5P) bằng AI rồi lưu ở đây.
+ *
+ * - `phq9_score` / `phq9_severity` **NULLABLE**: client không còn làm PHQ-9
+ *   trong wizard nên không có điểm. Ghi `0` sẽ là dữ liệu bịa — mức độ
+ *   "minimal" giả là thông tin lâm sàng sai. Client có PHQ-9 riêng vẫn nằm
+ *   ở `phq9_assessments`; cột này chỉ giữ kết quả của wizard.
+ * - `safety_answer` — câu trả lời của client về nguy cơ tự hại. Đây là dữ
+ *   liệu CHẤT LƯỢNG CAO hơn phần AI suy luận: `yes` nâng mức rủi ro lên
+ *   `high` + `immediateDanger`, `unsure` để mức `unknown` (không tự hạ xuống
+ *   `low`).
+ * - `formulation` — JSON 5P do server sinh, KHÔNG BAO GIỜ nhận từ client.
  */
 export const clientIntakes = mssqlTable("client_intakes", {
 	id: nvarchar({ length: 64 }).notNull(),
@@ -106,9 +121,14 @@ export const clientIntakes = mssqlTable("client_intakes", {
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
 	clientId: nvarchar("client_id", { length: 64 }).notNull(),
-	/** PHQ-9 chấm trong wizard. KHÔNG phải bản sao của `client_profiles.phq9_score`. */
-	phq9Score: int("phq9_score").notNull(),
-	phq9Severity: nvarchar("phq9_severity", { length: 32 }).notNull(),
+	/**
+	 * PHQ-9 chấm trong wizard. KHÔNG phải bản sao của `client_profiles.phq9_score`.
+	 *
+	 * NULLABLE từ luồng 5P: không có câu trả lời PHQ-9 thì không có điểm.
+	 * Client đã có PHQ-9 riêng vẫn giữ được kết quả ở `phq9_assessments`.
+	 */
+	phq9Score: int("phq9_score"),
+	phq9Severity: nvarchar("phq9_severity", { length: 32 }),
 	/** Câu 9 PHQ-9 >= 1. Wizard chặn chuyển `/crisis-support` nên trong DB luôn = 0. */
 	phq9Crisis: bit("phq9_crisis").default(false).notNull(),
 	/** GAD-7 không nằm trong wizard nhưng matcher dùng khi có (0-21). */
@@ -119,6 +139,19 @@ export const clientIntakes = mssqlTable("client_intakes", {
 	lifestyle: ntext(),
 	suitability: ntext(),
 	ageGroup: nvarchar("age_group", { length: 32 }),
+	/**
+	 * Câu trả lời của client về an toàn: `no` | `yes` | `unsure`.
+	 * NULL cho dòng cũ (trước luồng 5P) — không suy diễn từ dữ liệu cũ.
+	 */
+	safetyAnswer: nvarchar("safety_answer", { length: 16 }),
+	/** Thời điểm client đồng ý chia sẻ thông tin với chuyên gia. */
+	consentRecordedAt: datetime2("consent_recorded_at", { mode: 'string', precision: 7 }),
+	/**
+	 * Formulation 5P dạng JSON — do AI sinh ở server, không nhận từ client.
+	 *
+	 * NULL = chưa có formulation (dòng cũ, hoặc lần ghi trước khi AI có).
+	 */
+	formulation: ntext("formulation"),
 	/**
 	 * Non-null = client đã hoàn tất đánh giá. Đây là cờ thật mà `IntakeGuard`
 	 * và luồng mở chat giám sát kiểm tra, thay cho proxy `profile.phq9Score`.
@@ -133,7 +166,7 @@ export const clientIntakes = mssqlTable("client_intakes", {
 	}),
 	uniqueIndex("UX_client_intakes_client_id").on(table.clientId),
 index("IDX_client_intakes_client").on(table.clientId),
-check("CK_ci_phq9_score", sql`([phq9_score]>=(0) AND [phq9_score]<=(27))`),check("CK_ci_phq9_sev", sql`([phq9_severity]='severe' OR [phq9_severity]='moderately-severe' OR [phq9_severity]='moderate' OR [phq9_severity]='mild' OR [phq9_severity]='minimal')`),check("CK_ci_gad7_score", sql`([gad7_score] IS NULL OR ([gad7_score]>=(0) AND [gad7_score]<=(21)))`),]);
+check("CK_ci_phq9_score", sql`([phq9_score] IS NULL OR ([phq9_score]>=(0) AND [phq9_score]<=(27)))`),check("CK_ci_phq9_sev", sql`([phq9_severity] IS NULL OR [phq9_severity]='severe' OR [phq9_severity]='moderately-severe' OR [phq9_severity]='moderate' OR [phq9_severity]='mild' OR [phq9_severity]='minimal')`),check("CK_ci_gad7_score", sql`([gad7_score] IS NULL OR ([gad7_score]>=(0) AND [gad7_score]<=(21)))`),check("CK_ci_safety_answer", sql`([safety_answer] IS NULL OR [safety_answer]='no' OR [safety_answer]='yes' OR [safety_answer]='unsure')`),]);
 
 export const suicideRiskAssessments = mssqlTable("suicide_risk_assessments", {
 	id: nvarchar({ length: 64 }).notNull(),

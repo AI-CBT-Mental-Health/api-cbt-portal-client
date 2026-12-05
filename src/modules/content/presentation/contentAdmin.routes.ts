@@ -545,6 +545,8 @@ export function createContentAdminRouter(db: Db): Router {
   for (const [path, spec] of Object.entries(CONTENT_TABLES) as Array<
     [TableName, ContentTableSpec]
   >) {
+    // The exercise library is bundled with the frontend; admin catalog writes are retired.
+    if (path === 'handouts') continue;
     const writer = spec.writer ?? CONTENT_EDITOR;
     const table = WRITABLE_TABLES[path];
     /**

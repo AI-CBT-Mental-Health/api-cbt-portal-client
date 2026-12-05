@@ -1,10 +1,15 @@
 import type { MatchableCounselor } from '../domain/matcher.js';
+import {
+  CaseFormulationSchema,
+  type CaseFormulation,
+} from '../../intake/domain/caseFormulation.js';
 
 export interface RecommendationIntake {
   completedAt: string | null;
-  phq9Score: number;
-  gad7Score: number | null;
-  phq9Crisis: boolean;
+  phq9Score?: number | null;
+  gad7Score?: number | null;
+  phq9Crisis?: boolean;
+  formulation?: CaseFormulation | null;
   intakeText: string | null;
   ageGroup: string | null;
 }
@@ -24,19 +29,14 @@ export interface RecommendationResult<T> {
 }
 
 function supportsIntake(c: MatchableCounselor, intake: RecommendationIntake): boolean {
-  if (intake.phq9Crisis && !c.crisisCompetent) return false;
-  const phqBand =
-    intake.phq9Score >= 20
-      ? 4
-      : intake.phq9Score >= 15
-        ? 3
-        : intake.phq9Score >= 10
-          ? 2
-          : intake.phq9Score >= 5
-            ? 1
-            : 0;
-  const gad = intake.gad7Score ?? 0;
-  const gadBand = gad >= 15 ? 4 : gad >= 10 ? 2 : gad >= 5 ? 1 : 0;
+  const formulation = intake.formulation!;
+  // Unknown safety requires a clinician equipped to clarify it; it is never
+  // interpreted as evidence of safety or as a reason to refuse care.
+  if (
+    (formulation.riskAssessment.level !== 'low' || formulation.riskAssessment.immediateDanger) &&
+    !c.crisisCompetent
+  )
+    return false;
   const bands: Record<string, number> = {
     minimal: 0,
     mild: 1,
@@ -45,11 +45,21 @@ function supportsIntake(c: MatchableCounselor, intake: RecommendationIntake): bo
     severe: 4,
   };
   const capacity = bands[(c.maxSeverity ?? '').toLowerCase().replace(/_/g, '-')];
-  if (Math.max(phqBand, gadBand) > (capacity ?? -1)) return false;
+  const requiredCapacity = formulation.severity ? bands[formulation.severity] : 4;
+  if ((requiredCapacity ?? 4) > (capacity ?? -1)) return false;
   const age = intake.ageGroup;
   const population =
-    age === 'adolescent' ? 'adolescents' : age === 'older' ? 'older_adults' : 'adults';
-  return (c.populationSuitability ?? []).includes(population);
+    age === 'adolescent'
+      ? 'adolescents'
+      : age === 'older'
+        ? 'older_adults'
+        : age === 'adult'
+          ? 'adults'
+          : null;
+  if (population && !(c.populationSuitability ?? []).includes(population)) return false;
+  return formulation.suggestedPopulations
+    .filter((group) => group !== 'telehealth')
+    .every((group) => (c.populationSuitability ?? []).includes(group));
 }
 
 function isValidSelection(
@@ -72,7 +82,9 @@ export async function recommendCounselors<T extends MatchableCounselor>(
   select: SelectCounselors,
 ): Promise<RecommendationResult<T>> {
   const empty = { counselors: [], otherCounselors: counselors, specialtyNeeded: [] };
-  if (!intake?.completedAt) return { ...empty, status: 'intake_required' };
+  if (!intake?.completedAt || !CaseFormulationSchema.safeParse(intake.formulation).success) {
+    return { ...empty, status: 'intake_required' };
+  }
   const candidates = counselors.filter((c) => supportsIntake(c, intake));
   if (candidates.length === 0) return { ...empty, status: 'no_match' };
   const selection = await select({ intake, counselors: candidates }).catch(() => null);
