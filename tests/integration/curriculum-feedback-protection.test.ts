@@ -78,6 +78,8 @@ describe('client feedback and durable curriculum history', () => {
       service = new TreatmentService(db),
       feedback = new CurriculumFeedbackService(db),
       actor = { id: therapist, role: 'therapist' };
+    const listed = await service.listCurricula({ mine: true, actorId: therapist, limit: 100 });
+    expect(listed.curricula.find((item) => item.id === course)?.sessions[0]).toMatchObject({ number: 1, locked: true });
     await expect(feedback.submit(course, client, 5, 'Review')).rejects.toThrow();
     await expect(feedback.submit(course, therapist, 5, 'Review')).rejects.toThrow();
     await expect(service.softDeleteCurriculum(course, actor)).rejects.toThrow();
@@ -87,7 +89,10 @@ describe('client feedback and durable curriculum history', () => {
     ).rejects.toThrow();
     await service.updateCurriculum(
       course,
-      { title: 'Updated', sessions: [{ number: 1, title: 'Original', durationMin: 50 }] },
+      { title: 'Updated', sessions: [
+        { number: 1, title: 'Original', durationMin: 50, moduleIds: [] },
+        { number: 2, title: 'New intervention', durationMin: 50, moduleIds: ['provider-m04'] },
+      ] }, 
       actor,
     );
     const [preserved] = await db

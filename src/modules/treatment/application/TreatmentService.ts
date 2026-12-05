@@ -1033,6 +1033,20 @@ export class TreatmentService {
       )
       .orderBy(asc(curriculumSessions.number));
 
+    const appointments = await this.db
+      .select()
+      .from(therapySessions)
+      .where(inArray(therapySessions.courseId, ids));
+    const protectedByCurriculum = new Map<string, Set<number>>();
+    for (const appointment of appointments) {
+      if (appointment.courseId && appointment.sessionNumber != null &&
+          (sessionProtectsHistory(appointment) || ['scheduled', 'proposed'].includes(appointment.status))) {
+        const numbers = protectedByCurriculum.get(appointment.courseId) ?? new Set<number>();
+        numbers.add(appointment.sessionNumber);
+        protectedByCurriculum.set(appointment.courseId, numbers);
+      }
+    }
+
     const byCurriculum = new Map<string, CurriculumSessionRow[]>();
     for (const s of sessions) {
       const list = byCurriculum.get(s.curriculumId) ?? [];
@@ -1046,8 +1060,10 @@ export class TreatmentService {
       populationSuitability: parseJsonArray<string>(r.populationSuitability),
       techniques: parseJsonArray<string>(r.techniques),
       outcomes: parseJsonArray<string>(r.outcomes),
+      protectedSessionNumbers: [...(protectedByCurriculum.get(r.id) ?? [])],
       sessions: (byCurriculum.get(r.id) ?? []).map((s) => ({
         ...s,
+        locked: protectedByCurriculum.get(r.id)?.has(s.number) ?? false,
         moduleIds: parseJsonArray<string>(s.moduleIds),
         objectives: parseJsonArray<string>(s.objectives),
         agenda: parseJsonArray<string>(s.agenda),
