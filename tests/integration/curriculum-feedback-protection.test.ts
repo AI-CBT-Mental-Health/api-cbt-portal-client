@@ -73,6 +73,17 @@ describe('client feedback and durable curriculum history', () => {
     await db.delete(users).where(inArray(users.id, [client, therapist]));
     await closeDatabase();
   });
+  it('reopens a completed course when adding an unfinished session', async () => {
+    const db = await getDb();
+    await db.update(enrollments).set({ status: 'completed', progress: 100 }).where(eq(enrollments.id, enrollment));
+    const service = new TreatmentService(db);
+    await service.updateCurriculum(course, { sessions: [
+      { number: 1, title: 'Original', durationMin: 50 },
+      { number: 2, title: 'New intervention', durationMin: 50, moduleIds: ['provider-m04'] },
+    ] }, { id: therapist, role: 'therapist' });
+    const [updated] = await db.select().from(enrollments).where(eq(enrollments.id, enrollment));
+    expect(updated).toMatchObject({ progress: 50, status: 'active' });
+  });
   it('enforces eligibility, one review per enrollment, immutable sessions and enrollment-aware deletion', async () => {
     const db = await getDb(),
       service = new TreatmentService(db),

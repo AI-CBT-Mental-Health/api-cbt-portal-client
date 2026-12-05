@@ -256,7 +256,7 @@ export function enrollmentStatusAfterProgress(
 ): 'active' | 'completed' | 'paused' | 'dropped' {
   if (currentStatus === 'dropped') return 'dropped';
   if (progress >= 100) return 'completed';
-  if (currentStatus === 'paused' || currentStatus === 'dropped' || currentStatus === 'completed') {
+  if (currentStatus === 'paused') {
     return currentStatus;
   }
   return 'active';

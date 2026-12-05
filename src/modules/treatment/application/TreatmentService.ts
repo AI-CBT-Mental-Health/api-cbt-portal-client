@@ -747,6 +747,24 @@ export class TreatmentService {
             .update(treatmentCurricula)
             .set({ sessionCount: list.length, updatedAt: new Date().toISOString() })
             .where(eq(treatmentCurricula.id, id));
+
+          // Recompute against the current outline in the same transaction.
+          const participants = await tx.select().from(enrollments)
+            .where(and(eq(enrollments.curriculumId, id), isNull(enrollments.deletedAt)));
+          const currentNumbers = new Set(list.map((item) => item.number));
+          for (const participant of participants) {
+            const done = new Set(completed.filter((appointment) =>
+              appointment.clientId === participant.clientId &&
+              appointment.status === 'completed' && !appointment.deletedAt &&
+              appointment.sessionNumber != null && currentNumbers.has(appointment.sessionNumber),
+            ).map((appointment) => appointment.sessionNumber)).size;
+            const progress = enrollmentProgressPercent(list.length, done);
+            await tx.update(enrollments).set({
+              progress,
+              status: enrollmentStatusAfterProgress(participant.status, progress),
+              updatedAt: new Date().toISOString(),
+            }).where(eq(enrollments.id, participant.id));
+          }
         }
       },
       { isolationLevel: 'serializable' },
@@ -943,7 +961,7 @@ export class TreatmentService {
     if (!curriculum) return null;
 
     const sessionRows = await this.db
-      .select({ id: curriculumSessions.id })
+      .select({ id: curriculumSessions.id, number: curriculumSessions.number })
       .from(curriculumSessions)
       .where(
         and(
@@ -964,8 +982,11 @@ export class TreatmentService {
           isNull(therapySessions.deletedAt),
         ),
       );
+    const currentNumbers = new Set(sessionRows.map((row) => row.number));
     const completed = new Set(
-      completedRows.map((row) => row.sessionNumber).filter((number) => number != null),
+      completedRows.map((row) => row.sessionNumber).filter((number) =>
+        number != null && currentNumbers.has(number),
+      ),
     ).size;
 
     const progress = enrollmentProgressPercent(total, completed);
