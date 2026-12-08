@@ -55,12 +55,21 @@ const envSchema = z
 
     // ─── AI / Vilao LLM ───────────────────────────────────────────────
     /**
-     * Bearer token từ Vilao console (định dạng `pat-xxx...`).
-     * DEV/TEST có thể để placeholder; production bắt buộc rotate trên console.
+     * Consumer key for inference only (sk-...).
+     * Management requests use VILAO_MANAGEMENT_TOKEN (pat-...).
      */
-    VILAO_API_KEY: z.string().min(8).default('placeholder-dev-key'),
+    VILAO_API_KEY: z
+      .string()
+      .regex(/^(?:sk-\S+|placeholder\S*)$/, 'VILAO_API_KEY must be a ViLao consumer key (sk-...)'),
+    /** Personal Access Token chỉ dành cho API quản trị v2, không dùng gọi chat. */
+    VILAO_MANAGEMENT_TOKEN: z
+      .string()
+      .regex(/^(?:pat-\S+|placeholder\S*)$/, 'VILAO_MANAGEMENT_TOKEN must be a ViLao PAT (pat-...)')
+      .default('placeholder-management-token'),
     /** OpenAI-compatible base URL. Có thể trỏ tới gateway riêng. */
     VILAO_API_URL: z.string().url().default('https://api.vilao.ai/v1'),
+    /** Base URL API quản trị v2 của ViLao. */
+    VILAO_MANAGEMENT_URL: z.string().url().default('https://vilao.ai/api/v2'),
     /** Model mặc định — `kimi-k3` là lựa chọn tiết kiệm theo plan. */
     VILAO_MODEL: z.string().min(1).default('kimi-k3'),
     /** Tổng quota VND/tháng để guard chi phí. 0 = unlimited. */
@@ -180,7 +189,22 @@ const envSchema = z
       });
     }
 
+    for (const key of ['VILAO_API_URL', 'VILAO_MANAGEMENT_URL'] as const) {
+      if (!URL.canParse(env[key])) continue;
+      const url = new URL(env[key]);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash
+        || (env.NODE_ENV === 'production' && url.protocol !== 'https:')) {
+        ctx.addIssue({ code: 'custom', path: [key], message: `${key} must be an HTTP(S) base URL without credentials, query or fragment; production requires HTTPS` });
+      }
+    }
+
     if (env.NODE_ENV !== 'production') return;
+
+    for (const key of ['VILAO_API_KEY', 'VILAO_MANAGEMENT_TOKEN'] as const) {
+      if (env[key].startsWith('placeholder')) {
+        ctx.addIssue({ code: 'custom', path: [key], message: `${key} is still a placeholder in production` });
+      }
+    }
 
     if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
       ctx.addIssue({

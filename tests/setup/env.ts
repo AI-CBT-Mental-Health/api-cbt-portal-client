@@ -36,6 +36,7 @@ for (const envFile of ['.env.development', '.env']) {
 }
 
 process.env.NODE_ENV = 'test';
+process.env.VILAO_API_KEY = process.env.VILAO_API_KEY ?? 'sk-test-only';
 // Default chỉ dùng khi KHÔNG có file env thật (ví dụ CI không mount
 // `.env.development`) — lúc đó integration test sẽ skip do không kết nối
 // được DB, còn unit test vẫn chạy bình thường.

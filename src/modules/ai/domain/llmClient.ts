@@ -239,10 +239,13 @@ export async function chatCompletion(
 
       if (!response.ok) {
         const errBody = await safeJson(response);
-        const code = (errBody as { error?: { code?: string } })?.error?.code;
-        const message =
-          (errBody as { error?: { message?: string } })?.error?.message ??
-          `Vilao API error ${response.status}`;
+        const upstreamCode = (errBody as { error?: { code?: string } })?.error?.code;
+        const code = upstreamCode && [
+          'auth/invalid-token', 'auth/invalid-token-type', 'auth/insufficient-scope',
+          'rate-limit/exceeded', 'rate_limit', 'insufficient_quota',
+          'invalid_api_key', 'model_not_found', 'context_length_exceeded',
+        ].includes(upstreamCode) ? upstreamCode : undefined;
+        const message = `Vilao API error ${response.status}`;
         // 429 / 5xx → retry. 4xx khác → fail ngay (lỗi schema, auth).
         if (response.status === 429 || response.status >= 500) {
           lastError = new VilaoError(message, response.status, code);
@@ -293,7 +296,9 @@ export async function chatCompletion(
       if (error instanceof VilaoError && error.status < 500 && error.status !== 429) {
         throw error;
       }
-      lastError = error;
+      lastError = error instanceof VilaoError
+        ? error
+        : new VilaoError('Vilao request failed', 502);
       attempt += 1;
       if (attempt > maxRetries) {
         logger.error({ err: lastError, model }, 'Vilao chat completion failed');

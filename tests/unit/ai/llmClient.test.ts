@@ -13,6 +13,11 @@ import {
 } from '../../../src/modules/ai/domain/llmClient.js';
 import { env as envModule } from '../../../src/config/env.js';
 
+vi.mock('../../../src/config/env.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../src/config/env.js')>();
+  return { ...original, env: { ...original.env, VILAO_API_KEY: 'sk-inference-test-only', VILAO_MANAGEMENT_TOKEN: 'pat-management-test-only' } };
+});
+
 const REAL_FETCH = global.fetch;
 
 function mockFetchOnce(status: number, body: unknown) {
@@ -159,6 +164,19 @@ describe('tryParseJson', () => {
 });
 
 describe('chatCompletion', () => {
+  it('does not retain upstream error messages or unknown codes', async () => {
+    mockFetchOnce(401, { error: { message: 'Bearer sk-inference-test-only', code: 'sk-inference-test-only' } });
+    await expect(chatCompletion([{ role: 'user', content: 'hi' }], { maxRetries: 0 }))
+      .rejects.toMatchObject({ message: 'Vilao API error 401', code: undefined });
+  });
+  it('normalizes transport errors before logging or rethrowing', async () => {
+    global.fetch = vi.fn().mockRejectedValue(new Error('Bearer sk-inference-test-only'));
+    const error = await chatCompletion([{ role: 'user', content: 'hi' }], { maxRetries: 0 })
+      .catch((error: unknown) => error);
+    expect(error).toMatchObject({ message: 'Vilao request failed', status: 502 });
+    expect(error).not.toHaveProperty('cause');
+  });
+
   it('preserves tool calls in assistant history for subsequent rounds', async () => {
     mockFetchOnce(200, {
       choices: [{ message: { content: '{}' } }],

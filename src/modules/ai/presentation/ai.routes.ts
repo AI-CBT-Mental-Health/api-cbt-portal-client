@@ -26,9 +26,29 @@ import {
 } from '../application/aiService.js';
 
 import { readAiUsageSummary } from '../application/aiUsageLedger.js';
+import { vilaoManagementClient } from '../infrastructure/vilaoManagementClient.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const STAFF_ONLY = roleGuard('therapist', 'supervisor', 'admin');
+const AI_MANAGEMENT_STAFF = roleGuard('supervisor', 'admin');
+
+function sanitizeManagementKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitizeManagementKeys);
+  if (typeof value === 'string') return value.replace(/\b(?:pat|sk)-[\w.…-]+/gi, '[redacted]');
+  if (!value || typeof value !== 'object') return value;
+
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, entry]) => {
+      const normalizedKey = key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+      if (['key', 'rawkey', 'tokenprefix', 'authorization', 'authorizationheader'].includes(normalizedKey)
+        || /secret|password|apikey/.test(normalizedKey)
+        || (normalizedKey.endsWith('token') && !['pagetoken', 'nextpagetoken'].includes(normalizedKey))) {
+        return [key, '[redacted]'];
+      }
+      return [key, sanitizeManagementKeys(entry)];
+    }),
+  );
+}
 
 // ─── Schemas ──────────────────────────────────────────────────────
 
@@ -95,6 +115,103 @@ export function createAiRouter(): Router {
     STAFF_ONLY,
     asyncHandler(async (_req, res) => {
       res.json(await readAiUsageSummary());
+    }),
+  );
+
+  /** GET /ai/management/balance — ViLao account balance (admin/supervisor). */
+  router.get(
+    '/management/balance',
+    requireAuth,
+    AI_MANAGEMENT_STAFF,
+    asyncHandler(async (_req, res) => {
+      res.json(sanitizeManagementKeys(await vilaoManagementClient.getBalance()));
+    }),
+  );
+
+  /** GET /ai/management/models — marketplace models (admin/supervisor). */
+  router.get(
+    '/management/models',
+    requireAuth,
+    AI_MANAGEMENT_STAFF,
+    asyncHandler(async (_req, res) => {
+      res.json(sanitizeManagementKeys(await vilaoManagementClient.getModels()));
+    }),
+  );
+
+  /** GET /ai/management/keys — consumer key metadata (admin/supervisor). */
+  router.get(
+    '/management/keys',
+    requireAuth,
+    AI_MANAGEMENT_STAFF,
+    asyncHandler(async (_req, res) => {
+      const keys = await vilaoManagementClient.getKeys();
+      res.json(sanitizeManagementKeys(keys));
+    }),
+  );
+
+  /** GET /ai/management/usage — usage history (admin/supervisor). */
+  router.get(
+    '/management/usage',
+    requireAuth,
+    AI_MANAGEMENT_STAFF,
+    asyncHandler(async (req, res) => {
+      const query = z
+        .object({
+          page: z.coerce.number().int().positive().max(10_000).optional(),
+          page_size: z.coerce.number().int().positive().max(100).optional(),
+          days: z.coerce.number().int().positive().max(365).optional(),
+          page_token: z.string().max(500).optional(),
+        })
+        .parse(req.query);
+      res.json(sanitizeManagementKeys(await vilaoManagementClient.getUsage(query)));
+    }),
+  );
+
+  router.get(
+    '/management/transactions',
+    requireAuth,
+    AI_MANAGEMENT_STAFF,
+    asyncHandler(async (req, res) => {
+      const query = z.object({
+        page: z.coerce.number().int().positive().max(10_000).optional(),
+        page_size: z.coerce.number().int().positive().max(100).optional(),
+        status: z.enum(['pending', 'paid', 'expired', 'failed', 'need_review', 'refunded']).optional(),
+      }).parse(req.query);
+      res.json(sanitizeManagementKeys(await vilaoManagementClient.getTransactions(query)));
+    }),
+  );
+
+  router.post('/management/topup', requireAuth, AI_MANAGEMENT_STAFF, clinicalLimiter,
+    asyncHandler(async (req, res) => {
+      const { amount } = z.object({ amount: z.number().int().min(10_000).max(100_000_000) }).parse(req.body);
+      res.status(201).json(sanitizeManagementKeys(await vilaoManagementClient.createTopup(amount)));
+    }),
+  );
+  router.get('/management/topup/:id', requireAuth, AI_MANAGEMENT_STAFF,
+    asyncHandler(async (req, res) => {
+      const id = z.string().min(1).max(200).parse(req.params.id);
+      res.json(sanitizeManagementKeys(await vilaoManagementClient.getTopup(id)));
+    }),
+  );
+  router.get('/management/keys/:id/subscriptions', requireAuth, AI_MANAGEMENT_STAFF,
+    asyncHandler(async (req, res) => {
+      const id = z.string().min(1).max(200).parse(req.params.id);
+      res.json(sanitizeManagementKeys(await vilaoManagementClient.getSubscriptions(id)));
+    }),
+  );
+  router.post('/management/keys/:id/subscriptions', requireAuth, AI_MANAGEMENT_STAFF, clinicalLimiter,
+    asyncHandler(async (req, res) => {
+      const id = z.string().min(1).max(200).parse(req.params.id);
+      const body = z.object({ provider_id: z.string().min(1).max(200), model_id: z.string().min(1).max(200), alias: z.string().trim().min(1).max(200) }).parse(req.body);
+      await vilaoManagementClient.subscribe(id, body);
+      res.json({ success: true });
+    }),
+  );
+  router.delete('/management/keys/:id/subscriptions/:subscriptionId', requireAuth, AI_MANAGEMENT_STAFF, clinicalLimiter,
+    asyncHandler(async (req, res) => {
+      const { id, subscriptionId } = z.object({ id: z.string().min(1).max(200), subscriptionId: z.string().min(1).max(200) }).parse(req.params);
+      await vilaoManagementClient.unsubscribe(id, subscriptionId);
+      res.json({ success: true });
     }),
   );
 
