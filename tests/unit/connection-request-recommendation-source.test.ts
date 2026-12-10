@@ -171,7 +171,6 @@ describe('review intake helpers', () => {
   it('buildReviewIntake expose versionId/intakeVersionId và completedAt', () => {
     const view = buildReviewIntake({
       id: 'iv-1',
-      clientId: 'client-1',
       intakeText: 'Câu chuyện',
       safetyAnswer: 'no',
       consentRecordedAt: '2026-12-01T00:00:00.000Z',

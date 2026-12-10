@@ -31,7 +31,7 @@ const curriculum: Curriculum = {
   format: 'individual',
   sessionCount: 8,
   sessions: [
-    { number: 1, title: 'Gioi thieu va danh gia', objectives: ['Oboarding', 'PHQ-9'] },
+    { number: 1, title: 'Gioi thieu va danh gia', objectives: ['Oboarding', 'Đánh giá 5P'] },
     { number: 2, title: 'Nhan thuc va nghien cuu hanh vi', objectives: ['ABC'] },
     { number: 3, title: 'Danh gia goi y tri', objectives: ['Tranh chap nhan thuc te'] },
   ],

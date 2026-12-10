@@ -88,30 +88,9 @@ export const recommendationChoices = mssqlTable("recommendation_choices", {
 check("CK_recommendation_choices_rank", sql`([rank]>=(1) AND [rank]<=(3))`),]);
 
 /**
- * Kết quả đánh giá ban đầu của client (wizard `/client/intake`).
- *
- * Trước đây wizard chỉ ghi vào `sessionStorage`: đóng tab là mất, không
- * audit được, và matcher server-side không đọc được nên phải nhận điểm qua
- * query string. Bảng này là nguồn chân lý cho cả matcher lẫn màn hình duyệt
- * của supervisor.
- *
- * Một client = một dòng (upsert theo `clientId`). Lịch sử điểm số theo thời
- * gian đã có sẵn ở `phq9_assessments` / `gad7_assessments` — không nhân bản.
- *
- * ## Luồng 5P — formulation thay cho PHQ-9 bắt buộc
- *
- * Wizard nay thu thập CÂU CHUYỆN tự do (`intake_text`) thay vì 9 câu PHQ-9.
- * Server sinh `formulation` (JSON 5P) bằng AI rồi lưu ở đây.
- *
- * - `phq9_score` / `phq9_severity` **NULLABLE**: client không còn làm PHQ-9
- *   trong wizard nên không có điểm. Ghi `0` sẽ là dữ liệu bịa — mức độ
- *   "minimal" giả là thông tin lâm sàng sai. Client có PHQ-9 riêng vẫn nằm
- *   ở `phq9_assessments`; cột này chỉ giữ kết quả của wizard.
- * - `safety_answer` — câu trả lời của client về nguy cơ tự hại. Đây là dữ
- *   liệu CHẤT LƯỢNG CAO hơn phần AI suy luận: `yes` nâng mức rủi ro lên
- *   `high` + `immediateDanger`, `unsure` để mức `unknown` (không tự hạ xuống
- *   `low`).
- * - `formulation` — JSON 5P do server sinh, KHÔNG BAO GIỜ nhận từ client.
+ * Ảnh chụp intake hiện hành của client. Lịch sử bất biến được lưu riêng
+ * trong `intake_versions`; formulation do backend tạo và kiểm tra schema.
+ * Câu trả lời an toàn được giữ độc lập với phần suy luận của AI.
  */
 export const clientIntakes = mssqlTable("client_intakes", {
 	id: nvarchar({ length: 64 }).notNull(),
@@ -144,7 +123,7 @@ export const clientIntakes = mssqlTable("client_intakes", {
 	formulation: ntext("formulation"),
 	/**
 	 * Non-null = client đã hoàn tất đánh giá. Đây là cờ thật mà `IntakeGuard`
-	 * và luồng mở chat giám sát kiểm tra, thay cho proxy `profile.phq9Score`.
+	 * và luồng mở chat giám sát kiểm tra.
 	 */
 	completedAt: datetime2("completed_at", { mode: 'string', precision: 7 }),
 }, (table) => [

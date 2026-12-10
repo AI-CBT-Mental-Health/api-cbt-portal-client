@@ -29,7 +29,6 @@ import {
   alerts,
   clientProfiles,
   connectionRequests,
-  intakeVersions,
   users,
 } from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -74,9 +73,7 @@ import {
   normalizePageLimit,
   supportsIntake,
   validateRecommendationSource,
-  type MatchableCounselorLike,
 } from '../domain/recommendationSource.js';
-import type { CaseFormulation } from '../../intake/domain/caseFormulation.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const CLIENT_ONLY = roleGuard('client');
@@ -309,7 +306,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
     const counselor = await new CounselorsService(target).findByUserOrProfileId(input.counselorId);
     if (
       !counselor ||
-      !supportsIntake(counselor as unknown as MatchableCounselorLike, {
+      !supportsIntake(counselor, {
         formulation: current?.formulation ?? null,
         ageGroup: current?.ageGroup ?? null,
       })
@@ -744,7 +741,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
    * Query `?status=all` de xem ca yeu cau da xu ly (approved / declined /
    * awaiting_client) — supervisor can hoi "cai nay ai xu ly roi".
    *
-   * Moi yeu cau kem tom tat intake (PHQ-9 / GAD-7 / muc do / muc tieu) tu
+   * Mỗi yêu cầu hiển thị intake và formulation 5P của đúng phiên bản nguồn.
    * `client_intakes` — supervisor phai duyet tren co so khoa hoc, khong phai
    * tren ten bai sic.
    */
@@ -875,8 +872,6 @@ export function createConnectionRequestsRouter(db: Db): Router {
           createdAt: row.request.createdAt,
           intake: intake
             ? {
-                // Bản ghi version chỉ chứa dữ liệu đánh giá gốc; điểm PHQ-9 /
-                // GAD-7 thuộc bảng assessment riêng nên không còn ở đây.
                 versionId: intake.versionId,
                 intakeVersionId: intake.versionId,
                 intakeText: intake.intakeText,
@@ -946,7 +941,7 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const evaluateEligibility = async (counselorId: string) => {
         const counselor = await counselorsService.findByUserOrProfileId(counselorId);
         if (!counselor) return { current: false, reason: 'không tìm thấy hồ sơ tham vấn viên' };
-        const ok = supportsIntake(counselor as unknown as MatchableCounselorLike, {
+        const ok = supportsIntake(counselor, {
           formulation: currentIntake?.formulation ?? null,
           ageGroup: currentIntake?.ageGroup ?? null,
         });
@@ -1195,10 +1190,10 @@ export function createConnectionRequestsRouter(db: Db): Router {
             requireCurrent: false,
           });
           sourceIntakeVersionId = source.intakeVersionId;
-        } else {
-          // Legacy: không có lượt gợi ý để đối chiếu → chỉ kiểm tra tài khoản.
-          await assertActiveTherapist(suggestedCounselorId, 'tham vấn viên được đề xuất');
         }
+        // Vai trò/tài khoản active được kiểm tra cho MỌI đề xuất, kể cả khi có
+        // lượt gợi ý: một lựa chọn lịch sử vẫn có thể trỏ tới người đã nghỉ.
+        await assertActiveTherapist(suggestedCounselorId, 'tham vấn viên được đề xuất');
       }
 
       // 1+2. Ghi nguyên tử: request gốc -> declined, và (nếu có) tạo request

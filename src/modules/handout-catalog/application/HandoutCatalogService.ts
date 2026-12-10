@@ -28,6 +28,8 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
 import { handoutDefinitions } from '../../../database/drizzle/schema.js';
 import type { Role } from '../../../config/constants.js';
+import { parseWorksheetLayout, type WorksheetLayout } from '../../exercises/domain/worksheetLayout.js';
+import { parseHandoutFields, serializeHandoutFields } from '../domain/handoutFields.js';
 
 /**
  * Row `handout_definitions` đã parse sẵn cho nghiệp vụ.
@@ -58,7 +60,11 @@ export interface HandoutRecord {
   description: string | null;
   /** Đã parse từ JSON string trong cột `ntext`. `null` khi cột NULL. */
   fields: unknown[] | null;
-  layout: { type: 'table'; columns: Array<{ id: string; label: string }>; rows?: Array<{ id: string; label: string }> } | null;
+  /**
+   * Layout bảng đã parse từ envelope `{ fields, layout }` trong cùng cột.
+   * `null` với dữ liệu cũ (mảng thuần) hoặc khi handout không có bảng.
+   */
+  layout: WorksheetLayout | null;
   /** Printable attachment uploaded by admin (PDF/Word/Excel). */
   fileUrl: string | null;
   fileName: string | null;
@@ -88,6 +94,16 @@ export interface HandoutFieldSchema {
 }
 
 /**
+ * Giới hạn input field[] — cùng giới hạn với `worksheetFieldSchema` dùng khi
+ * giao bài, để catalog không nhận dữ liệu mà snapshot giao bài sẽ cắt bỏ.
+ */
+export const MAX_HANDOUT_FIELDS = 100;
+/** Số option tối đa của một field select/radio/multiselect. */
+export const MAX_FIELD_OPTIONS = 200;
+/** Độ dài tối đa của một option. */
+export const MAX_FIELD_OPTION_LENGTH = 500;
+
+/**
  * Payload tao/sua handout catalog (input FE gui len).
  */
 export interface HandoutCatalogInput {
@@ -97,7 +113,8 @@ export interface HandoutCatalogInput {
   source?: string | null;
   description?: string | null;
   fields?: HandoutFieldSchema[];
-  layout?: { type: 'table'; columns: Array<{ id: string; label: string }>; rows?: Array<{ id: string; label: string }> };
+  /** Bố cục bảng của các field; id trong layout phải thuộc `fields`. */
+  layout?: WorksheetLayout | null;
 }
 
 export class HandoutCatalogService {
@@ -171,6 +188,7 @@ export class HandoutCatalogService {
    */
   async createPersonal(actorId: string, input: HandoutCatalogInput): Promise<HandoutRecord> {
     this.validateFields(input.fields);
+    this.validateLayout(input.layout, input.fields);
     const now = new Date().toISOString();
     const rows = await this.db
       .insert(handoutDefinitions)
@@ -184,9 +202,7 @@ export class HandoutCatalogService {
         description: input.description ?? null,
         // `fields` là `ntext` → lưu JSON string. TypeORM tự serialize nhờ
         // `simple-json`, Drizzle thì ta làm thủ công (xem `toRecord` cho chiều đọc).
-        fields: input.fields || input.layout
-          ? JSON.stringify({ fields: input.fields ?? [], layout: input.layout ?? null })
-          : null,
+        fields: serializeHandoutFields(input.fields, input.layout),
         scope: 'personal',
         createdById: actorId,
         version: 1,
@@ -224,6 +240,14 @@ export class HandoutCatalogService {
       throw AppError.forbidden('Chỉ được sửa bài tập cá nhân của chính mình');
     }
     if (patch.fields !== undefined) this.validateFields(patch.fields);
+    if (patch.layout !== undefined || patch.fields !== undefined) {
+      // Patch có thể chỉ đổi một trong hai: validate layout với field hiện tại
+      // (hoặc field mới) để không lưu reference gãy.
+      this.validateLayout(
+        patch.layout !== undefined ? patch.layout : existing.layout,
+        patch.fields !== undefined ? patch.fields : (existing.fields as HandoutFieldSchema[] | null),
+      );
+    }
 
     /**
      * Set **chỉ** field có trong `patch` — mô phỏng `repo.save(entity)` của
@@ -244,10 +268,11 @@ export class HandoutCatalogService {
     if (patch.source !== undefined) updates.source = patch.source;
     if (patch.description !== undefined) updates.description = patch.description;
     if (patch.fields !== undefined || patch.layout !== undefined) {
-      updates.fields = JSON.stringify({
-        fields: patch.fields ?? existing.fields ?? [],
-        layout: patch.layout ?? existing.layout ?? null,
-      });
+      // Ghi lại cả envelope: layout đổi mà fields giữ nguyên vẫn phải lưu cùng.
+      updates.fields = serializeHandoutFields(
+        patch.fields !== undefined ? patch.fields : existing.fields,
+        patch.layout !== undefined ? patch.layout : existing.layout,
+      );
     }
 
     // MSSQL không có `RETURNING` — `.output()` = `OUTPUT INSERTED.*`.
@@ -302,6 +327,12 @@ export class HandoutCatalogService {
     if (!Array.isArray(fields)) {
       throw AppError.validation({ fields: typeof fields }, 'Danh sách trường phải là mảng');
     }
+    if (fields.length > MAX_HANDOUT_FIELDS) {
+      throw AppError.validation(
+        { count: fields.length, max: MAX_HANDOUT_FIELDS },
+        `Tối đa ${MAX_HANDOUT_FIELDS} trường trong một bài tập`,
+      );
+    }
     const allowedTypes = new Set([
       'text',
       'textarea',
@@ -334,8 +365,26 @@ export class HandoutCatalogService {
           `Trường ${i}: loại không hợp lệ`,
         );
       }
-      if (f.options !== undefined && !Array.isArray(f.options)) {
-        throw AppError.validation({ index: i }, `Trường ${i}: danh sách lựa chọn phải là mảng nếu có`);
+      if (f.options !== undefined) {
+        if (!Array.isArray(f.options)) {
+          throw AppError.validation(
+            { index: i },
+            `Trường ${i}: danh sách lựa chọn phải là mảng nếu có`,
+          );
+        }
+        if (f.options.length > MAX_FIELD_OPTIONS) {
+          throw AppError.validation(
+            { index: i, count: f.options.length, max: MAX_FIELD_OPTIONS },
+            `Trường ${i}: tối đa ${MAX_FIELD_OPTIONS} lựa chọn`,
+          );
+        }
+        const tooLong = f.options.find((option) => typeof option !== 'string' || option.length > MAX_FIELD_OPTION_LENGTH);
+        if (tooLong !== undefined) {
+          throw AppError.validation(
+            { index: i, option: tooLong, max: MAX_FIELD_OPTION_LENGTH },
+            `Trường ${i}: mỗi lựa chọn tối đa ${MAX_FIELD_OPTION_LENGTH} ký tự`,
+          );
+        }
       }
     }
     // id phai duy nhat trong cung 1 form (tranh trung khi render).
@@ -345,6 +394,31 @@ export class HandoutCatalogService {
         throw AppError.validation({ id: f.id }, `Trung field id "${f.id}"`);
       }
       seen.add(f.id);
+    }
+  }
+
+  /**
+   * Validate layout bảng trước khi ghi.
+   *
+   * Mọi id trong `tables[].columns[].id` và `tables[].rows[].cells[]` phải là
+   * field id phẳng của chính handout đó, và id phải duy nhất trong toàn layout
+   * (không lặp giữa các bảng) — FE dựng form theo `fieldId` duy nhất.
+   */
+  private validateLayout(
+    layout: WorksheetLayout | null | undefined,
+    fields: HandoutFieldSchema[] | null | undefined,
+  ): void {
+    if (layout === null || layout === undefined) return;
+    try {
+      parseWorksheetLayout(
+        layout,
+        (fields ?? []).map((field) => field.id),
+      );
+    } catch (error) {
+      throw AppError.validation(
+        { layout: error instanceof Error ? error.message : 'layout' },
+        'Bố cục bảng worksheet không hợp lệ.',
+      );
     }
   }
 }
@@ -372,7 +446,7 @@ function toRecord(row: HandoutRow): HandoutRecord {
     duration: row.duration,
     source: row.source,
     description: row.description,
-    ...parseHandoutSchema(row.fields),
+    ...parseHandoutFields(row.fields),
     fileUrl: row.fileUrl,
     fileName: row.fileName,
     fileSize: row.fileSize,
@@ -383,26 +457,6 @@ function toRecord(row: HandoutRow): HandoutRecord {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
-}
-
-/** `ntext` schema envelope, with legacy array compatibility. */
-function parseHandoutSchema(raw: string | null): {
-  fields: unknown[] | null;
-  layout: HandoutRecord['layout'];
-} {
-  if (!raw) return { fields: null, layout: null };
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) return { fields: parsed, layout: null };
-    if (!parsed || typeof parsed !== 'object') return { fields: null, layout: null };
-    const envelope = parsed as { fields?: unknown; layout?: HandoutRecord['layout'] };
-    return {
-      fields: Array.isArray(envelope.fields) ? envelope.fields : null,
-      layout: envelope.layout?.type === 'table' ? envelope.layout : null,
-    };
-  } catch {
-    return { fields: null, layout: null };
-  }
 }
 
 /** ID cho row mới — giữ prefix `hd-` cho đồng nhất với seed hiện có. */

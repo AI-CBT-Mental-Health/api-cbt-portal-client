@@ -26,20 +26,26 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import type { Db } from '../../../database/db.js';
 import { HandoutCatalogService } from '../application/HandoutCatalogService.js';
+import {
+  worksheetLayoutSchema,
+  type WorksheetLayout,
+} from '../../exercises/domain/worksheetLayout.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const ADMIN_ONLY = roleGuard('admin');
 
-const fieldSchema = z.object({
-  id: z.string().min(1).max(100),
-  label: z.string().min(1).max(500),
-  type: z.enum(['text', 'textarea', 'number', 'select', 'radio', 'checkbox', 'multiselect']),
-  required: z.boolean().optional(),
-  options: z.array(z.string()).optional(),
-  placeholder: z.string().max(500).optional(),
-  min: z.number().int().optional(),
-  max: z.number().int().optional(),
-});
+const fieldSchema = z
+  .object({
+    id: z.string().min(1).max(100),
+    label: z.string().min(1).max(500),
+    type: z.enum(['text', 'textarea', 'number', 'select', 'radio', 'checkbox', 'multiselect']),
+    required: z.boolean().optional(),
+    options: z.array(z.string().min(1).max(500)).max(200).optional(),
+    placeholder: z.string().max(500).optional(),
+    min: z.number().int().optional(),
+    max: z.number().int().optional(),
+  })
+  .strict();
 
 const createSchema = z
   .object({
@@ -49,11 +55,7 @@ const createSchema = z
     source: z.string().max(500).nullable().optional(),
     description: z.string().max(2000).nullable().optional(),
     fields: z.array(fieldSchema).max(100).optional(),
-    layout: z.object({
-      type: z.literal('table'),
-      columns: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).min(1).max(20),
-      rows: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).max(100).optional(),
-    }).optional(),
+    layout: worksheetLayoutSchema.nullable().optional(),
   })
   .strict();
 
@@ -65,11 +67,7 @@ const updateSchema = z
     source: z.string().max(500).nullable().optional(),
     description: z.string().max(2000).nullable().optional(),
     fields: z.array(fieldSchema).max(100).optional(),
-    layout: z.object({
-      type: z.literal('table'),
-      columns: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).min(1).max(20),
-      rows: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).max(100).optional(),
-    }).optional(),
+    layout: worksheetLayoutSchema.nullable().optional(),
   })
   .strict();
 
@@ -95,6 +93,7 @@ function toDto(
     source: string | null;
     description: string | null;
     fields: unknown[] | null;
+    layout: WorksheetLayout | null;
     fileUrl: string | null;
     fileName: string | null;
     fileSize: number | null;

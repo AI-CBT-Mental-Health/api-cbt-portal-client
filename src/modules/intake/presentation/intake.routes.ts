@@ -18,8 +18,8 @@
  * - client không thể tự khai "tôi không bị trầm cảm" để né đánh giá;
  * - formulation luôn nhất quán với câu chuyện đã gửi.
  *
- * Zod `.strict()` chặn field lạ (`ageGroup`, `phq9Score`, `formulation`…)
- * ngay ở biên, thay vì "bỏ qua field lạ".
+ * Zod `.strict()` chặn field lạ (`ageGroup`, `formulation`…) ngay ở biên,
+ * thay vì "bỏ qua field lạ".
  *
  * ## Vì sao `ageGroup` không nằm trong body
  *

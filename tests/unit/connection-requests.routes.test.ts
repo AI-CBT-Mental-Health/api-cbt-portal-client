@@ -13,18 +13,22 @@ import { getTableName } from 'drizzle-orm';
 
 import type { Db } from '../../src/database/db.js';
 
-const state = vi.hoisted(() => ({
-  role: 'client' as 'client' | 'supervisor' | 'therapist',
-  userId: 'client-1',
-  tables: {} as Record<string, Record<string, unknown>[]>,
-  findChoice: vi.fn(),
-  listByClient: vi.fn(),
-  supportsIntake: vi.fn(),
-  findByUserOrProfileId: vi.fn(),
-  findLatestForMatching: vi.fn(),
-  audit: vi.fn(),
-  thread: vi.fn(),
-}));
+const state = vi.hoisted(() => {
+  const role: 'client' | 'supervisor' | 'therapist' = 'client';
+  const tables: Record<string, Record<string, unknown>[]> = {};
+  return {
+    role,
+    userId: 'client-1',
+    tables,
+    findChoice: vi.fn(),
+    listByClient: vi.fn(),
+    supportsIntake: vi.fn(),
+    findByUserOrProfileId: vi.fn(),
+    findLatestForMatching: vi.fn(),
+    audit: vi.fn(),
+    thread: vi.fn(),
+  };
+});
 
 vi.mock('../../src/modules/auth/presentation/middleware.js', () => ({
   requireAuth: (req: Request, _res: Response, next: NextFunction) => {
@@ -64,8 +68,7 @@ vi.mock('../../src/modules/matching/application/RecommendationHistoryService.js'
 }));
 
 vi.mock('../../src/modules/connection-requests/domain/recommendationSource.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../../src/modules/connection-requests/domain/recommendationSource.js')>();
+  const actual = await importOriginal<Record<string, unknown>>();
   return { ...actual, supportsIntake: state.supportsIntake };
 });
 
@@ -78,21 +81,21 @@ vi.mock('../../src/modules/counselors/application/CounselorsService.js', () => (
 vi.mock('../../src/modules/intake/application/IntakeService.js', () => ({
   IntakeService: class {
     findLatestForMatching = state.findLatestForMatching;
-    findForReview = vi.fn(async (clientId: string) => {
+    findForReview = vi.fn((clientId: string) => {
       const rows = state.tables.client_intakes ?? [];
       const row = rows.find((r) => r.clientId === clientId);
       if (!row) throw new Error('NOT_FOUND');
-      return {
+      return Promise.resolve({
         ...row,
         versionId: row.versionId,
         formulation: row.formulation ? JSON.parse(row.formulation as string) : null,
-      };
+      });
     });
-    findVersionForReview = vi.fn(async (clientId: string, versionId: string) => {
+    findVersionForReview = vi.fn((clientId: string, versionId: string) => {
       const rows = state.tables.intake_versions ?? [];
       const row = rows.find((r) => r.id === versionId && r.clientId === clientId);
       if (!row) throw new Error('NOT_FOUND');
-      return { ...row, versionId: row.id };
+      return Promise.resolve({ ...row, versionId: row.id });
     });
   },
 }));
@@ -119,7 +122,7 @@ const dbMock = {
           clientEmail: 'client@example.com',
           clientNickname: 'CN',
           clientUniqueCode: 'C1',
-          sortKey: String(row.createdAt ?? ''),
+          sortKey: typeof row.createdAt === 'string' ? row.createdAt : '',
         }));
       }
       return rows;
@@ -247,7 +250,7 @@ beforeEach(() => {
     client_profiles: [{ userId: 'client-1', assignedCounselorId: null }],
   };
   state.findChoice.mockImplementation(
-    async ({ counselorId }: { counselorId: string }) => ({
+    ({ counselorId }: { counselorId: string }) => ({
       run: { id: 'run-1', clientId: 'client-1', intakeVersionId: 'iv-1', status: 'ready' },
       choice: { runId: 'run-1', counselorId },
     }),
@@ -307,6 +310,22 @@ describe('POST /connection-requests', () => {
       intakeVersionId: 'iv-1',
     });
     expect(res.status).toBe(409);
+  });
+
+  it('chặn khi lượt gợi ý thuộc phiên bản đánh giá cũ hơn bản hiện tại', async () => {
+    state.tables.connection_requests = [];
+    // Run được lưu cho iv-0, nhưng client đã nộp iv-1 (bản hiện tại).
+    state.findChoice.mockResolvedValue({
+      run: { id: 'run-old', clientId: 'client-1', intakeVersionId: 'iv-0', status: 'ready' },
+      choice: { runId: 'run-old', counselorId: 'ther-1' },
+    });
+    const res = await request(app()).post('/connection-requests').send({
+      counselorId: 'ther-1',
+      recommendationRunId: 'run-old',
+      intakeVersionId: 'iv-0',
+    });
+    expect(res.status).toBe(409);
+    expect(state.audit).not.toHaveBeenCalled();
   });
 });
 
@@ -393,6 +412,23 @@ describe('POST /connection-requests/:id/supervisor-reject', () => {
         recommendationRunId: 'run-1',
       });
     expect(res.status).toBe(409);
+    expect(state.audit).not.toHaveBeenCalled();
+  });
+
+  it('chặn khi tham vấn viên đề xuất không còn vai trò/tài khoản hoạt động', async () => {
+    state.role = 'supervisor';
+    state.userId = 'sup-1';
+    // `ther-2` không tồn tại trong bảng users đang hoạt động.
+    state.tables.users = [];
+    const res = await request(app())
+      .post('/connection-requests/cr-1/supervisor-reject')
+      .send({
+        reason: 'Không phù hợp',
+        suggestedCounselorId: 'ther-2',
+        recommendationRunId: 'run-1',
+      });
+    expect(res.status).toBe(404);
+    // Yêu cầu gốc nguyên vẹn: không audit, không tạo đề xuất.
     expect(state.audit).not.toHaveBeenCalled();
   });
 });

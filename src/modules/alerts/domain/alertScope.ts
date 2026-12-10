@@ -14,7 +14,8 @@
  *
  * ## Vì sao dùng danh sách trừ thay vì danh sách cộng
  *
- * Alert lâm sàng được sinh từ nhiều nguồn (crisis detector, TVV tạo tay, PHQ-9)
+ * Alert lâm sàng được sinh từ nhiều nguồn (crisis detector, TVV tạo tay,
+ * formulation)
  * và sẽ còn nguồn mới. Liệt kê loại CẦN ẩn (do chính module này tạo, đã biết
  * hết) an toàn hơn: alert mới thuộc diện lâm sàng mặc định vẫn hiện, không bị
  * bỏ sót khỏi hàng đợi triage.

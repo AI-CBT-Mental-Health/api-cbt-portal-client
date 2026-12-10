@@ -22,7 +22,6 @@ export { rowsAffected, rawRows } from './mssqlResult.js';
 export {
   CK_USERS_ROLE_VALUES,
   CK_USERS_STATUS_VALUES,
-  CK_PHQ9_SEVERITY_VALUES,
   CK_ALERTS_SEVERITY_VALUES,
   CK_ALERTS_STATUS_VALUES,
   ENUM_CHECKS_FOR_PHASE_1,

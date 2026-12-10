@@ -59,17 +59,6 @@ export const CK_USERS_ROLE_VALUES = [
 /** Statuses accepted by `users.status`. */
 export const CK_USERS_STATUS_VALUES = ['active', 'inactive', 'locked'] as const;
 
-/** Severity cho `phq9_assessments.severity`. */
-export const CK_PHQ9_SEVERITY_VALUES = [
-  'minimal',
-  'mild',
-  'moderate',
-  'moderately-severe',
-  'severe',
-  // Frontend mock còn dùng `moderate_severe` (snake_case); chuẩn hoá sang
-  // hyphen trước khi INSERT.
-] as const;
-
 /** Severity cho `alerts.severity`. */
 export const CK_ALERTS_SEVERITY_VALUES = ['low', 'medium', 'high'] as const;
 

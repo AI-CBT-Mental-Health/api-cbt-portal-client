@@ -31,6 +31,13 @@
  */
 import { z } from 'zod';
 
+import {
+  cloneWorksheetLayout,
+  parseWorksheetLayout,
+  worksheetLayoutSchema,
+  type WorksheetLayout,
+} from './worksheetLayout.js';
+
 /** Số field tối đa trong một worksheet — chặn payload phình to. */
 export const MAX_WORKSHEET_FIELDS = 100;
 
@@ -89,8 +96,28 @@ export const worksheetSnapshotSchema = z
     description: z.string().max(2000).nullable().optional(),
     catalogVersion: z.number().int().min(1).max(1_000_000).optional(),
     fields: z.array(worksheetFieldSchema).max(MAX_WORKSHEET_FIELDS).default([]),
+    /**
+     * Cách bày các field thành bảng (tuỳ chọn). `null`/thiếu → form dọc như cũ.
+     * Mọi id trong layout phải trỏ tới một field ở trên (kiểm ở `superRefine`).
+     */
+    layout: worksheetLayoutSchema.nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((snapshot, ctx) => {
+    if (snapshot.layout == null) return;
+    try {
+      parseWorksheetLayout(
+        snapshot.layout,
+        snapshot.fields.map((field) => field.id),
+      );
+    } catch (error) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['layout'],
+        message: error instanceof Error ? error.message : 'Layout worksheet không hợp lệ.',
+      });
+    }
+  });
 
 export type WorksheetSnapshot = z.infer<typeof worksheetSnapshotSchema>;
 
@@ -144,6 +171,8 @@ export interface WorksheetCatalogEntry {
   source?: string | null;
   description?: string | null;
   fields?: unknown;
+  /** Layout bảng do catalog gửi kèm (dạng `{ type: 'table', tables }` hoặc cũ). */
+  layout?: unknown;
   version?: number | null;
 }
 
@@ -155,6 +184,7 @@ export interface WorksheetCatalogEntry {
  * form vô dụng.
  */
 export function buildWorksheetSnapshot(entry: WorksheetCatalogEntry): WorksheetSnapshot {
+  const fields = normalizeFields(entry.fields);
   return worksheetSnapshotSchema.parse({
     handoutId: entry.id,
     title: entry.title,
@@ -163,7 +193,11 @@ export function buildWorksheetSnapshot(entry: WorksheetCatalogEntry): WorksheetS
     source: entry.source ?? null,
     description: entry.description ?? null,
     catalogVersion: entry.version ?? undefined,
-    fields: normalizeFields(entry.fields),
+    fields,
+    layout: normalizeLayout(
+      entry.layout,
+      fields.map((field) => field.id),
+    ),
   });
 }
 
@@ -229,7 +263,7 @@ export function validateWorksheetRows(
       continue;
     }
 
-    const value = raw as string;
+    const value = raw;
 
     if (field.type === 'number') {
       const numeric = Number(value);
@@ -314,4 +348,47 @@ function toArray(raw: unknown): unknown[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Layout của catalog → bản sao độc lập.
+ *
+ * Hỏng/không có → `null`: layout không hợp lệ không được làm bài giao thất bại
+ * (form vẫn dùng được ở dạng dọc), và snapshot phải là bản sao để sửa catalog
+ * sau này không làm đổi bài đã giao.
+ */
+function normalizeLayout(raw: unknown, fieldIds: readonly string[]): WorksheetLayout | null {
+  if (raw == null || raw === '') return null;
+  try {
+    const value: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const layout = worksheetLayoutSchema.parse(assignLegacyColumnIds(value, fieldIds));
+    return cloneWorksheetLayout(layout);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Dạng cũ `{ columns: ['A', 'B'] }` không mang id. Cột cũ xếp theo đúng thứ tự
+ * field của handout, nên gán id theo vị trí — chỉ khi cả mảng đều thiếu id.
+ */
+function assignLegacyColumnIds(raw: unknown, fieldIds: readonly string[]): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  if ('tables' in record || !Array.isArray(record['columns'])) return raw;
+  const columns = record['columns'] as unknown[];
+  if (columns.some((column) => column && typeof column === 'object' && 'id' in column)) return raw;
+
+  return {
+    ...record,
+    columns: columns.map((column, index) => {
+      const label =
+        typeof column === 'string'
+          ? column
+          : column && typeof column === 'object' && typeof (column as { label?: unknown }).label === 'string'
+            ? (column as { label: string }).label
+            : `Cột ${index + 1}`;
+      return { id: fieldIds[index] ?? `column-${index + 1}`, label };
+    }),
+  };
 }

@@ -430,7 +430,12 @@ describe('POST /connection-requests/:id/supervisor-reject', () => {
 
   it('lưu run + intake version nguồn lên yêu cầu chờ client xác nhận', async () => {
     mocks.role = 'supervisor';
-    selectResults = [[row()], [{ nickname: 'Bình', uniqueCode: '@binh' }], [row({ status: 'declined' })]];
+    selectResults = [
+      [row()],
+      [{ id: 't-2', role: 'therapist', status: 'active' }], // assertActiveTherapist
+      [{ nickname: 'Bình', uniqueCode: '@binh' }],
+      [row({ status: 'declined' })],
+    ];
     mocks.findChoice.mockResolvedValue({
       run: { id: 'run-9', clientId: 'client-1', intakeVersionId: 'iv-9', status: 'superseded' },
       choice: { runId: 'run-9', counselorId: 't-2' },

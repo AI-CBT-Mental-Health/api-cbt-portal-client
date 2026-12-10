@@ -7,9 +7,9 @@
  * ## Pha 3 — đã migrate sang Drizzle
  *
  * Route giờ chỉ validate → gọi `DashboardService` → trả DTO. Trước đây chứa
- * luôn `createQueryBuilder().getMany()`, `relations: { user: true }` và
- * 2 hàm thuần (`severityDistribution`, `buildPhqTrend`). Xem
- * `DashboardService.ts` cho bảng ánh xạ đầy đủ hành vi TypeORM → Drizzle.
+ * luôn `createQueryBuilder().getMany()`, `relations: { user: true }` và các
+ * hàm thuần tính chỉ số. Xem `DashboardService.ts` cho bảng ánh xạ đầy đủ
+ * hành vi TypeORM → Drizzle.
  *
  * ## Hợp đồng response không đổi
  *

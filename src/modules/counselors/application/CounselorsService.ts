@@ -33,6 +33,7 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
+  clientProfiles,
   connectionRequests,
   counselorProfiles,
   curriculumSessions,
@@ -366,6 +367,45 @@ export class CounselorsService {
       );
 
     return rows.map((r) => r.counselorId);
+  }
+
+  /* --------------------------------------------------------- access scope */
+
+  /**
+   * Bảo đảm người xem được phép xem dữ liệu của `targetClientId`.
+   *
+   * - `client`: chỉ chính mình (route đã ép `targetClientId = viewerId`).
+   * - `therapist`: chỉ client được giám sát viên gán cho mình.
+   * - `supervisor` / `admin`: mọi client.
+   *
+   * Ném 404 thay vì 403 để không lộ sự tồn tại của client ngoài phạm vi.
+   */
+  async assertTargetClientInScope(input: {
+    targetClientId: string;
+    viewerId: string;
+    viewerRole: string;
+  }): Promise<void> {
+    const { targetClientId, viewerId, viewerRole } = input;
+    if (viewerRole === 'client') {
+      if (targetClientId !== viewerId) throw AppError.notFound('client');
+      return;
+    }
+    if (viewerRole !== 'therapist' && viewerRole !== 'supervisor' && viewerRole !== 'admin') {
+      throw AppError.forbidden();
+    }
+
+    const rows = await this.db
+      .select({ assignedCounselorId: clientProfiles.assignedCounselorId })
+      .top(1)
+      .from(clientProfiles)
+      .where(and(eq(clientProfiles.userId, targetClientId), isNull(clientProfiles.deletedAt)));
+    const profile = rows[0];
+    if (!profile) throw AppError.notFound('client');
+
+    // Supervisor/admin giám sát toàn bộ; therapist chỉ client đã được gán.
+    if (viewerRole === 'therapist' && profile.assignedCounselorId !== viewerId) {
+      throw AppError.notFound('client');
+    }
   }
 
   /* ---------------------------------------------------- curriculum matching */

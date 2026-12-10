@@ -5,12 +5,22 @@ vi.mock('../../src/modules/ai/domain/llmClient.js', async () => ({
   ...(await vi.importActual<typeof llm>('../../src/modules/ai/domain/llmClient.js')),
   chatCompletion: vi.fn(),
 }));
-const input = {
+const input: Parameters<typeof selectCounselors>[0] = {
   intake: {
     completedAt: '2026-11-26',
-    phq9Score: 12,
-    gad7Score: 5,
-    phq9Crisis: false,
+    formulation: {
+      presentingProblems: ['Lo âu'],
+      predisposingFactors: [],
+      precipitatingFactors: [],
+      perpetuatingFactors: [],
+      protectiveFactors: [],
+      cbtHypothesis: null,
+      riskAssessment: { level: 'low', rationale: 'Không có ý tưởng tự hại.', immediateDanger: false },
+      suggestedSpecialties: ['Lo âu'],
+      suggestedPopulations: ['adults'],
+      severity: 'moderate',
+      missingInformation: [],
+    },
     intakeText: 'Lo âu',
     ageGroup: 'adult',
   },
@@ -52,6 +62,7 @@ describe('AI selection output contract', () => {
     expect(payload.intake).not.toHaveProperty('gad7Score');
     expect(payload.intake).not.toHaveProperty('phq9Crisis');
     expect(payload.intake).not.toHaveProperty('intakeText');
+    expect(payload.intake.formulation).toEqual(input.intake.formulation);
   });
   it.each([
     { suggestedSpecialties: [], recommendations: [{ counselorId: 't-1', explanation: ' ' }] },

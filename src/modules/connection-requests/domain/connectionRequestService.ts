@@ -120,7 +120,7 @@ export function assertCanRespond(
  * bi trao cho bac si, dung khi ai cung lam duoc. Bai toan lam sang vai
  * giang Vien (counselor) khong co chuyen nghiep lam sang con ro. Bay gio
  * supervisor la nguoi QUYET DINH bai toan phan cong, dua tren ho so danh gia
- * (PHQ-9 / GAD-7) va chuyen mon cua bai toan.
+ * (formulation 5P) và chuyên môn của bài toán.
  *
  * ## Quy tac
  *
