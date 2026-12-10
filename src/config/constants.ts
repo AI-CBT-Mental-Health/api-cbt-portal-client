@@ -21,8 +21,8 @@ export const USER_STATUSES = ['active', 'inactive', 'locked'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
 /**
- * Mức độ trầm cảm. Chuẩn hoá cả hai format đang tồn tại trong frontend:
- * JSON mock dùng `moderately-severe`, còn phq9/scoring.js trả về `moderately_severe`.
+ * Mức độ nghiêm trọng lâm sàng. Chuẩn hoá cả hai format từng tồn tại trong hệ
+ * thống: `moderately-severe` (hyphen) và `moderately_severe` (underscore).
  * Mọi nơi đọc phải đi qua `normalizeSeverity()`.
  */
 export const SEVERITIES = [
@@ -51,25 +51,39 @@ export const SEVERITY_LABEL_VI: Record<Severity, string> = {
   severe: 'Nặng',
 };
 
-/** Khoảng điểm PHQ-9 theo băng đo lường chuẩn. */
-export const PHQ9_BANDS = [
-  { min: 0, max: 4, severity: 'minimal' },
-  { min: 5, max: 9, severity: 'mild' },
-  { min: 10, max: 14, severity: 'moderate' },
-  { min: 15, max: 19, severity: 'moderately-severe' },
-  { min: 20, max: 27, severity: 'severe' },
-] as const satisfies ReadonlyArray<{ min: number; max: number; severity: Severity }>;
+/**
+ * Chuẩn hoá mọi biến thể của chuỗi severity về dạng chuẩn hyphen-case.
+ *
+ * Dữ liệu cũ từng tồn tại hai format song song (`moderately_severe` và
+ * `moderately-severe`) cùng các bí danh tiếng Việt. Mọi so sánh mức độ phải
+ * đi qua hàm này.
+ */
+export function normalizeSeverity(value: string | null | undefined): Severity | null {
+  if (!value) return null;
+  const normalized = value.trim().toLowerCase().replace(/_/g, '-');
+  const aliases: Record<string, Severity> = {
+    none: 'minimal',
+    'khong-co': 'minimal',
+    minimum: 'minimal',
+    light: 'mild',
+    nhe: 'mild',
+    'trung-binh': 'moderate',
+    'moderately-severe': 'moderately-severe',
+    'mod-severe': 'moderately-severe',
+    'trung-binh-nang': 'moderately-severe',
+    nang: 'severe',
+  };
+  const direct = SEVERITIES.find((s) => s === normalized);
+  if (direct) return direct;
+  return aliases[normalized] ?? null;
+}
 
-/** Khoảng điểm GAD-7 theo băng đo lường chuẩn. */
-export const GAD7_BANDS = [
-  { min: 0, max: 4, severity: 'minimal' },
-  { min: 5, max: 9, severity: 'mild' },
-  { min: 10, max: 14, severity: 'moderate' },
-  { min: 15, max: 21, severity: 'severe' },
-] as const satisfies ReadonlyArray<{ min: number; max: number; severity: Severity }>;
-
-/** Câu 9 của PHQ-9 — ngưỡng bất kỳ dương đều cần can thiệp khủng hoảng. */
-export const PHQ9_CRISIS_ITEM = 9;
+/** So sánh hai mức độ bất kể định dạng. Trả về số âm/0/dương như comparator. */
+export function compareSeverity(a: string, b: string): number {
+  const rankA = SEVERITY_RANK[normalizeSeverity(a) ?? 'minimal'];
+  const rankB = SEVERITY_RANK[normalizeSeverity(b) ?? 'minimal'];
+  return rankA - rankB;
+}
 
 /**
  * 11 cognitive distortions — Provider Guide (Identifying Maladaptive Thoughts).

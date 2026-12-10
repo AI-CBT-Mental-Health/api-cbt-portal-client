@@ -75,7 +75,7 @@ const listSchema = z.object({
  */
 const recommendSchema = z.object({
   clientId: z.string().max(64).optional(),
-  phq9Score: z.coerce.number().int().min(0).max(27).optional(),
+  severity: z.string().max(32).optional(),
   populations: z
     .union([z.string(), z.array(z.string())])
     .optional()
@@ -260,13 +260,13 @@ export function createTreatmentRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const q = (req as unknown as { validatedQuery: z.infer<typeof recommendSchema> })
         .validatedQuery;
-      // Ranking phu thuoc PHQ-9 score (thay doi theo thoi gian) → TTL thap (2p).
+      // Ranking phu thuoc muc do nghiem trong (thay doi theo thoi gian) → TTL thap (2p).
       const cacheKey = `curricula:recommended:${queryHash(q)}`;
       const { data } = await cachedRead(
         cacheKey,
         async () => {
           const result = await service.recommend({
-            phq9Score: q.phq9Score,
+            severity: q.severity,
             populations: q.populations,
             specialtyNeeded: q.specialtyNeeded,
             preferredFormat: q.preferredFormat,

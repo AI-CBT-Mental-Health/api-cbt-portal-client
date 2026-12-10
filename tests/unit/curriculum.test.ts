@@ -4,7 +4,7 @@
  * Trong ky kiem thu:
  * - `severityInRange` phai chuan hoa ca hai dau (client va curriculum).
  * - `nextSessionAfter` KHONG duoc gan bai tap — giao trinh CBT khong soan san.
- * - `recommendSessionCount` returns the sourced 4–8-session framework without PHQ-9 dosing.
+ * - `recommendSessionCount` returns the sourced 4–8-session framework without a prescribed count.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -78,7 +78,7 @@ describe('populationMatches', () => {
 
 describe('validateCurriculumForClient', () => {
   it('client phu hop -> valid, khong canh bao', () => {
-    const result = validateCurriculumForClient(curriculum, { phq9Score: 18 });
+    const result = validateCurriculumForClient(curriculum, { severity: 'moderate' });
     expect(result.valid).toBe(true);
     expect(result.reasons).toEqual([]);
   });
@@ -90,15 +90,15 @@ describe('validateCurriculumForClient', () => {
   });
 
   it('severity ngoai pham vi curriculum -> bat valid', () => {
-    // PHQ-9 = 7 -> mild, curriculum yeu cau >= moderate.
-    const result = validateCurriculumForClient(curriculum, { phq9Score: 7 });
+    // severity = mild, curriculum yeu cau >= moderate.
+    const result = validateCurriculumForClient(curriculum, { severity: 'mild' });
     expect(result.valid).toBe(false);
     expect(result.reasons.join(' ')).toContain('ngoai pham vi');
   });
 
   it('client khong thuoc nhom doi tuong -> bat valid', () => {
     const result = validateCurriculumForClient(curriculum, {
-      phq9Score: 18,
+      severity: 'moderate',
       populations: ['veterans'],
     });
     expect(result.valid).toBe(false);
@@ -107,7 +107,7 @@ describe('validateCurriculumForClient', () => {
 
   it('substance abuse -> canh bao nhung van valid', () => {
     const result = validateCurriculumForClient(curriculum, {
-      phq9Score: 18,
+      severity: 'moderate',
       hasSubstanceAbuse: true,
     });
     expect(result.valid).toBe(true);
@@ -115,7 +115,10 @@ describe('validateCurriculumForClient', () => {
   });
 
   it('axis II -> canh bao nhung van valid', () => {
-    const result = validateCurriculumForClient(curriculum, { phq9Score: 18, hasAxisII: true });
+    const result = validateCurriculumForClient(curriculum, {
+      severity: 'moderate',
+      hasAxisII: true,
+    });
     expect(result.valid).toBe(true);
     expect(result.warnings.join(' ')).toContain('trục II');
   });
@@ -124,28 +127,28 @@ describe('validateCurriculumForClient', () => {
 describe('scoreCurriculumForClient — trong so 40/30/20/10', () => {
   it('severity trong khoang -> nhan day du 40 diem', () => {
     // 40 (sev) + 15 (khong khai specialty) + 20 (pop khop) + 5 (khong co format) = 80
-    const score = scoreCurriculumForClient(curriculum, { phq9Score: 18 });
+    const score = scoreCurriculumForClient(curriculum, { severity: 'moderate' });
     expect(score).toBe(80);
   });
 
   it('severity duoi khoang -> chi 15 diem', () => {
     // 15 (sev duoi) + 15 + 20 (pop rong -> match) + 5 = 55
-    const score = scoreCurriculumForClient(curriculum, { phq9Score: 3 });
+    const score = scoreCurriculumForClient(curriculum, { severity: 'mild' });
     expect(score).toBe(55);
   });
 
   it('severity tren khoang -> chi 10 diem', () => {
-    // Curriculum max = 'severe' nen PHQ-9 = 27 van nam trong khoang.
+    // Curriculum max = 'severe' nen severe van nam trong khoang.
     // Dung curriculum cap 'moderate' de thu nhanh "tren khoang".
     const capped = { ...curriculum, maxSeverity: 'moderate' };
     // 10 (sev tren) + 15 + 20 (pop rong -> match) + 5 = 50
-    expect(scoreCurriculumForClient(capped, { phq9Score: 27 })).toBe(50);
+    expect(scoreCurriculumForClient(capped, { severity: 'severe' })).toBe(50);
   });
 
   it('specialty trung 2 muc -> 30 diem', () => {
     // 40 + 30 + 20 + 5 = 95
     const score = scoreCurriculumForClient(curriculum, {
-      phq9Score: 18,
+      severity: 'moderate',
       specialtyNeeded: ['Trầm cảm', 'Lo âu'],
     });
     expect(score).toBe(95);
@@ -154,7 +157,10 @@ describe('scoreCurriculumForClient — trong so 40/30/20/10', () => {
   it('specialty trung 1 muc -> 20 diem', () => {
     // 40 + 20 + 20 + 5 = 85
     expect(
-      scoreCurriculumForClient(curriculum, { phq9Score: 18, specialtyNeeded: ['Trầm cảm'] }),
+      scoreCurriculumForClient(curriculum, {
+        severity: 'moderate',
+        specialtyNeeded: ['Trầm cảm'],
+      }),
     ).toBe(85);
   });
 
@@ -162,7 +168,7 @@ describe('scoreCurriculumForClient — trong so 40/30/20/10', () => {
     // 40 + 5 + 20 + 5 = 70
     expect(
       scoreCurriculumForClient(curriculum, {
-        phq9Score: 18,
+        severity: 'moderate',
         specialtyNeeded: ['PTSD', 'ADHD'],
       }),
     ).toBe(70);
@@ -171,20 +177,20 @@ describe('scoreCurriculumForClient — trong so 40/30/20/10', () => {
   it('format khop -> 10 diem thay cho 5 mac dinh', () => {
     // 40 + 15 + 20 + 10 = 85
     expect(
-      scoreCurriculumForClient(curriculum, { phq9Score: 18, preferredFormat: 'individual' }),
+      scoreCurriculumForClient(curriculum, { severity: 'moderate', preferredFormat: 'individual' }),
     ).toBe(85);
   });
 
   it('format khong khop -> 0 diem', () => {
     // 40 + 15 + 20 + 0 = 75
-    expect(scoreCurriculumForClient(curriculum, { phq9Score: 18, preferredFormat: 'group' })).toBe(
-      75,
-    );
+    expect(
+      scoreCurriculumForClient(curriculum, { severity: 'moderate', preferredFormat: 'group' }),
+    ).toBe(75);
   });
 
   it('diem luon nam trong 0-100', () => {
-    for (const score of [0, 7, 14, 27]) {
-      const value = scoreCurriculumForClient(curriculum, { phq9Score: score });
+    for (const severity of ['minimal', 'mild', 'moderate', 'severe']) {
+      const value = scoreCurriculumForClient(curriculum, { severity });
       expect(value).toBeGreaterThanOrEqual(0);
       expect(value).toBeLessThanOrEqual(100);
     }
@@ -201,21 +207,23 @@ describe('recommendCurricula', () => {
   };
 
   it('sort giam dan theo diem', () => {
-    const results = recommendCurricula([other, curriculum], { phq9Score: 18 }, 5);
+    // severity 'severe': curriculum trầm cảm (max severe) nằm trong khoảng,
+    // còn curriculum lo âu (max moderate) nằm trên khoảng → điểm thấp hơn.
+    const results = recommendCurricula([other, curriculum], { severity: 'severe' }, 5);
     expect(results[0]?.curriculum.id).toBe('curr-depression');
     expect(results[0]!.score).toBeGreaterThanOrEqual(results[1]!.score);
   });
 
   it('gioi han so luong theo limit', () => {
-    expect(recommendCurricula([other, curriculum], { phq9Score: 18 }, 1)).toHaveLength(1);
+    expect(recommendCurricula([other, curriculum], { severity: 'moderate' }, 1)).toHaveLength(1);
   });
 
   it('mang rong -> tra ve rong', () => {
-    expect(recommendCurricula([], { phq9Score: 10 })).toEqual([]);
+    expect(recommendCurricula([], { severity: 'mild' })).toEqual([]);
   });
 
   it('moi ket qua kem validation', () => {
-    const results = recommendCurricula([curriculum], { phq9Score: 18 });
+    const results = recommendCurricula([curriculum], { severity: 'moderate' });
     expect(results[0]?.validation.valid).toBe(true);
   });
 });
@@ -368,8 +376,8 @@ describe('enrollmentStatusAfterProgress', () => {
 });
 
 describe('recommendSessionCount — sourced brief CBT planning', () => {
-  it.each([0, 7, 12, 17, 24])('does not prescribe a session count from PHQ-9 %i', (score) => {
-    expect(recommendSessionCount(score)).toEqual({
+  it('returns the sourced 4–8-session framework without a prescribed count', () => {
+    expect(recommendSessionCount()).toEqual({
       recommended: null,
       min: 4,
       max: 8,
@@ -378,7 +386,7 @@ describe('recommendSessionCount — sourced brief CBT planning', () => {
     });
   });
 
-  it('does not infer medication advice from a screening score', () => {
-    expect(recommendSessionCount(24).reason).not.toMatch(/thuốc|là đủ/i);
+  it('does not infer medication advice', () => {
+    expect(recommendSessionCount().reason).not.toMatch(/thuốc|là đủ/i);
   });
 });

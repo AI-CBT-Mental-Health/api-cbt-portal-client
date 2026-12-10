@@ -84,6 +84,7 @@ export function toLegacyRankedCounselors<
     const explanation = (c.aiExplanation ?? '').trim();
     return {
       ...c,
+      aiExplanation: explanation,
       matchScore: score,
       reasons: explanation ? [explanation] : [],
     };
@@ -91,6 +92,7 @@ export function toLegacyRankedCounselors<
 
   const otherCounselors = others.map((c) => ({
     ...c,
+    aiExplanation: c.aiExplanation ?? '',
     matchScore: FALLBACK_SCORE,
     reasons: [],
   }));

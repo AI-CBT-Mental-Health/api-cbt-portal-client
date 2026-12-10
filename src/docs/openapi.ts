@@ -92,7 +92,7 @@ export const openApiSpec: OpenApiSpec = {
       'Backend cho nen tang Brief CBT — Express 5 + TypeORM 1.x + MS SQL Server 2022.',
       '',
       '**Nguon domain** — toan bo logic cham diem va dinh huong lam sang bam theo:',
-      '- *A Provider\u2019s Guide to Brief CBT* (VA MIRECC, 2021): PHQ-9 / GAD-7 / C-SSRS,',
+      '- *A Provider\u2019s Guide to Brief CBT* (VA MIRECC, 2021): C-SSRS,',
       '  curriculum Appendix B, Case Conceptualization p.30, 11 cognitive distortions, Safety Plan p.47.',
       '- *A Therapist\u2019s Guide to Brief CBT* (2008): 14 module, SOLVED, Thought Record 7 cot.',
       '',
@@ -156,11 +156,6 @@ export const openApiSpec: OpenApiSpec = {
           },
         },
       },
-      Severity: {
-        type: 'string',
-        enum: ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'],
-        description: 'Bang do luong PHQ-9 (Kroenke & Spitzer).',
-      },
       LoginRequest: {
         type: 'object',
         required: ['email', 'password'],
@@ -196,36 +191,6 @@ export const openApiSpec: OpenApiSpec = {
           fullName: { type: 'string' },
           role: { type: 'string', enum: ['client', 'therapist', 'supervisor', 'admin'] },
           status: { type: 'string', enum: ['active', 'inactive', 'locked'] },
-        },
-      },
-      Answers: {
-        type: 'object',
-        description: 'Map `q1..q9` -> 0-3 (0 = khong bao gio, 3 = gan nhat het tuan).',
-        additionalProperties: { type: 'integer', minimum: 0, maximum: 3 },
-        example: { q1: 2, q2: 1, q3: 3, q4: 1, q5: 2, q6: 1, q7: 2, q8: 1, q9: 0 },
-      },
-      Phq9Result: {
-        type: 'object',
-        properties: {
-          score: { type: 'integer', minimum: 0, maximum: 27 },
-          severity: { $ref: '#/components/schemas/Severity' },
-          crisis: {
-            type: 'boolean',
-            description:
-              'true khi cau 9 > 0. Provider Guide: bat buoc can thi\u1ec7p khu ng hoang.',
-          },
-          responseRate: { type: 'number' },
-          items: { type: 'array', items: { type: 'object' } },
-          assessmentId: { type: 'string' },
-        },
-      },
-      Gad7Result: {
-        type: 'object',
-        properties: {
-          score: { type: 'integer', minimum: 0, maximum: 21 },
-          severity: { $ref: '#/components/schemas/Severity' },
-          items: { type: 'array', items: { type: 'object' } },
-          assessmentId: { type: 'string' },
         },
       },
       SafetyPlan: {
@@ -268,10 +233,6 @@ export const openApiSpec: OpenApiSpec = {
           reasons: { type: 'array', items: { type: 'string' } },
         },
       },
-      Phq9Assessment: { type: 'object', additionalProperties: true },
-      Phq9Response: { type: 'object', additionalProperties: true },
-      Gad7Assessment: { type: 'object', additionalProperties: true },
-      Gad7Response: { type: 'object', additionalProperties: true },
       SuicideRiskAssessment: {
         type: 'object',
         description: 'C-SSRS (Provider Guide p.57). Client KHONG duoc tu cham diem.',
@@ -611,11 +572,9 @@ export const openApiSpec: OpenApiSpec = {
         description: [
           'Soft penalty — KHONG loai counselor khoi danh sach.',
           'Client dang crisis: counselor thieu `crisisCompetent` bi tru diem, khong bi loai.',
-          'PHQ-9 >= 20: counselor co `maxSeverity` thap bi tru diem theo do lech ngu vien.',
           'Moi truong hop deu van tra ve danh sach xep hang (co the rong neu he thong chua co du lieu).',
         ].join('\n'),
         parameters: [
-          { name: 'phq9Score', in: 'query', schema: { type: 'integer', minimum: 0, maximum: 27 } },
           { name: 'crisis', in: 'query', schema: { type: 'boolean' } },
           { name: 'populations', in: 'query', schema: { type: 'string' }, description: 'CSV' },
           { name: 'specialtyNeeded', in: 'query', schema: { type: 'string' }, description: 'CSV' },
@@ -634,16 +593,6 @@ export const openApiSpec: OpenApiSpec = {
     },
 
     // ─── Clinical ────────────────────────────────────────────────────
-    '/clients/{id}/phq9': clinicalResource(
-      'PHQ-9 assessments',
-      '#/components/schemas/Phq9Assessment',
-      ['client', 'therapist', 'supervisor', 'admin'],
-    ),
-    '/clients/{id}/gad7': clinicalResource(
-      'GAD-7 assessments',
-      '#/components/schemas/Gad7Assessment',
-      ['client', 'therapist', 'supervisor', 'admin'],
-    ),
     '/clients/{id}/suicide-risk': clinicalResource(
       'C-SSRS assessments',
       '#/components/schemas/SuicideRiskAssessment',
@@ -692,49 +641,6 @@ export const openApiSpec: OpenApiSpec = {
       ['therapist', 'supervisor', 'admin'],
     ),
 
-    '/clients/{id}/phq9/score': {
-      post: {
-        tags: ['Clinical'],
-        summary: 'Cham diem PHQ-9',
-        description: 'Tra ve score, severity, va `crisis=true` khi cau 9 > 0.',
-        security: [{ bearerAuth: [] }],
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        requestBody: jsonBody({
-          type: 'object',
-          required: ['answers'],
-          properties: {
-            answers: { $ref: '#/components/schemas/Answers' },
-            sessionId: { type: 'string', nullable: true },
-          },
-        }),
-        responses: {
-          201: okJson({ $ref: '#/components/schemas/Phq9Result' }, 'Da luu'),
-          404: errorResponse,
-          422: errorResponse,
-        },
-      },
-    },
-    '/clients/{id}/gad7/score': {
-      post: {
-        tags: ['Clinical'],
-        summary: 'Cham diem GAD-7',
-        security: [{ bearerAuth: [] }],
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        requestBody: jsonBody({
-          type: 'object',
-          required: ['answers'],
-          properties: {
-            answers: {
-              type: 'object',
-              additionalProperties: { type: 'integer', minimum: 0, maximum: 3 },
-              example: { q1: 1, q2: 2, q3: 1, q4: 2, q5: 1, q6: 2, q7: 1 },
-            },
-            sessionId: { type: 'string', nullable: true },
-          },
-        }),
-        responses: { 201: okJson({ $ref: '#/components/schemas/Gad7Result' }), 422: errorResponse },
-      },
-    },
     '/clients/{id}/safety-plan': {
       get: {
         tags: ['Clinical'],
@@ -1132,7 +1038,7 @@ export const openApiSpec: OpenApiSpec = {
     '/dashboard/client/{id}': {
       get: {
         tags: ['Dashboard'],
-        summary: 'Chi tiet client + xu huong PHQ-9',
+        summary: 'Chi tiet client + xu huong tam trang',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         responses: { 200: okJson({ type: 'object' }) },

@@ -25,10 +25,9 @@ export * from './tables/chatVoice.js';
 export * from './tables/learning.js';
 export * from './tables/ai.js';
 import {
-  phq9Assessments,
-  phq9Responses,
-  gad7Assessments,
-  gad7Responses,
+  intakeVersions,
+  recommendationRuns,
+  recommendationChoices,
   suicideRiskAssessments,
   safetyPlans,
   clientIntakes,
@@ -121,10 +120,9 @@ export const schema = {
   userE2eKeys,
   supervisorCounselor,
   connectionRequests,
-  phq9Assessments,
-  phq9Responses,
-  gad7Assessments,
-  gad7Responses,
+  intakeVersions,
+  recommendationRuns,
+  recommendationChoices,
   suicideRiskAssessments,
   safetyPlans,
   clientIntakes,

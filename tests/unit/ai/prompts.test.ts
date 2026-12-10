@@ -67,7 +67,7 @@ describe('chatAnalyzePrompt', () => {
     ]) {
       expect(system).toContain(`/client/${path}`);
     }
-    expect(system).toContain('GAD-7');
+    expect(system).toContain('/client/screening');
     expect(system).toContain('Của tôi');
     expect(system).toContain('Đã nộp');
     expect(system).toContain('giám sát viên');

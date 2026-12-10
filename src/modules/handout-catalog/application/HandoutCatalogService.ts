@@ -58,6 +58,7 @@ export interface HandoutRecord {
   description: string | null;
   /** Đã parse từ JSON string trong cột `ntext`. `null` khi cột NULL. */
   fields: unknown[] | null;
+  layout: { type: 'table'; columns: Array<{ id: string; label: string }>; rows?: Array<{ id: string; label: string }> } | null;
   /** Printable attachment uploaded by admin (PDF/Word/Excel). */
   fileUrl: string | null;
   fileName: string | null;
@@ -96,6 +97,7 @@ export interface HandoutCatalogInput {
   source?: string | null;
   description?: string | null;
   fields?: HandoutFieldSchema[];
+  layout?: { type: 'table'; columns: Array<{ id: string; label: string }>; rows?: Array<{ id: string; label: string }> };
 }
 
 export class HandoutCatalogService {
@@ -182,7 +184,9 @@ export class HandoutCatalogService {
         description: input.description ?? null,
         // `fields` là `ntext` → lưu JSON string. TypeORM tự serialize nhờ
         // `simple-json`, Drizzle thì ta làm thủ công (xem `toRecord` cho chiều đọc).
-        fields: input.fields ? JSON.stringify(input.fields) : null,
+        fields: input.fields || input.layout
+          ? JSON.stringify({ fields: input.fields ?? [], layout: input.layout ?? null })
+          : null,
         scope: 'personal',
         createdById: actorId,
         version: 1,
@@ -239,9 +243,11 @@ export class HandoutCatalogService {
     if (patch.duration !== undefined) updates.duration = patch.duration;
     if (patch.source !== undefined) updates.source = patch.source;
     if (patch.description !== undefined) updates.description = patch.description;
-    if (patch.fields !== undefined) {
-      // `null`/`[]` đều hợp lệ → lưu NULL cho `null`, JSON string cho mảng.
-      updates.fields = patch.fields ? JSON.stringify(patch.fields) : null;
+    if (patch.fields !== undefined || patch.layout !== undefined) {
+      updates.fields = JSON.stringify({
+        fields: patch.fields ?? existing.fields ?? [],
+        layout: patch.layout ?? existing.layout ?? null,
+      });
     }
 
     // MSSQL không có `RETURNING` — `.output()` = `OUTPUT INSERTED.*`.
@@ -366,7 +372,7 @@ function toRecord(row: HandoutRow): HandoutRecord {
     duration: row.duration,
     source: row.source,
     description: row.description,
-    fields: parseFields(row.fields),
+    ...parseHandoutSchema(row.fields),
     fileUrl: row.fileUrl,
     fileName: row.fileName,
     fileSize: row.fileSize,
@@ -379,14 +385,23 @@ function toRecord(row: HandoutRow): HandoutRecord {
   };
 }
 
-/** `ntext` → mảng. Trả `null` nếu cột NULL hoặc JSON hỏng (xem `toRecord`). */
-function parseFields(raw: string | null): unknown[] | null {
-  if (raw === null || raw === undefined || raw === '') return null;
+/** `ntext` schema envelope, with legacy array compatibility. */
+function parseHandoutSchema(raw: string | null): {
+  fields: unknown[] | null;
+  layout: HandoutRecord['layout'];
+} {
+  if (!raw) return { fields: null, layout: null };
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
+    if (Array.isArray(parsed)) return { fields: parsed, layout: null };
+    if (!parsed || typeof parsed !== 'object') return { fields: null, layout: null };
+    const envelope = parsed as { fields?: unknown; layout?: HandoutRecord['layout'] };
+    return {
+      fields: Array.isArray(envelope.fields) ? envelope.fields : null,
+      layout: envelope.layout?.type === 'table' ? envelope.layout : null,
+    };
   } catch {
-    return null;
+    return { fields: null, layout: null };
   }
 }
 

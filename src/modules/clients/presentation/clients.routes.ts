@@ -1,5 +1,5 @@
 /**
- * Clients module — hồ sơ bệnh nhân, claim/reassign counselor, chấm PHQ-9/GAD-7.
+ * Clients module — hồ sơ bệnh nhân, claim/reassign counselor.
  *
  * ## Pha 3 — đã migrate sang Drizzle
  *
@@ -11,7 +11,6 @@
  * (bảng Drizzle thay cho entity class).
  */
 import { Router } from 'express';
-import { cacheInvalidate } from '../../../core/cache/index.js';
 import { z } from 'zod';
 
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -19,7 +18,6 @@ import { decodeCursor } from '../../../core/http/cursor.js';
 import { CLIENT_CURSOR_SCOPE } from '../application/ClientsService.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
 import { clinicalLimiter, generalLimiter } from '../../../core/http/rateLimit.js';
-import { AppError } from '../../../core/errors/AppError.js';
 import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService.js';
 import { registerClinicalResource } from './clinicalResource.js';
 import { ClientsService } from '../application/ClientsService.js';
@@ -29,7 +27,6 @@ import {
   behavioralActivations,
   caseConceptualizations,
   moodLogs,
-  phq9Assessments,
   problemLists,
   problemSolvingRecords,
   relaxationPracticeLogs,
@@ -221,14 +218,7 @@ export function createClientsRouter(db: Db): Router {
     }),
   );
 
-  // ─── 11 resource lam sang (data-driven) ───────────────────────────
-  registerClinicalResource(db, router, {
-    path: 'phq9',
-    table: phq9Assessments,
-    auditEntity: 'phq9_assessment',
-    sanitize: (b) => ({ sessionId: b.sessionId ?? null, assessedAt: new Date() }),
-  });
-
+  // ─── 10 resource lam sang (data-driven) ───────────────────────────
   registerClinicalResource(db, router, {
     path: 'suicide-risk',
     table: suicideRiskAssessments,
@@ -381,82 +371,6 @@ export function createClientsRouter(db: Db): Router {
       createdById: b.createdById,
     }),
   });
-
-  // ─── PHQ-9 cham diem ──────────────────────────────────────────────
-  router.post(
-    '/:id/phq9/score',
-    requireAuth,
-    roleGuard('client', 'therapist', 'supervisor', 'admin'),
-    clinicalLimiter,
-    asyncHandler(async (req, res) => {
-      const clientId = req.params.id as string;
-      const body = req.body as { answers?: Record<string, number>; sessionId?: string };
-      if (!body.answers) throw AppError.validation({}, 'Thiếu nội dung câu trả lời');
-
-      const { assessmentId, result } = await service.scorePhq9Assessment({
-        clientId,
-        answers: body.answers,
-        sessionId: body.sessionId ?? null,
-        actorId: req.user?.id ?? null,
-      });
-      await cacheInvalidate(`counselors:match:ai:${clientId}:*`);
-
-      await audit.record({
-        actorId: req.user?.id ?? null,
-        action: 'create',
-        entity: 'phq9_assessment',
-        entityId: assessmentId,
-        metadata: { score: result.score, crisis: result.crisis },
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-
-      res.status(201).json({ ...result, assessmentId });
-    }),
-  );
-
-  // ─── GAD-7 cham diem ──────────────────────────────────────────────
-  router.post(
-    '/:id/gad7/score',
-    requireAuth,
-    roleGuard('client', 'therapist', 'supervisor', 'admin'),
-    clinicalLimiter,
-    asyncHandler(async (req, res) => {
-      const clientId = req.params.id as string;
-      const body = req.body as { answers?: Record<string, number>; sessionId?: string };
-      if (!body.answers) throw AppError.validation({}, 'Thiếu nội dung câu trả lời');
-
-      const { assessmentId, result } = await service.scoreGad7Assessment({
-        clientId,
-        answers: body.answers,
-        sessionId: body.sessionId ?? null,
-        actorId: req.user?.id ?? null,
-      });
-
-      res.status(201).json({ ...result, assessmentId });
-    }),
-  );
-
-  /**
-   * GET /:id/gad7 — lich su GAD-7 cua benh nhan, moi nhat truoc.
-   *
-   * Doi xung voi `POST /:id/gad7/score`: FE can lay danh sach cac lan cham
-   * diem de ve bieu do trend. Tra ve `{ gad7: [...] }` (khoa `gad7` khop
-   * ten path, FE hook chuan hoa thanh `gad7History` neu can).
-   *
-   * Client chi xem lich su cua chinh minh; therapist/supervisor/admin xem
-   * cua bat ky client nao.
-   */
-  router.get(
-    '/:id/gad7',
-    requireAuth,
-    roleGuard('client', 'therapist', 'supervisor', 'admin'),
-    asyncHandler(async (req, res) => {
-      const clientId = req.params.id as string;
-      const gad7 = await service.listGad7History(clientId);
-      res.json({ gad7 });
-    }),
-  );
 
   // ─── Safety plan (Stanley-Brown 6 buoc) ───────────────────────────
   router.get(

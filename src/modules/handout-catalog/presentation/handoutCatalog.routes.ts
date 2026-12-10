@@ -49,6 +49,11 @@ const createSchema = z
     source: z.string().max(500).nullable().optional(),
     description: z.string().max(2000).nullable().optional(),
     fields: z.array(fieldSchema).max(100).optional(),
+    layout: z.object({
+      type: z.literal('table'),
+      columns: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).min(1).max(20),
+      rows: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).max(100).optional(),
+    }).optional(),
   })
   .strict();
 
@@ -60,6 +65,11 @@ const updateSchema = z
     source: z.string().max(500).nullable().optional(),
     description: z.string().max(2000).nullable().optional(),
     fields: z.array(fieldSchema).max(100).optional(),
+    layout: z.object({
+      type: z.literal('table'),
+      columns: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).min(1).max(20),
+      rows: z.array(z.object({ id: z.string().min(1).max(100), label: z.string().min(1).max(500) })).max(100).optional(),
+    }).optional(),
   })
   .strict();
 
@@ -107,6 +117,7 @@ function toDto(
     source: h.source,
     description: h.description,
     fields: h.fields,
+    layout: h.layout,
     fileUrl: h.fileUrl,
     fileName: h.fileName,
     fileSize: h.fileSize,

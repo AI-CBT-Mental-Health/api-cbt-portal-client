@@ -115,7 +115,6 @@ export interface EscalationAction {
 }
 
 export interface EscalationContext {
-  phq9Score?: number;
   hasSafetyPlan?: boolean;
   location?: string;
   language?: string;

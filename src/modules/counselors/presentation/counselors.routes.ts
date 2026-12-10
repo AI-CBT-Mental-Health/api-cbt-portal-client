@@ -28,6 +28,7 @@ import {
 import { type Db } from '../../../database/db.js';
 import { IntakeService } from '../../intake/application/IntakeService.js';
 import { CounselorsService, type CounselorView } from '../application/CounselorsService.js';
+import { RecommendationHistoryService } from '../../matching/application/RecommendationHistoryService.js';
 
 const matchQuerySchema = z.object({
   /** Supervisor chỉ định client cần xem hội thoại. Client gửi lên bị bỏ qua. */
@@ -154,6 +155,7 @@ export function createCounselorsRouter(db: Db): Router {
   const service = new CounselorsService(db);
   /** Đọc `client_intakes` để lấy điểm đánh giá thật thay vì tin query string. */
   const intakeService = new IntakeService(db, { mode: 'review' });
+  const recommendationHistory = new RecommendationHistoryService(db);
 
   /** GET /api/v1/counselors — danh sach public. */
   router.get(
@@ -423,6 +425,8 @@ export function createCounselorsRouter(db: Db): Router {
         status: RecommendationResult<(typeof counselors)[number]>['status'];
         recommendations: Array<{ counselorId: string; explanation: string }>;
         specialtyNeeded: string[];
+        recommendationRunId?: string;
+        intakeVersionId?: string;
       }>(key);
       if (cached.hit && cached.value) {
         const currentById = new Map(counselors.map((c) => [c.id, c]));
@@ -431,6 +435,8 @@ export function createCounselorsRouter(db: Db): Router {
         );
         res.json({
           status: cached.value.status,
+          recommendationRunId: cached.value.recommendationRunId,
+          intakeVersionId: intake?.versionId ?? null,
           counselors: cached.value.recommendations.flatMap((pick) => {
             const counselor = currentById.get(pick.counselorId);
             return counselor ? [{ ...counselor, aiExplanation: pick.explanation }] : [];
@@ -443,11 +449,22 @@ export function createCounselorsRouter(db: Db): Router {
       const result = await recommendCounselors(counselors, intake, (input) =>
         selectCounselors(input, { userId: clientId }),
       );
-      if (result.status !== 'ai_unavailable') {
+      let recommendationRunId: string | null = null;
+      if (result.status !== 'ai_unavailable' && intake?.versionId) {
+        const saved = await recommendationHistory.saveRun({
+          clientId,
+          intakeVersionId: intake.versionId,
+          status: result.status === 'ready' ? 'ready' : 'no_match',
+          specialtyNeeded: result.specialtyNeeded,
+          counselors: result.counselors,
+        });
+        recommendationRunId = saved.recommendationRunId;
         await cacheSet(
           key,
           {
             status: result.status,
+            recommendationRunId,
+            intakeVersionId: intake.versionId,
             recommendations: result.counselors.map((counselor) => ({
               counselorId: counselor.id,
               explanation: counselor.aiExplanation,
@@ -457,7 +474,7 @@ export function createCounselorsRouter(db: Db): Router {
           86_400,
         );
       }
-      res.json(result);
+      res.json({ ...result, recommendationRunId, intakeVersionId: intake?.versionId ?? null });
     }),
   );
 

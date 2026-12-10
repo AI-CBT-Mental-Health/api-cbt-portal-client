@@ -95,10 +95,9 @@ export class AssistantContext {
           href: '/supervisor/queue',
           updatedAt: intake.updatedAt,
           data: {
-            broadGoal: intake.broadGoal,
             intakeText: intake.intakeText,
-            phq9Score: intake.phq9Score,
-            gad7Score: intake.gad7Score,
+            safetyAnswer: intake.safetyAnswer,
+            formulation: intake.formulation,
           },
         },
       ];
@@ -143,9 +142,8 @@ export class AssistantContext {
             ? '/client/screening'
             : `${base}/clients/${encodeURIComponent(clientId)}`,
           {
-            phq9History: data.phq9History.slice(0, 15),
-            gad7History: data.gad7History.slice(0, 15),
             counts: data.counts,
+            safetyPlan: data.safetyPlan,
           },
         ),
       );
@@ -229,10 +227,9 @@ export class AssistantContext {
               'Đánh giá ban đầu',
               actor.role === 'client' ? '/client/intake' : clientPath(clientId),
               {
-                broadGoal: intake.broadGoal,
                 intakeText: intake.intakeText,
-                phq9Score: intake.phq9Score,
-                gad7Score: intake.gad7Score,
+                safetyAnswer: intake.safetyAnswer,
+                formulation: intake.formulation,
               },
             ),
           );

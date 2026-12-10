@@ -3,7 +3,7 @@
  * tài khoản demo CHUẨN.
  *
  * 4 tài khoản demo (nguồn: `demo-accounts.ts`):
- *  - `demo.client@cbt.vn`     — client, sở hữu hồ sơ/buổi trị liệu/PHQ-9 mẫu
+ *  - `demo.client@cbt.vn`     — client, sở hữu hồ sơ/buổi trị liệu/intake 5P mẫu
  *  - `demo.therapist@cbt.vn`  — tham vấn viên, phụ trách client demo
  *  - `demo.supervisor@cbt.vn` — giám sát viên, có hàng đợi duyệt + cảnh báo
  *  - `demo.admin@cbt.vn`      — quản trị viên
@@ -34,7 +34,7 @@
  *  - kho câu hỏi độc lập (`question_bank`): các câu hỏi dùng chung không
  *    thuộc quiz nào (`quiz_questions.quiz_id IS NULL`)
  *  - hồ sơ counselors (`seed:counselors`) và toàn bộ domain data
- *    (`seedDomain`): client_profiles, sessions, PHQ-9/GAD-7, chat, alerts,
+ *    (`seedDomain`): client_profiles, sessions, mood logs, chat, alerts,
  *    connection_requests, intake, safety plan, ...
  *
  * Lệnh:

@@ -12,7 +12,6 @@ import {
   detectCrisis,
   detectCrisisFromMultiple,
   foldDiacritics,
-  shouldHardBlockFromPhq,
 } from '../../src/modules/crisis/domain/crisisDetector.js';
 import type { Hotline } from '../../src/modules/safety-plan/domain/safetyPlan.js';
 
@@ -154,25 +153,6 @@ describe('detectCrisisFromMultiple', () => {
 
   it('tat ca rong -> none', () => {
     expect(detectCrisisFromMultiple([null, '']).severity).toBe('none');
-  });
-});
-
-describe('shouldHardBlockFromPhq', () => {
-  it('Q9 >= 1 (crisis=true) -> chan, ke ca diem thap', () => {
-    expect(shouldHardBlockFromPhq({ score: 1, crisis: true })).toBe(true);
-  });
-
-  it('diem >= 15 -> chan', () => {
-    expect(shouldHardBlockFromPhq({ score: 15, crisis: false })).toBe(true);
-  });
-
-  it('diem < 15, khong crisis -> khong chan', () => {
-    expect(shouldHardBlockFromPhq({ score: 14, crisis: false })).toBe(false);
-  });
-
-  it('null/undefined -> khong chan', () => {
-    expect(shouldHardBlockFromPhq(null)).toBe(false);
-    expect(shouldHardBlockFromPhq(undefined)).toBe(false);
   });
 });
 

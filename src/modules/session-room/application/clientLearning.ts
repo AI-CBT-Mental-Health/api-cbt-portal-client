@@ -1,4 +1,4 @@
-import { and, eq, isNull, inArray, desc } from 'drizzle-orm';
+import { and, eq, isNull, inArray } from 'drizzle-orm';
 import type { Db } from '../../../database/db.js';
 import {
   enrollments,
@@ -8,7 +8,6 @@ import {
   exercises,
   users,
   clientProfiles,
-  phq9Assessments,
 } from '../../../database/drizzle/schema.js';
 import { enrollmentProgressPercent, enrollmentStatusAfterProgress } from '../../treatment/domain/curriculum.js';
 import { parseMaterials } from '../../treatment/domain/sessionContent.js';
@@ -39,7 +38,7 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
     if (profile?.assignedCounselorId !== viewer.id) throw AppError.forbidden();
   }
   const ids = enrolled.map((e) => e.curriculumId);
-  const [courses, lessons, appointments, assignments, identity, scores, profileRows] =
+  const [courses, lessons, appointments, assignments, identity, profileRows] =
     await Promise.all([
       ids.length
         ? db
@@ -82,15 +81,6 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
         .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
         .from(users)
         .where(eq(users.id, clientId)),
-      viewer.role !== 'client'
-        ? db
-            .select()
-            .top(1)
-            .from(phq9Assessments)
-            .where(and(eq(phq9Assessments.clientId, clientId), isNull(phq9Assessments.deletedAt)))
-            .orderBy(desc(phq9Assessments.assessedAt))
-        : [],
-
       db
         .select({
           age: clientProfiles.age,
@@ -112,7 +102,6 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
     : [];
   return {
     client: { ...identity[0], ...profileRows[0] },
-    phq9: scores[0] ? { score: scores[0].score, severity: scores[0].severity } : null,
     programs: enrolled.map((enrollment) => {
       const currentNumbers = new Set(lessons
         .filter((lesson) => lesson.curriculumId === enrollment.curriculumId)

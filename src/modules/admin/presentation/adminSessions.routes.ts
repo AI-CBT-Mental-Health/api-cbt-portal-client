@@ -3,7 +3,7 @@
  *
  * Endpoint duy nhat: `GET /admin/sessions/stats` tra ve
  *  - `kpis`: chi so tong quan trong 30 ngay gan nhat (tong so phien, so phien
- *    hoan thanh, ty le hoan thanh %, phan tram cai thien PHQ-9 trung binh).
+ *    hoan thanh, ty le hoan thanh %).
  *  - `sessions`: 100 phien moi nhat kem thong tin client, counselor,
  *    curriculum, trang thai.
  *
@@ -16,10 +16,9 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import {
-  phq9Assessments,
   therapySessions,
   treatmentCurricula,
   users,
@@ -46,58 +45,6 @@ const KPI_WINDOW_DAYS = 30;
 /** Lay thoi diem 30 ngay truoc so voi hien tai (ms epoch). */
 function sinceDaysAgo(days: number): Date {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-}
-
-/**
- * Tinh phan tram cai thien PHQ-9 trung binh.
- *
- * Voi moi client co >= 2 lan assessment (sap theo `assessed_at`), tinh
- * `(first - last) / first * 100` roi lay trung binh cong. Client nao khong
- * co du lieu hoac chi co 1 lan → bo qua. Tra ve 0 neu khong co client
- * hop le nao.
- */
-async function computePhq9ImprovementPct(db: Db): Promise<number> {
-  // Gom tat ca assessment theo client trong 1 query, sap theo `assessedAt`
-  // de lay first/last cho tung client.
-  //
-  // Ban TypeORM goi 2 query: (1) `GROUP BY client_id HAVING COUNT(*) >= 2`
-  // de tim client du dieu kien, (2) loop `find({ where: { clientId } })` cho
-  // tung client. Drizzle gom (2) thanh 1 query cho tat ca client — ket qua
-  // giong het, chi it vong I/O.
-  const rows = await db
-    .select({
-      clientId: phq9Assessments.clientId,
-      score: phq9Assessments.score,
-    })
-    .from(phq9Assessments)
-    .where(isNull(phq9Assessments.deletedAt))
-    .orderBy(asc(phq9Assessments.assessedAt));
-
-  // `rows` da sort theo `assessedAt` — chi can phan tu dau/cuoi tung nhom.
-  const byClient = new Map<string, { first: number; last: number; n: number }>();
-  for (const row of rows) {
-    const entry = byClient.get(row.clientId);
-    if (!entry) {
-      byClient.set(row.clientId, { first: row.score, last: row.score, n: 1 });
-      continue;
-    }
-    entry.last = row.score;
-    entry.n += 1;
-  }
-
-  let totalImprovement = 0;
-  let countedClients = 0;
-
-  for (const { first, last, n } of byClient.values()) {
-    if (n < 2) continue;
-    if (first <= 0) continue;
-    const improvement = ((first - last) / first) * 100;
-    totalImprovement += improvement;
-    countedClients += 1;
-  }
-
-  if (countedClients === 0) return 0;
-  return Math.round(totalImprovement / countedClients);
 }
 
 export function createAdminSessionsRouter(db: Db): Router {
@@ -135,7 +82,6 @@ export function createAdminSessionsRouter(db: Db): Router {
       const completedInWindow = Number(kpiRows.find((r) => r.status === 'completed')?.cnt ?? 0);
       const completionRatePct =
         totalInWindow > 0 ? Math.round((completedInWindow / totalInWindow) * 100) : 0;
-      const phq9ImprovementPct = await computePhq9ImprovementPct(db);
 
       // === Sessions: 100 phien moi nhat, loc theo query ===
       const conditions = [isNull(therapySessions.deletedAt)];
@@ -222,7 +168,6 @@ export function createAdminSessionsRouter(db: Db): Router {
           totalMonth: totalInWindow,
           completed: completedInWindow,
           completionRatePct,
-          phq9ImprovementPct,
         },
         sessions: sessionPayload,
         total: Number(totals?.total ?? 0),

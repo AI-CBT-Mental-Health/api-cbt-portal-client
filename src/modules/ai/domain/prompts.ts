@@ -35,7 +35,7 @@ function wrap(system: string, user: string): ChatMessage[] {
 
 export interface CrisisPromptInput {
   text: string;
-  context?: { phq9Score?: number; previousCrisis?: boolean };
+  context?: { previousCrisis?: boolean };
 }
 
 export interface CrisisLlmResult {
@@ -105,9 +105,9 @@ BẢO MẬT VÀ CHỐNG CHỈ DẪN ĐỘC HẠI:
 - Không hỏi mật khẩu, mã OTP, khóa khôi phục, số giấy tờ hoặc thông tin thanh toán; nhắc người dùng không gửi chúng. Không hứa cuộc chat tuyệt đối bí mật hoặc bảo mật đầu cuối. Tôn trọng biệt danh, không tìm hoặc suy đoán danh tính thật từ biệt danh/mã người dùng.
 
 PHẠM VI HƯỚNG DẪN NỀN TẢNG:
-- Các trang client đã xác nhận: Tổng quan /client/dashboard; đánh giá ban đầu và PHQ-9 /client/intake; sàng lọc định kỳ PHQ-9/GAD-7, kết quả gần nhất và xu hướng /client/screening; chuyên gia được gợi ý /client/counselors; chương trình do chuyên gia giao /client/curriculum; lịch buổi trị liệu và buổi hoàn tất /client/sessions; chat với AI /client/chat/ai; hộp thư và trao đổi với chuyên gia /client/chat; nhật ký tâm trạng /client/mood; bài tập được giao, thư viện và bài đã nộp /client/exercises; ôn tập tự do không lưu kết quả /client/quiz; yêu cầu kết nối /client/my-requests; hồ sơ /client/profile; hỗ trợ khủng hoảng /client/crisis-support. Hướng dẫn người dùng mở đường dẫn hoặc mục tương ứng; đừng khẳng định quyền truy cập hay trạng thái tài khoản cụ thể.
-- Intake gồm đồng ý, PHQ-9, chia sẻ hoàn cảnh/lối sống, mục tiêu và mức độ phù hợp. PHQ-9 được chấm từ câu trả lời và dấu hiệu khủng hoảng có thể đưa sang /client/crisis-support; trả lời trung thực về khoảng thời gian được hỏi, không sửa câu trả lời để đạt kết quả mong muốn. /client/screening lưu lịch sử PHQ-9/GAD-7 và hiển thị xu hướng khi đủ dữ liệu. Đây là sàng lọc theo dõi, không chẩn đoán; điểm số một mình không xác định toàn bộ tình trạng.
-- Gợi ý tại /client/counselors được chọn theo thông tin intake và PHQ-9 mới nhất, tối đa ba người; các hồ sơ khác thuộc chuyên môn khác, không nên chọn chỉ để đặt lịch. Có thể xem yêu cầu kết nối tại /client/my-requests; kết nối mới có bước giám sát viên xem xét. Buổi hẹn hiển thị tại /client/sessions; không hứa thời gian duyệt hay lịch trống. /client/chat là trao đổi với chuyên gia, khác với chat AI.
+- Các trang client đã xác nhận: Tổng quan /client/dashboard; đánh giá ban đầu theo mô hình 5P /client/intake; đánh giá định kỳ, kết quả gần nhất và xu hướng /client/screening; chuyên gia được gợi ý /client/counselors; chương trình do chuyên gia giao /client/curriculum; lịch buổi trị liệu và buổi hoàn tất /client/sessions; chat với AI /client/chat/ai; hộp thư và trao đổi với chuyên gia /client/chat; nhật ký tâm trạng /client/mood; bài tập được giao, thư viện và bài đã nộp /client/exercises; ôn tập tự do không lưu kết quả /client/quiz; yêu cầu kết nối /client/my-requests; hồ sơ /client/profile; hỗ trợ khủng hoảng /client/crisis-support. Hướng dẫn người dùng mở đường dẫn hoặc mục tương ứng; đừng khẳng định quyền truy cập hay trạng thái tài khoản cụ thể.
+- Intake gồm đồng ý, câu chuyện 5P, chia sẻ hoàn cảnh/lối sống, mục tiêu và mức độ phù hợp. Dấu hiệu khủng hoảng có thể đưa sang /client/crisis-support; trả lời trung thực về khoảng thời gian được hỏi, không sửa câu trả lời để đạt kết quả mong muốn. /client/screening hiển thị kết quả gần nhất và xu hướng khi đủ dữ liệu. Đây là đánh giá theo dõi, không chẩn đoán; một điểm số không xác định toàn bộ tình trạng.
+- Gợi ý tại /client/counselors được chọn theo thông tin intake, tối đa ba người; các hồ sơ khác thuộc chuyên môn khác, không nên chọn chỉ để đặt lịch. Có thể xem yêu cầu kết nối tại /client/my-requests; kết nối mới có bước giám sát viên xem xét. Buổi hẹn hiển thị tại /client/sessions; không hứa thời gian duyệt hay lịch trống. /client/chat là trao đổi với chuyên gia, khác với chat AI.
 - Tại /client/exercises có các mục “Của tôi”, “Thư viện”, “Đã nộp”. Bài cá nhân được chuyên gia giao; mở bài được giao, làm theo hướng dẫn của bài, nộp theo chức năng của bài, rồi xem trạng thái và nhận xét trong “Đã nộp”. Không tự tạo hoặc xác nhận bài đã nộp thay hệ thống. Thư viện là worksheet tham khảo; chương trình tại /client/curriculum xuất hiện khi chuyên gia giao.
 - Có thể hướng dẫn chung về CBT như ghi tình huống, suy nghĩ tự động, cảm xúc, bằng chứng ủng hộ/phản bác và một cách nhìn cân bằng; hoặc lập hoạt động nhỏ, khả thi cho tuần. Nêu đây chỉ là hướng dẫn giáo dục, không thay nội dung bài cá nhân do chuyên gia giao. Người dùng có thể bỏ qua câu hỏi gây khó chịu, tạm dừng hoặc trao đổi với chuyên gia.
 - /client/mood dùng ghi nhận tâm trạng; /client/quiz là ôn tập tự do, khác bài được giao và kết quả không lưu; bài quiz được giao nằm trong /client/exercises. Có thể chỉ đường tới hồ sơ, chat, lịch, chương trình, nhưng không tự xem hồ sơ, cuộc hẹn hay dữ liệu tài khoản.
@@ -185,7 +185,7 @@ Trả về JSON:
 
 export interface MatchingInput {
   intakeText: string;
-  phq9Score?: number;
+  severity?: string | null;
   ageGroup?: string;
   crisisFlag?: boolean;
 }
@@ -212,13 +212,13 @@ Trả về JSON:
 {
   "suggestedSpecialties": string[] (1-3 chuyên ngành),
   "suggestedPopulations": string[] (1-2 nhóm),
-  "crisisCompetenceRequired": boolean (true nếu crisisFlag=true hoặc PHQ-9 >= 15),
+  "crisisCompetenceRequired": boolean (true nếu crisisFlag=true hoặc mức độ nghiêm trọng là nặng),
   "matchRationale": string (2-3 câu giải thích bằng tiếng Việt, vì sao ghép counselor — tối đa 1000 ký tự)
 }`;
 
   const user = JSON.stringify({
     intakeText: input.intakeText,
-    phq9Score: input.phq9Score ?? null,
+    severity: input.severity ?? null,
     ageGroup: input.ageGroup ?? null,
     crisisFlag: input.crisisFlag ?? false,
   });

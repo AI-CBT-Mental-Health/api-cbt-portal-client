@@ -1,5 +1,5 @@
 /**
- * Clients service — claim / reassign counselor, chấm PHQ-9 & GAD-7, safety plan.
+ * Clients service — claim / reassign counselor, safety plan, crisis detection.
  *
  * ## Pha 3 — đã migrate sang Drizzle
  *
@@ -22,25 +22,18 @@
  * `TOP (${top})` không nhận placeholder trong MSSQL — `top` đã ép về số
  * nguyên trong khoảng [1, 500] nên nối trực tiếp không phải SQL injection.
  */
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { AppError, ERROR_CODES } from '../../../core/errors/AppError.js';
 import { cursorCondition, encodeCursor, type CursorPayload } from '../../../core/http/cursor.js';
-import { logger } from '../../../core/logger/logger.js';
 import { type Db, withTx } from '../../../database/db.js';
 import {
   clientProfiles,
   connectionRequests,
   crisisResources,
-  gad7Assessments,
-  gad7Responses,
-  phq9Assessments,
-  phq9Responses,
   safetyPlans,
   users,
 } from '../../../database/drizzle/schema.js';
-import { scorePhq9 } from '../../phq9/domain/scoring.js';
-import { scoreGad7 } from '../../gad7/domain/scoring.js';
 import {
   calculateSafetyPlanCompletion,
   validateSafetyPlan,
@@ -71,8 +64,6 @@ export interface ClientListRow {
   displayName: string;
   status: string;
   anonCode: string;
-  phq9Score: number | null;
-  severity: string | null;
   totalSessions: number;
   lastSessionAt: string | null;
   assignedCounselorId: string | null;
@@ -255,126 +246,6 @@ export class ClientsService {
     };
   }
 
-  /* ---------------------------------------------------------------- PHQ-9 */
-
-  /**
-   * Chấm PHQ-9 và đồng bộ điểm xuống `client_profiles`.
-   *
-   * ## Vì sao phải sync `client_profiles.phq9_score`
-   *
-   * 1. `IntakeGuard` ở FE check `profile.phq9Score != null` qua
-   *    `GET /dashboard/client` để quyết định redirect sau intake. Không
-   *    update thì client kẹt ở intake loop vĩnh viễn.
-   * 2. `GET /counselors/match/ranked` và `GET /dashboard/client` đọc
-   *    `phq9_score` từ profile — tránh query `phq9_assessments` mỗi lần.
-   *
-   * Một số client (vd `demo-client` từ `run-seeds.ts`, hoặc user đăng ký
-   * trực tiếp chưa qua intake wizard) **chưa có** row `client_profiles`.
-   * `UPDATE` sẽ im lặng bỏ qua → IntakeGuard vẫn redirect loop. Vì vậy dùng
-   * mẫu upsert: update nếu có, ngược lại insert row mới với `anonCode` duy
-   * nhất (UNIQUE constraint).
-   */
-  async scorePhq9Assessment(params: {
-    clientId: string;
-    answers: Record<string, number>;
-    sessionId: string | null;
-    actorId: string | null;
-  }): Promise<{
-    assessmentId: string;
-    result: ReturnType<typeof scorePhq9>;
-  }> {
-    const result = scorePhq9(params.answers);
-    const assessmentId = `pa-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const now = new Date().toISOString();
-
-    await withTx(async (tx) => {
-      await tx.insert(phq9Assessments).values({
-        id: assessmentId,
-        clientId: params.clientId,
-        score: result.score,
-        severity: result.severity.severity,
-        crisis: result.crisis,
-        sessionId: params.sessionId,
-        assessedAt: now,
-        assessedBy: params.actorId,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      await tx.insert(phq9Responses).values(
-        Object.entries(params.answers).map(([qid, value]) => ({
-          id: `pr-${assessmentId}-${qid}`,
-          assessmentId,
-          questionNumber: Number(qid.replace(/\D/g, '')),
-          value: Math.max(0, Math.min(3, Number(value) || 0)),
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
-
-      await this.syncPhq9ToProfile(tx, params.clientId, result.score, result.severity.severity);
-    });
-
-    if (result.crisis) {
-      logger.warn({ clientId: params.clientId, assessmentId }, 'PHQ-9 Q9 crisis flag');
-    }
-
-    return { assessmentId, result };
-  }
-
-  /* ---------------------------------------------------------------- GAD-7 */
-
-  /** Chấm GAD-7. */
-  async scoreGad7Assessment(params: {
-    clientId: string;
-    answers: Record<string, number>;
-    sessionId: string | null;
-    actorId: string | null;
-  }): Promise<{
-    assessmentId: string;
-    result: ReturnType<typeof scoreGad7>;
-  }> {
-    const result = scoreGad7(params.answers);
-    const assessmentId = `ga-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const now = new Date().toISOString();
-
-    await withTx(async (tx) => {
-      await tx.insert(gad7Assessments).values({
-        id: assessmentId,
-        clientId: params.clientId,
-        score: result.score,
-        severity: result.severity.severity,
-        sessionId: params.sessionId,
-        assessedAt: now,
-        assessedBy: params.actorId,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      await tx.insert(gad7Responses).values(
-        Object.entries(params.answers).map(([qid, value]) => ({
-          id: `gr-${assessmentId}-${qid}`,
-          assessmentId,
-          questionNumber: Number(qid.replace(/\D/g, '')),
-          value: Math.max(0, Math.min(3, Number(value) || 0)),
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
-    });
-
-    return { assessmentId, result };
-  }
-
-  /** Lịch sử GAD-7 của bệnh nhân, mới nhất trước. */
-  async listGad7History(clientId: string): Promise<unknown[]> {
-    return this.db
-      .select()
-      .from(gad7Assessments)
-      .where(and(eq(gad7Assessments.clientId, clientId), isNull(gad7Assessments.deletedAt)))
-      .orderBy(desc(gad7Assessments.assessedAt));
-  }
-
   /* ----------------------------------------------------------- safety plan */
 
   /** Safety plan đang active của bệnh nhân. */
@@ -547,8 +418,6 @@ export class ClientsService {
         userId: clientProfiles.userId,
         status: clientProfiles.status,
         anonCode: clientProfiles.anonCode,
-        phq9Score: clientProfiles.phq9Score,
-        severity: clientProfiles.severity,
         totalSessions: clientProfiles.totalSessions,
         lastSessionAt: clientProfiles.lastSessionAt,
         assignedCounselorId: clientProfiles.assignedCounselorId,
@@ -600,8 +469,6 @@ export class ClientsService {
         displayName: formatDisplayIdentity(u.nickname, u.uniqueCode),
         status: profile?.status ?? 'active',
         anonCode: profile?.anonCode ?? '',
-        phq9Score: profile?.phq9Score ?? null,
-        severity: profile?.severity ?? null,
         totalSessions: profile?.totalSessions ?? 0,
         lastSessionAt: profile?.lastSessionAt ?? null,
         assignedCounselorId: profile?.assignedCounselorId ?? null,
@@ -656,62 +523,5 @@ export class ClientsService {
           isNull(connectionRequests.deletedAt),
         ),
       );
-  }
-
-  /**
-   * Sync điểm PHQ-9 + severity xuống `client_profiles`.
-   *
-   * Update nếu đã có row, ngược lại insert row mới với `anonCode` duy nhất
-   * (UNIQUE constraint). Trùng `anonCode` (xác suất rất thấp) → fallback
-   * update-only để không block user.
-   */
-  private async syncPhq9ToProfile(
-    tx: Db,
-    clientId: string,
-    score: number,
-    severity: string,
-  ): Promise<void> {
-    const existing = await tx
-      .select({ id: clientProfiles.id })
-      .top(1)
-      .from(clientProfiles)
-      .where(and(eq(clientProfiles.userId, clientId), isNull(clientProfiles.deletedAt)));
-
-    if (existing.length > 0) {
-      await tx
-        .update(clientProfiles)
-        .set({ phq9Score: score, severity, updatedAt: new Date().toISOString() })
-        .where(and(eq(clientProfiles.userId, clientId), isNull(clientProfiles.deletedAt)));
-      return;
-    }
-
-    // anonCode: 8 ký tự ngẫu nhiên lowercase, thêm prefix 'c-' để dễ nhận
-    // diện. id theo pattern (xem `run-seeds.ts` dùng `clp-${userId}`).
-    const anonCode = `c-${Math.random().toString(36).slice(2, 10)}`;
-    const profileId = `clp-${clientId}-${Date.now().toString(36)}`;
-    try {
-      await tx.insert(clientProfiles).values({
-        id: profileId,
-        userId: clientId,
-        phq9Score: score,
-        severity,
-        status: 'active',
-        totalSessions: 0,
-        anonCode,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-    } catch (upsertErr) {
-      // Trùng anonCode (xác suất rất thấp) hoặc lỗi khác — fallback về
-      // update-only để không block user. Log để trace.
-      logger.warn(
-        { err: upsertErr, clientId },
-        'Failed to insert new client_profiles row, falling back to update-only',
-      );
-      await tx
-        .update(clientProfiles)
-        .set({ phq9Score: score, severity, updatedAt: new Date().toISOString() })
-        .where(and(eq(clientProfiles.userId, clientId), isNull(clientProfiles.deletedAt)));
-    }
   }
 }

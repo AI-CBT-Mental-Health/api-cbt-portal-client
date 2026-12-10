@@ -115,9 +115,8 @@ describe('assistant context authorization', () => {
       .mockResolvedValueOnce([
         {
           intakeText: 'Câu chuyện',
-          broadGoal: 'Mục tiêu',
-          phq9Score: 5,
-          gad7Score: 2,
+          safetyAnswer: 'no',
+          formulation: null,
           updatedAt: '2026-11-27',
         },
       ]);
@@ -233,8 +232,6 @@ describe('assistant context authorization', () => {
   });
   it('includes upcoming sessions and enrollment progress in client overviews', async () => {
     const clientDashboard = vi.fn().mockResolvedValue({
-      phq9History: [],
-      gad7History: [],
       counts: {},
       upcomingSessions: [{ id: 's1', scheduledAt: '2026-12-01' }],
       enrollments: [{ id: 'en1' }],
@@ -256,7 +253,7 @@ describe('assistant context authorization', () => {
     });
   });
   it('includes pending assignments when preparing an assigned client session', async () => {
-    dashboards.clientDashboard.mockResolvedValue({ phq9History: [], gad7History: [], counts: {} });
+    dashboards.clientDashboard.mockResolvedValue({ counts: {} });
     const where = vi
       .fn()
       .mockResolvedValueOnce([{ id: 't1', status: 'active', role: 'therapist' }])
@@ -289,7 +286,7 @@ describe('assistant context authorization', () => {
     ['supervisor', '/supervisor/clients/c1/courses/course-1?sessionNumber=1'],
     ['admin', '/admin/courses'],
   ] as const)('uses an existing lesson route for %s', async (role, expected) => {
-    dashboards.clientDashboard.mockResolvedValue({ phq9History: [], gad7History: [], counts: {} });
+    dashboards.clientDashboard.mockResolvedValue({ counts: {} });
     study.getStudyContent.mockResolvedValue({ title: 'Lesson' });
     const context = contextWithResults([
       [{ id: 'actor', status: 'active', role }],
@@ -312,7 +309,7 @@ describe('assistant context authorization', () => {
     expect(sources.find((source) => source.id === 'lesson')?.href).toBe(expected);
   });
   it('links client intake sources to the intake wizard', async () => {
-    dashboards.clientDashboard.mockResolvedValue({ phq9History: [], gad7History: [], counts: {} });
+    dashboards.clientDashboard.mockResolvedValue({ counts: {} });
     const where = vi
       .fn()
       .mockResolvedValueOnce([{ id: 'c1', status: 'active', role: 'client' }])

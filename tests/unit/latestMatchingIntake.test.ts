@@ -1,24 +1,18 @@
 /**
- * Intake dùng cho matcher — luồng 5P.
+ * Intake dùng cho matcher + cổng "đã hoàn tất đánh giá".
  *
- * ## Vì sao KHÔNG còn ghi đè formulation từ PHQ-9
+ * `hasCompleted` không được chỉ nhìn cờ `completedAt`: dòng có thể hoàn tất
+ * nhưng formulation hỏng/không có, hoặc trỏ tới version thiếu. Khi đó chat
+ * giám sát và matcher sẽ chạy trên dữ liệu không dùng được cho lâm sàng.
  *
- * Trước đây `findLatestForMatching` lấy điểm PHQ-9 mới nhất rồi suy ra lại
- * mức độ. Nay `phq9Score` có thể NULL (client không làm PHQ-9 trong wizard
- * nữa) và formulation 5P là nguồn chân lý. Suy ra mức độ từ điểm số sẽ tạo
- * ra thông tin lâm sàng giả — mức "minimal" khi client thực tế cần hỗ trợ.
- *
- * ## Vì sao test này KHÔNG stub `findByClientId`
- *
- * Nếu stub hàm đọc thì test chỉ chứng minh "mock → hàm → mock" — không bắt
- * được hành vi sai. Ở đây mock DB trả DÒNG THẬT (cột `formulation` là chuỗi
- * JSON vì `ntext`), nên test thật sự đi qua `mapIntake` và `parseFormulation`.
+ * Vì vậy chỉ tính là hoàn tất khi `completedAt` có, `formulation` parse được
+ * đúng schema, và `versionId` trỏ tới một dòng `intake_versions` tồn tại.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { IntakeService } from '../../src/modules/intake/application/IntakeService.js';
-import type { Db } from '../../src/database/db.js';
+import { describe, expect, it } from 'vitest';
 
-/** Formulation hợp lệ — dùng để seed dòng DB. */
+import { IntakeService } from '../../src/modules/intake/application/IntakeService.js';
+import { fakeIntakeDb } from './helpers/fakeIntakeDb.js';
+
 const FORMULATION = {
   presentingProblems: ['Mất ngủ'],
   predisposingFactors: [],
@@ -33,104 +27,107 @@ const FORMULATION = {
   missingInformation: [],
 };
 
-/**
- * DB giả lập trả về đúng một dòng.
- *
- * `formulation` được trả dạng CHUỖI JSON — đúng như cột `ntext` trong DB.
- * `mapIntake` phải tự parse và validate.
- */
-function serviceWithRow(row: Record<string, unknown> | null) {
-  const select = vi.fn(() => ({
-    top: () => ({
-      from: () => ({
-        where: () => ({
-          then: (resolve: (rows: unknown[]) => unknown) =>
-            Promise.resolve(resolve(row ? [row] : [])),
-        }),
-      }),
-    }),
-  }));
-  const db = { select } as unknown as Db;
-  return { service: new IntakeService(db), select };
+const VERSION = {
+  id: 'iv-1',
+  clientId: 'client-1',
+  intakeText: 'Lo âu',
+  safetyAnswer: 'no',
+  consentRecordedAt: '2026-11-25T00:00:00Z',
+  formulation: JSON.stringify(FORMULATION),
+  createdAt: '2026-11-25T00:00:00Z',
+};
+
+function activeRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'ci-1',
+    clientId: 'client-1',
+    versionId: 'iv-1',
+    intakeText: 'Lo âu',
+    completedAt: '2026-11-25T00:00:00Z',
+    formulation: JSON.stringify(FORMULATION),
+    createdAt: '2026-11-25T00:00:00Z',
+    updatedAt: '2026-11-25T00:00:00Z',
+    ...overrides,
+  };
 }
 
-describe('findLatestForMatching — formulation 5P là nguồn chân lý', () => {
-  it('trả formulation ĐÃ LƯU và điểm PHQ đã lưu', async () => {
-    const { service } = serviceWithRow({
-      id: 'ci-1',
-      clientId: 'client-1',
-      completedAt: '2026-11-25T00:00:00Z',
-      phq9Score: 12,
-      phq9Severity: 'moderate',
-      phq9Crisis: false,
-      intakeText: 'Lo âu',
-      formulation: JSON.stringify(FORMULATION),
+describe('hasCompleted — cần formulation hợp lệ và version tồn tại', () => {
+  it('true khi có formulation hợp lệ và version tồn tại', async () => {
+    const fake = fakeIntakeDb({
+      clientIntakes: [activeRow()],
+      intakeVersions: [VERSION],
     });
+    const service = new IntakeService(fake.db);
 
-    const result = await service.findLatestForMatching('client-1');
-
-    expect(result?.phq9Score).toBe(12);
-    expect(result?.intakeText).toBe('Lo âu');
-    expect(result?.formulation?.suggestedSpecialties).toEqual(['Lo âu']);
+    expect(await service.hasCompleted('client-1')).toBe(true);
   });
 
-  it('formulation vẫn là giá trị ĐÃ LƯU — không bị suy lại từ điểm PHQ', async () => {
-    const { service } = serviceWithRow({
-      id: 'ci-1',
-      clientId: 'client-1',
-      completedAt: '2026-11-25T00:00:00Z',
-      // Điểm 12 ⇒ mức 'moderate'. Nếu implementation suy lại mức độ từ điểm
-      // thì formulation sẽ đổi theo — ở đây phải giữ nguyên giá trị đã lưu.
-      phq9Score: 12,
-      phq9Severity: 'moderate',
-      phq9Crisis: false,
-      formulation: JSON.stringify({ ...FORMULATION, severity: 'severe' as const }),
+  it('false khi completedAt null', async () => {
+    const fake = fakeIntakeDb({
+      clientIntakes: [activeRow({ completedAt: null })],
+      intakeVersions: [VERSION],
     });
+    const service = new IntakeService(fake.db);
 
-    const result = await service.findLatestForMatching('client-1');
-
-    // Mức độ trong formulation là 'severe' (đã lưu), KHÔNG phải 'moderate' suy
-    // từ điểm PHQ-9.
-    expect(result?.formulation?.severity).toBe('severe');
+    expect(await service.hasCompleted('client-1')).toBe(false);
   });
 
-  it('intake không có điểm PHQ thì điểm là null, không phải 0', async () => {
-    const { service } = serviceWithRow({
-      id: 'ci-1',
-      clientId: 'client-1',
-      completedAt: '2026-11-25T00:00:00Z',
-      phq9Score: null,
-      phq9Severity: null,
-      phq9Crisis: false,
-      formulation: JSON.stringify(FORMULATION),
+  it('false khi formulation thiếu hoặc hỏng', async () => {
+    const fake = fakeIntakeDb({
+      clientIntakes: [activeRow({ formulation: '{"riskAssessment":{"level":"low"}}' })],
+      intakeVersions: [VERSION],
     });
+    const service = new IntakeService(fake.db);
+
+    expect(await service.hasCompleted('client-1')).toBe(false);
+  });
+
+  it('false khi versionId không trỏ tới version nào', async () => {
+    const fake = fakeIntakeDb({
+      clientIntakes: [activeRow({ versionId: 'iv-missing' })],
+      intakeVersions: [VERSION],
+    });
+    const service = new IntakeService(fake.db);
+
+    expect(await service.hasCompleted('client-1')).toBe(false);
+  });
+
+  it('false khi chưa có intake', async () => {
+    const fake = fakeIntakeDb();
+    const service = new IntakeService(fake.db);
+
+    expect(await service.hasCompleted('client-1')).toBe(false);
+  });
+});
+
+describe('findLatestForMatching', () => {
+  it('trả formulation đã lưu, không suy lại từ dữ liệu khác', async () => {
+    const fake = fakeIntakeDb({
+      clientIntakes: [activeRow()],
+      intakeVersions: [VERSION],
+    });
+    const service = new IntakeService(fake.db);
 
     const result = await service.findLatestForMatching('client-1');
 
-    expect(result?.phq9Score).toBeNull();
-    expect(result?.phq9Severity).toBeNull();
+    expect(result?.formulation).toEqual(FORMULATION);
+    expect(result?.versionId).toBe('iv-1');
   });
 
   it('chưa có intake thì trả null', async () => {
-    const { service } = serviceWithRow(null);
+    const fake = fakeIntakeDb();
+    const service = new IntakeService(fake.db);
 
     expect(await service.findLatestForMatching('client-1')).toBeNull();
   });
 
-  it('KHÔNG đọc bảng PHQ-9 — không có truy vấn nào cho điểm "mới hơn"', async () => {
-    const { service, select } = serviceWithRow({
-      id: 'ci-1',
-      clientId: 'client-1',
-      completedAt: '2026-11-25T00:00:00Z',
-      phq9Score: 12,
-      phq9Crisis: false,
-      formulation: JSON.stringify(FORMULATION),
+  it('bỏ qua dòng đã xoá mềm', async () => {
+    const fake = fakeIntakeDb({
+      clientIntakes: [activeRow({ deletedAt: '2026-12-01T00:00:00Z' })],
+      intakeVersions: [VERSION],
     });
+    const service = new IntakeService(fake.db);
 
-    await service.findLatestForMatching('client-1');
-
-    // Một lệnh đọc duy nhất — bảng `client_intakes`. Không có truy vấn nào
-    // tới `phq9_assessments`, nên không thể ghi đè formulation từ điểm PHQ.
-    expect(select).toHaveBeenCalledTimes(1);
+    expect(await service.findLatestForMatching('client-1')).toBeNull();
   });
 });

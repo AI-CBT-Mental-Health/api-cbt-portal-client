@@ -6,9 +6,8 @@
  *
  * ## Vì sao tách service (Pha 3)
  *
- * Route cũ chứa toàn bộ query + 2 hàm thuần (`severityDistribution`,
- * `buildPhqTrend`). Tách ra để 2 hàm thuần test được **không cần DB**, còn
- * query thì test bằng integration test thuần DB — không cần dựng Express.
+ * Route cũ chứa toàn bộ query. Tách ra để query test bằng integration test
+ * thuần DB — không cần dựng Express.
  *
  * ## 4 hành vi TypeORM phải giữ khi chuyển sang Drizzle
  *
@@ -22,13 +21,6 @@
  * **`IN ()` rỗng là SQL invalid** — `therapistDashboard` phải rẽ nhánh khi
  * counselor chưa có client nào, nếu không sẽ 500. Đây là nhánh mà route cũ
  * đã có (`clientIds.length > 0 ? … : []`) và dễ mất khi chuyển đổi.
- *
- * ## `clientSeverity` luôn đủ 5 khoá
- *
- * `severityDistribution` khởi tạo cả 5 mức trước khi đếm: FE lập biểu đồ 5
- * cột cố định, thiếu khoá (khi nhóm rỗng) là mất cột — không phải lỗi JS.
- * Ngược lại `sessions.byStatus` là **object thưa** (giống hệt `Object.fromEntries`
- * của bản TypeORM): nhóm rỗng thì không có key. Hai hàm này cố ý khác nhau.
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
@@ -42,21 +34,13 @@ import {
   clientProfiles,
   counselorProfiles,
   enrollments,
-  gad7Assessments,
   moodLogs,
-  phq9Assessments,
   platformStats,
   exercises,
   safetyPlans,
   therapySessions,
   users,
 } from '../../../database/drizzle/schema.js';
-import { SEVERITY_LABEL_VI, type Severity } from '../../../config/constants.js';
-
-/** 5 mức độ chuẩn — thứ tự cố định để FE không phải sắp xếp. */
-const SEVERITY_KEYS = ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'] as const;
-
-export type SeverityKey = (typeof SEVERITY_KEYS)[number];
 
 /** Khoảng thời gian của dashboard supervisor — biên bao hàm. */
 export interface SupervisorRange {
@@ -64,21 +48,6 @@ export interface SupervisorRange {
   from?: string;
   /** ISO — `<=`. */
   to?: string;
-}
-
-/** Row PHQ-9 tối thiểu để tính xu hướng. */
-export interface PhqTrendInput {
-  score: number;
-  assessedAt: string | null;
-  severity: string;
-}
-
-export interface PhqTrend {
-  latest: number | null;
-  latestSeverity: Severity | null;
-  changeFromFirst: number | null;
-  /** `null` = không đổi (khác hẳn `false` = xấu đi). */
-  improved: boolean | null;
 }
 
 export interface CounselorSummary {
@@ -97,8 +66,6 @@ export interface CounselorSummary {
 export interface ClientDashboardData {
   profile: ProfileRecord | null;
   counselor: CounselorSummary | null;
-  phq9History: PhqRecord[];
-  gad7History: Gad7Record[];
   counts: { moodLogs: number; pendingAlerts: number; activeEnrollments: number };
   safetyPlan: { completionPercent: number; updatedAt: string } | null;
 }
@@ -106,9 +73,6 @@ export interface ClientDashboardData {
 export interface TherapistClientRow {
   id: string;
   anonCode: string;
-  severity: string | null;
-  severityLabel: string | null;
-  phq9Score: number | null;
   totalSessions: number;
   lastSessionAt: string | null;
   status: string;
@@ -129,8 +93,6 @@ export interface SupervisorDashboardData {
     /** Object **thưa**: chỉ có key trạng thái thực sự tồn tại. */
     byStatus: Record<string, number>;
   };
-  /** Luôn đủ 5 khoá — xem `severityDistribution`. */
-  clientSeverity: Record<SeverityKey, number>;
   counselorsNeedingSupervision: number;
 }
 
@@ -142,35 +104,12 @@ interface ProfileRecord {
   gender: string | null;
   occupation: string | null;
   status: string;
-  phq9Score: number | null;
-  severity: string | null;
   lastSessionAt: string | null;
   totalSessions: number;
   anonCode: string;
   assignedCounselorId: string | null;
   createdAt: string;
   updatedAt: string;
-}
-
-interface PhqRecord {
-  id: string;
-  clientId: string;
-  score: number;
-  severity: string;
-  crisis: boolean;
-  sessionId: string | null;
-  assessedAt: string;
-  createdAt: string;
-}
-
-interface Gad7Record {
-  id: string;
-  clientId: string;
-  score: number;
-  severity: string;
-  sessionId: string | null;
-  assessedAt: string;
-  createdAt: string;
 }
 
 interface SessionRecord {
@@ -217,10 +156,8 @@ export class DashboardService {
   async clientDashboard(clientId: string): Promise<ClientDashboardData> {
     const profile = await this.getProfileByUserId(clientId);
 
-    const [phq9History, gad7History, moodCount, pendingAlerts, activeEnrollments, safetyPlan] =
+    const [moodCount, pendingAlerts, activeEnrollments, safetyPlan] =
       await Promise.all([
-        this.listPhq(clientId, 'desc'),
-        this.listGad(clientId, 'desc'),
         this.countBy(moodLogs, eq(moodLogs.clientId, clientId)),
         this.countBy(alerts, and(eq(alerts.clientId, clientId), eq(alerts.status, 'pending'))),
         this.countBy(
@@ -237,8 +174,6 @@ export class DashboardService {
     return {
       profile,
       counselor,
-      phq9History,
-      gad7History,
       counts: { moodLogs: moodCount, pendingAlerts, activeEnrollments },
       safetyPlan: safetyPlan
         ? { completionPercent: safetyPlan.completionPercent, updatedAt: safetyPlan.updatedAt }
@@ -313,23 +248,20 @@ export class DashboardService {
       byStatus[s.status] = (byStatus[s.status] ?? 0) + 1;
     }
 
-    const [clientCount, counselorCount, pendingAlerts, highAlerts, clientProfiles] =
-      await Promise.all([
-        this.countBy(users, and(eq(users.role, 'client'), isNull(users.deletedAt))),
-        this.countBy(users, and(eq(users.role, 'therapist'), isNull(users.deletedAt))),
-        this.countBy(alerts, and(eq(alerts.status, 'pending'), isNull(alerts.deletedAt))),
-        this.countBy(
-          alerts,
-          and(eq(alerts.status, 'pending'), eq(alerts.severity, 'high'), isNull(alerts.deletedAt)),
-        ),
-        this.listAllProfiles(),
-      ]);
+    const [clientCount, counselorCount, pendingAlerts, highAlerts] = await Promise.all([
+      this.countBy(users, and(eq(users.role, 'client'), isNull(users.deletedAt))),
+      this.countBy(users, and(eq(users.role, 'therapist'), isNull(users.deletedAt))),
+      this.countBy(alerts, and(eq(alerts.status, 'pending'), isNull(alerts.deletedAt))),
+      this.countBy(
+        alerts,
+        and(eq(alerts.status, 'pending'), eq(alerts.severity, 'high'), isNull(alerts.deletedAt)),
+      ),
+    ]);
 
     return {
       totals: { clients: clientCount, counselors: counselorCount },
       alerts: { pending: pendingAlerts, highSeverity: highAlerts },
       sessions: { inRange: sessionsInRange.length, byStatus },
-      clientSeverity: severityDistribution(clientProfiles.map((c) => ({ severity: c.severity }))),
       counselorsNeedingSupervision: counselorCount,
     };
   }
@@ -341,11 +273,8 @@ export class DashboardService {
    */
   async clientDetail(clientId: string): Promise<{
     profile: ProfileRecord | null;
-    phq9History: PhqRecord[];
-    gad7History: Gad7Record[];
     sessions: SessionRecord[];
     alerts: AlertRecord[];
-    trend: PhqTrend;
   }> {
     const users_ = await this.db
       .select({ id: users.id })
@@ -354,22 +283,16 @@ export class DashboardService {
       .where(and(eq(users.id, clientId), isNull(users.deletedAt)));
     if (users_.length === 0) throw AppError.notFound('client');
 
-    const [profile, phq9History, gad7History, sessions, alerts_] = await Promise.all([
+    const [profile, sessions, alerts_] = await Promise.all([
       this.getProfileByUserId(clientId),
-      this.listPhq(clientId, 'asc'),
-      this.listGad(clientId, 'asc'),
       this.listSessionsForClient(clientId),
       this.listAlertsForClient(clientId),
     ]);
 
     return {
       profile,
-      phq9History,
-      gad7History,
       sessions,
       alerts: alerts_,
-      // PHQ-9 đã sort tăng dần ⇒ phần tử đầu là lần đầu, cuối là mới nhất.
-      trend: buildPhqTrend(phq9History),
     };
   }
 
@@ -398,24 +321,12 @@ export class DashboardService {
     };
   }
 
-  /**
-   * Cohort dashboard: phân bố mức độ + thống kê quiz (supervisor/admin).
-   *
-   * `clientSeverity` đi qua cùng `severityDistribution` với dashboard
-   * supervisor → 5 khoá luôn đủ, kể cả khi nhóm rỗng.
-   */
+  /** Cohort dashboard: thống kê quiz cho supervisor/admin. */
   async cohorts(): Promise<{
-    clientSeverity: Record<SeverityKey, number>;
     assignments: { total: number; completed: number; inProgress: number; averageScore: number };
   }> {
-    const [profiles, assignments] = await Promise.all([
-      this.listAllProfiles(),
-      this.assignmentStats(),
-    ]);
-    return {
-      clientSeverity: severityDistribution(profiles.map((c) => ({ severity: c.severity }))),
-      assignments,
-    };
+    const assignments = await this.assignmentStats();
+    return { assignments };
   }
 
   /* -------------------------------------------------------------- internals */
@@ -443,10 +354,6 @@ export class DashboardService {
     return rows[0] ?? null;
   }
 
-  private async listAllProfiles(): Promise<ProfileRecord[]> {
-    return this.db.select().from(clientProfiles).where(isNull(clientProfiles.deletedAt));
-  }
-
   /** Client được giao, sort `updatedAt` **mới nhất trước**. */
   private async listAssignedClients(counselorId: string) {
     return this.db
@@ -456,26 +363,6 @@ export class DashboardService {
         and(eq(clientProfiles.assignedCounselorId, counselorId), isNull(clientProfiles.deletedAt)),
       )
       .orderBy(desc(clientProfiles.updatedAt));
-  }
-
-  private async listPhq(clientId: string, direction: 'asc' | 'desc'): Promise<PhqRecord[]> {
-    const order =
-      direction === 'asc' ? asc(phq9Assessments.assessedAt) : desc(phq9Assessments.assessedAt);
-    return this.db
-      .select()
-      .from(phq9Assessments)
-      .where(and(eq(phq9Assessments.clientId, clientId), isNull(phq9Assessments.deletedAt)))
-      .orderBy(order);
-  }
-
-  private async listGad(clientId: string, direction: 'asc' | 'desc'): Promise<Gad7Record[]> {
-    const order =
-      direction === 'asc' ? asc(gad7Assessments.assessedAt) : desc(gad7Assessments.assessedAt);
-    return this.db
-      .select()
-      .from(gad7Assessments)
-      .where(and(eq(gad7Assessments.clientId, clientId), isNull(gad7Assessments.deletedAt)))
-      .orderBy(order);
   }
 
   /** Kế hoạch an toàn đang hiệu lực. */
@@ -569,48 +456,6 @@ export class DashboardService {
 
 /* ------------------------------------------------------------------ helpers */
 
-/**
- * Phân bố 5 mức độ — **luôn đủ 5 khoá** (kể cả 0) vì FE vẽ biểu đồ 5 cột.
- *
- * Severity `null` hoặc ngoài danh sách (ghi tay vào DB) bị **bỏ qua** — không
- * tạo key mới, nếu không biểu đồ lệch.
- */
-export function severityDistribution(
-  rows: Array<{ severity: string | null }>,
-): Record<SeverityKey, number> {
-  const out = Object.fromEntries(SEVERITY_KEYS.map((k) => [k, 0])) as Record<SeverityKey, number>;
-  for (const row of rows) {
-    const key = row.severity as SeverityKey | null;
-    if (key && key in out) out[key] += 1;
-  }
-  return out;
-}
-
-/**
- * Xu hướng PHQ-9 so với lần đầu.
- *
- * @param phq - **phải sort tăng dần theo `assessedAt`**; hàm tin phần tử đầu là
- *   lần đầu và phần tử cuối là mới nhất.
- *
- * `improved = null` khi điểm **không đổi** — phân biệt với `false` (xấu đi).
- * Trả `false` cho case không đổi sẽ khiến biểu đồ vẽ mũi tên đi xuống oan.
- */
-export function buildPhqTrend(phq: PhqTrendInput[]): PhqTrend {
-  if (phq.length === 0) {
-    return { latest: null, latestSeverity: null, changeFromFirst: null, improved: null };
-  }
-  const first = phq[0]!;
-  const latest = phq[phq.length - 1]!;
-  const change = latest.score - first.score;
-  return {
-    latest: latest.score,
-    latestSeverity: latest.severity as Severity,
-    changeFromFirst: change,
-    // Điểm giảm = triệu chứng giảm. Âm = tốt hơn.
-    improved: change < 0 ? true : change > 0 ? false : null,
-  };
-}
-
 /** `ntext` chứa JSON → array. Nuốt lỗi parse (row hỏng không được sập endpoint). */
 function parseJsonArray<T>(raw: string | null): T[] | null {
   if (raw === null || raw === undefined || raw === '') return null;
@@ -626,12 +471,6 @@ function mapTherapistClient(row: typeof clientProfiles.$inferSelect): TherapistC
   return {
     id: row.userId,
     anonCode: row.anonCode,
-    severity: row.severity,
-    // Severity lạ (ghi tay trong DB) thì trả nguyên, không crash.
-    severityLabel: row.severity
-      ? (SEVERITY_LABEL_VI[row.severity as Severity] ?? row.severity)
-      : null,
-    phq9Score: row.phq9Score,
     totalSessions: row.totalSessions,
     lastSessionAt: row.lastSessionAt,
     status: row.status,

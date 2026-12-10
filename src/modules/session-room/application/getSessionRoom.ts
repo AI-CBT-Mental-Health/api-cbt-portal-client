@@ -2,7 +2,7 @@
  * getSessionRoom — aggregate data cho trang Phòng phiên của tham vấn viên.
  *
  * Gộp 1 buổi hẹn (therapy_sessions) + tiến trình lâm sàng của bệnh nhân
- * (PHQ-9, MoodLog, Exercise) + context chương trình điều trị (curriculum_sessions)
+ * (MoodLog, Exercise) + context chương trình điều trị (curriculum_sessions)
  * thành 1 payload duy nhất để giảm N+1 request từ FE.
  *
  * RBAC:
@@ -23,7 +23,6 @@ import {
   curriculumSessions,
   exercises,
   moodLogs,
-  phq9Assessments,
   therapySessions,
   users,
 } from '../../../database/drizzle/schema.js';
@@ -52,17 +51,6 @@ export interface SessionRoomPayload {
     clientName: string | null;
   };
   clientProgress: {
-    phq9Latest: {
-      score: number;
-      severity: string;
-      assessedAt: string;
-      crisis: boolean;
-    } | null;
-    phq9Trend: Array<{
-      assessedAt: string;
-      score: number;
-      severity: string;
-    }>;
     moodLogsRecent: Array<{
       loggedOn: string;
       mood: number;
@@ -99,7 +87,6 @@ export interface GetSessionRoomContext {
   };
 }
 
-const PHQ_TREND_LIMIT = 12;
 const MOOD_LOG_LIMIT = 14;
 const HOMEWORK_LIMIT = 10;
 
@@ -130,15 +117,7 @@ export async function getSessionRoom(
   const clientId = session.clientId;
 
   // 3. Aggregate — Promise.all để parallel.
-  const [phq9All, moodLogRows, exerciseRows, counselor, client] = await Promise.all([
-    clientId
-      ? db
-          .select()
-          .top(PHQ_TREND_LIMIT)
-          .from(phq9Assessments)
-          .where(and(eq(phq9Assessments.clientId, clientId), isNull(phq9Assessments.deletedAt)))
-          .orderBy(desc(phq9Assessments.assessedAt))
-      : Promise.resolve([]),
+  const [moodLogRows, exerciseRows, counselor, client] = await Promise.all([
     clientId
       ? db
           .select()
@@ -189,20 +168,6 @@ export async function getSessionRoom(
   const curriculumContext = curriculumRows[0] ?? null;
 
   // 5. Build payload.
-  const phq9Trend = phq9All.map((p) => ({
-    assessedAt: p.assessedAt,
-    score: p.score,
-    severity: p.severity,
-  }));
-  const phq9Latest = phq9All[0]
-    ? {
-        score: phq9All[0].score,
-        severity: phq9All[0].severity,
-        assessedAt: phq9All[0].assessedAt,
-        crisis: Boolean(phq9All[0].crisis),
-      }
-    : null;
-
   return {
     session: {
       id: session.id,
@@ -225,8 +190,6 @@ export async function getSessionRoom(
         : null,
     },
     clientProgress: {
-      phq9Latest,
-      phq9Trend,
       moodLogsRecent: moodLogRows.map((m) => ({
         loggedOn: m.loggedOn,
         mood: m.mood,
@@ -258,25 +221,8 @@ export async function getSessionRoom(
   };
 }
 
-/**
- * Pure helper — sort + slice PHQ-9 theo `assessedAt` ASC để FE dễ vẽ chart.
- * Export để test thuần (không cần DB).
- */
-export function shapePhqTrend(
-  assessments: ReadonlyArray<{ assessedAt: Date; score: number; severity: string }>,
-): Array<{ assessedAt: string; score: number; severity: string }> {
-  return [...assessments]
-    .sort((a, b) => a.assessedAt.getTime() - b.assessedAt.getTime())
-    .map((a) => ({
-      assessedAt: a.assessedAt.toISOString(),
-      score: a.score,
-      severity: a.severity,
-    }));
-}
-
 /** Re-export cho test. */
 export const TEST_LIMITS = {
-  PHQ_TREND_LIMIT,
   MOOD_LOG_LIMIT,
   HOMEWORK_LIMIT,
 } as const;

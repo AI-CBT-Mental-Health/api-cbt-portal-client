@@ -72,19 +72,6 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
     values: ['active', 'inactive', 'locked'],
   },
   {
-    table: 'client_profiles',
-    constraint: 'CK_client_profiles_sev',
-    column: 'severity',
-    values: ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'],
-    nullable: true,
-  },
-  {
-    table: 'phq9_assessments',
-    constraint: 'CK_phq9_sev',
-    column: 'severity',
-    values: ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'],
-  },
-  {
     table: 'alerts',
     constraint: 'CK_al_sev',
     column: 'severity',
@@ -142,18 +129,24 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
   },
   {
     table: 'client_intakes',
-    constraint: 'CK_ci_phq9_sev',
-    column: 'phq9_severity',
-    values: ['minimal', 'mild', 'moderate', 'moderately-severe', 'severe'],
-    nullable: true,
-  },
-  {
-    table: 'client_intakes',
     constraint: 'CK_ci_safety_answer',
     column: 'safety_answer',
     // Luồng 5P: client tự trả lời về nguy cơ tự hại.
     values: ['no', 'yes', 'unsure'],
     nullable: true,
+  },
+  {
+    table: 'intake_versions',
+    constraint: 'CK_intake_versions_safety',
+    column: 'safety_answer',
+    // Bản lịch sử bất biến: mỗi version luôn có câu trả lời an toàn.
+    values: ['no', 'yes', 'unsure'],
+  },
+  {
+    table: 'recommendation_runs',
+    constraint: 'CK_recommendation_runs_status',
+    column: 'status',
+    values: ['ready', 'no_match', 'failed', 'superseded'],
   },
   {
     table: 'suicide_risk_assessments',
@@ -276,52 +269,16 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
 ] as const;
 
 /**
- * 16 ràng buộc miền số — biểu thức SQL Server dùng nguyên văn.
+ * Ràng buộc miền số còn hiệu lực — biểu thức SQL Server dùng nguyên văn.
  *
  * Giữ dạng biểu thức (không tách min/max) vì có ràng buộc ghép nhiều cột
  * (`CK_tr_mood`).
  */
 export const RANGE_CHECKS: readonly RangeCheck[] = [
   {
-    table: 'phq9_assessments',
-    constraint: 'CK_phq9_score',
-    expression: 'score >= 0 AND score <= 27',
-  },
-  {
-    table: 'client_intakes',
-    constraint: 'CK_ci_phq9_score',
-    // NULLABLE từ luồng 5P: không làm PHQ-9 thì không có điểm (không ghi 0).
-    expression: 'phq9_score IS NULL OR (phq9_score >= 0 AND phq9_score <= 27)',
-  },
-  {
-    table: 'client_intakes',
-    constraint: 'CK_ci_gad7_score',
-    expression: 'gad7_score IS NULL OR (gad7_score >= 0 AND gad7_score <= 21)',
-  },
-  {
-    table: 'phq9_responses',
-    constraint: 'CK_pr_qnum',
-    expression: 'question_number >= 1 AND question_number <= 9',
-  },
-  {
-    table: 'phq9_responses',
-    constraint: 'CK_pr_value',
-    expression: 'value >= 0 AND value <= 3',
-  },
-  {
-    table: 'gad7_assessments',
-    constraint: 'CK_gad7_score',
-    expression: 'score >= 0 AND score <= 21',
-  },
-  {
-    table: 'gad7_responses',
-    constraint: 'CK_gr_qnum',
-    expression: 'question_number >= 1 AND question_number <= 7',
-  },
-  {
-    table: 'gad7_responses',
-    constraint: 'CK_gr_value',
-    expression: 'value >= 0 AND value <= 3',
+    table: 'recommendation_choices',
+    constraint: 'CK_recommendation_choices_rank',
+    expression: 'rank >= 1 AND rank <= 3',
   },
   {
     table: 'behavioral_activations',

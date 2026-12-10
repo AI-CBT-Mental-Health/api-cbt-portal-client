@@ -4,6 +4,10 @@
  * Server là nguồn chân lý: formulation do AI sinh, không có đường nào để
  * client gửi sẵn kết luận lâm sàng hay điểm số. Formulation fail → 503
  * rõ ràng, KHÔNG lưu dữ liệu và KHÔNG fallback về 0.
+ *
+ * Payload chỉ nhận `intakeText`, `safetyAnswer`, `consent` (và mục tiêu/hoàn
+ * cảnh của wizard). `ageGroup` KHÔNG đến từ body: server đọc hồ sơ client,
+ * thiếu dữ kiện thì để trống thay vì suy đoán.
  */
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
@@ -18,6 +22,9 @@ const mocks = vi.hoisted(() => ({
   findForReview: vi.fn(),
   formulateCase: vi.fn(),
   cacheInvalidate: vi.fn(),
+  /** Hồ sơ client đọc từ DB (null = không có hồ sơ). */
+  profileAge: null as number | null,
+  hasProfile: true,
   /** `assigned_counselor_id` của client — dùng để kiểm tra phạm vi phụ trách. */
   assignedCounselorId: 'therapist-own',
   role: 'client',
@@ -60,8 +67,8 @@ vi.mock('../../src/modules/ai/application/formulateCase.js', () => ({
 }));
 
 /**
- * DB giả lập cho route review: route tra `client_profiles.assigned_counselor_id`
- * để biết client có thuộc phạm vi phụ trách của therapist hay không.
+ * DB giả lập: route đọc `client_profiles` để lấy tuổi (ageGroup) và
+ * `assigned_counselor_id` (phạm vi therapist).
  */
 const dbMock = vi.hoisted(() => ({
   select: vi.fn(),
@@ -73,7 +80,12 @@ const dbMock = vi.hoisted(() => ({
 vi.mock('../../src/database/db.js', () => ({}));
 
 vi.mock('../../src/database/drizzle/schema.js', () => ({
-  clientProfiles: { userId: 'user_id', assignedCounselorId: 'assigned_counselor_id' },
+  clientProfiles: {
+    userId: 'user_id',
+    age: 'age',
+    assignedCounselorId: 'assigned_counselor_id',
+    deletedAt: 'deleted_at',
+  },
 }));
 
 const app = express();
@@ -98,47 +110,45 @@ const VALID_BODY = {
   consent: true,
   intakeText: 'Mình mệt mỏi lâu rồi, ngủ không được.',
   safetyAnswer: 'no',
-  ageGroup: 'adult',
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.role = 'client';
   mocks.assignedCounselorId = 'therapist-own';
+  mocks.profileAge = null;
+  mocks.hasProfile = true;
   mocks.formulateCase.mockResolvedValue(FORMULATION);
   mocks.submit.mockResolvedValue({ id: 'ci-1', clientId: 'client-own', formulation: FORMULATION });
   mocks.findByClientId.mockResolvedValue(null);
   mocks.findForReview.mockResolvedValue({ id: 'ci-1', clientId: 'other' });
 
-  // Chuỗi query cho route review — trả về hồ sơ client với bác sĩ phụ trách.
-  // Khớp đúng thứ tự Drizzle: `select().top(1).from(table).where(cond)`.
-  // Đọc `assignedCounselorId` lúc QUERY (không lúc setup) để test đổi được
-  // giá trị giữa các case.
+  // Chuỗi query Drizzle: `select({...}).top(1).from(table).where(cond)`.
+  // Đọc giá trị lúc QUERY để test đổi được giữa các case.
   dbMock.select.mockReturnValue({
     top: () => ({
       from: () => ({
         where: () =>
-          Promise.resolve([{ assignedCounselorId: mocks.assignedCounselorId }]),
+          Promise.resolve(
+            mocks.hasProfile
+              ? [{ age: mocks.profileAge, assignedCounselorId: mocks.assignedCounselorId }]
+              : [],
+          ),
       }),
     }),
   });
 });
 
 describe('POST /intake — hợp đồng 5P', () => {
-  it('nhận narrative + consent + safetyAnswer + ageGroup và gọi AI server-side', async () => {
+  it('nhận intakeText + safetyAnswer + consent và gọi AI server-side', async () => {
     const response = await request(app).post('/intake').send(VALID_BODY);
 
     expect(response.status).toBe(201);
     expect(mocks.formulateCase).toHaveBeenCalledWith(
-      {
+      expect.objectContaining({
         intakeText: VALID_BODY.intakeText,
-        broadGoal: null,
-        operationalGoals: null,
-        lifestyle: null,
-        suitability: null,
-        ageGroup: 'adult',
         safetyAnswer: 'no',
-      },
+      }),
       { userId: 'client-own' },
     );
     expect(mocks.submit).toHaveBeenCalledTimes(1);
@@ -149,7 +159,13 @@ describe('POST /intake — hợp đồng 5P', () => {
       .post('/intake')
       .send({ ...VALID_BODY, phq9Score: 0, answers: { q1: 0 }, formulation: FORMULATION });
 
-    // `.strict()` chặn payload lạ → 422, chứ không phải "bỏ qua field lạ".
+    expect(response.status).toBe(422);
+    expect(mocks.formulateCase).not.toHaveBeenCalled();
+  });
+
+  it('từ chối ageGroup trong body (không tin client tự khai nhóm tuổi)', async () => {
+    const response = await request(app).post('/intake').send({ ...VALID_BODY, ageGroup: 'adult' });
+
     expect(response.status).toBe(422);
     expect(mocks.formulateCase).not.toHaveBeenCalled();
   });
@@ -189,21 +205,22 @@ describe('POST /intake — hợp đồng 5P', () => {
     expect(mocks.formulateCase).not.toHaveBeenCalled();
   });
 
-  it('ageGroup ngoài enum thì bị từ chối', async () => {
-    const response = await request(app)
-      .post('/intake')
-      .send({ ...VALID_BODY, ageGroup: 'alien' });
-
-    expect(response.status).toBe(422);
-    expect(mocks.formulateCase).not.toHaveBeenCalled();
-  });
-
-  it('AI không trả formulation thì trả 503 và KHÔNG lưu gì', async () => {
+  it('AI fail thì trả 503 và KHÔNG lưu gì', async () => {
     mocks.formulateCase.mockResolvedValue(null);
 
     const response = await request(app).post('/intake').send(VALID_BODY);
 
     expect(response.status).toBe(503);
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.cacheInvalidate).not.toHaveBeenCalled();
+  });
+
+  it('AI throw thì cũng KHÔNG lưu gì', async () => {
+    mocks.formulateCase.mockRejectedValue(new Error('boom'));
+
+    const response = await request(app).post('/intake').send(VALID_BODY);
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
     expect(mocks.submit).not.toHaveBeenCalled();
   });
 
@@ -213,8 +230,8 @@ describe('POST /intake — hợp đồng 5P', () => {
     expect(response.body.intake.formulation).toEqual(FORMULATION);
   });
 
-  it('truyền mục tiêu và hoàn cảnh sang AI khi client gửi kèm', async () => {
-    await request(app)
+  it('từ chối mục tiêu/hoàn cảnh của luồng cũ (không còn trong payload)', async () => {
+    const response = await request(app)
       .post('/intake')
       .send({
         ...VALID_BODY,
@@ -224,15 +241,8 @@ describe('POST /intake — hợp đồng 5P', () => {
         suitability: 'Động lực: 4/5',
       });
 
-    expect(mocks.formulateCase).toHaveBeenCalledWith(
-      expect.objectContaining({
-        broadGoal: 'ngủ ngon',
-        operationalGoals: 'A\nB',
-        lifestyle: 'Ngủ: kém',
-        suitability: 'Động lực: 4/5',
-      }),
-      expect.objectContaining({ userId: 'client-own' }),
-    );
+    expect(response.status).toBe(422);
+    expect(mocks.formulateCase).not.toHaveBeenCalled();
   });
 
   it('chỉ client mới được nộp intake', async () => {
@@ -241,6 +251,74 @@ describe('POST /intake — hợp đồng 5P', () => {
 
     expect(response.status).toBe(403);
     expect(mocks.formulateCase).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /intake — ageGroup lấy từ hồ sơ đáng tin, không suy đoán', () => {
+  it('hồ sơ có tuổi 16 → adolescent', async () => {
+    mocks.profileAge = 16;
+
+    await request(app).post('/intake').send(VALID_BODY);
+
+    expect(mocks.formulateCase).toHaveBeenCalledWith(
+      expect.objectContaining({ ageGroup: 'adolescent' }),
+      expect.anything(),
+    );
+  });
+
+  it('hồ sơ có tuổi 30 → adult', async () => {
+    mocks.profileAge = 30;
+
+    await request(app).post('/intake').send(VALID_BODY);
+
+    expect(mocks.formulateCase).toHaveBeenCalledWith(
+      expect.objectContaining({ ageGroup: 'adult' }),
+      expect.anything(),
+    );
+  });
+
+  it('hồ sơ có tuổi 65 → older', async () => {
+    mocks.profileAge = 65;
+
+    await request(app).post('/intake').send(VALID_BODY);
+
+    expect(mocks.formulateCase).toHaveBeenCalledWith(
+      expect.objectContaining({ ageGroup: 'older' }),
+      expect.anything(),
+    );
+  });
+
+  it('hồ sơ không có tuổi → undefined (unknown), không suy đoán', async () => {
+    mocks.profileAge = null;
+
+    await request(app).post('/intake').send(VALID_BODY);
+
+    expect(mocks.formulateCase).toHaveBeenCalledWith(
+      expect.objectContaining({ ageGroup: undefined }),
+      expect.anything(),
+    );
+  });
+
+  it('không có hồ sơ → undefined (unknown)', async () => {
+    mocks.hasProfile = false;
+
+    await request(app).post('/intake').send(VALID_BODY);
+
+    expect(mocks.formulateCase).toHaveBeenCalledWith(
+      expect.objectContaining({ ageGroup: undefined }),
+      expect.anything(),
+    );
+  });
+
+  it('lưu ageGroup lấy từ hồ sơ đáng tin vào version intake', async () => {
+    mocks.profileAge = 16;
+
+    await request(app).post('/intake').send(VALID_BODY);
+
+    expect(mocks.submit).toHaveBeenCalledWith(
+      'client-own',
+      expect.objectContaining({ ageGroup: 'adolescent' }),
+    );
   });
 });
 
@@ -255,7 +333,7 @@ describe('GET /intake/clients/:clientId — phạm vi phụ trách', () => {
     expect(mocks.findForReview).toHaveBeenCalledWith('client-other');
   });
 
-  it('therapist KHÔNG đọc được intake của client không thuộc phạm vi phụ trách', async () => {
+  it('therapist KHÔNG đọc được intake ngoài phạm vi phụ trách', async () => {
     mocks.role = 'therapist';
     mocks.assignedCounselorId = 'therapist-khác';
 

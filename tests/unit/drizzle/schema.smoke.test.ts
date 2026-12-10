@@ -12,7 +12,7 @@ import {
   relations,
   users,
   refreshTokens,
-  phq9Assessments,
+  intakeVersions,
   alerts,
   ENUM_CHECKS_FOR_PHASE_1,
   ENUM_CHECKS,
@@ -46,19 +46,16 @@ const EXPECTED_TABLES = [
   'exercises',
   'exposureHierarchies',
   'faq',
-  'gad7Assessments',
-  'gad7Responses',
   'handoutDefinitions',
   'handoutSubmissions',
   'homeVideos',
   'howItWorks',
+  'intakeVersions',
   'maintenancePlans',
   'moodLogs',
   'notificationLogs',
   'notificationPreferences',
   'partners',
-  'phq9Assessments',
-  'phq9Responses',
   'platformStats',
   'problemLists',
   'problemSolvingRecords',
@@ -67,6 +64,8 @@ const EXPECTED_TABLES = [
   'quizQuestions',
   'quizzes',
   'rateLimitSettings',
+  'recommendationChoices',
+  'recommendationRuns',
   'recurringRules',
   'refreshTokens',
   'relaxationPracticeLogs',
@@ -102,7 +101,7 @@ describe('drizzle/schema compile + shape', () => {
   });
 
   it('mỗi bảng có cột `id` nvarchar PK', () => {
-    for (const t of [users, refreshTokens, phq9Assessments, alerts] as const) {
+    for (const t of [users, refreshTokens, intakeVersions, alerts] as const) {
       const idCol = t.id;
       expect(idCol).toBeDefined();
       expect(idCol.name).toBe('id');

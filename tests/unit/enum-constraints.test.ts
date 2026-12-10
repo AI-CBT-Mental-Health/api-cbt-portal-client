@@ -87,8 +87,9 @@ const TABLE_SOURCE_FILES: Record<string, string> = {
   exercises: 'exercises.ts',
   handoutSubmissions: 'handouts.ts',
   alerts: 'alerts.ts',
-  phq9Assessments: 'assessments.ts',
-  gad7Assessments: 'assessments.ts',
+  intakeVersions: 'assessments.ts',
+  recommendationRuns: 'assessments.ts',
+  recommendationChoices: 'assessments.ts',
   suicideRiskAssessments: 'assessments.ts',
   safetyPlans: 'assessments.ts',
 };

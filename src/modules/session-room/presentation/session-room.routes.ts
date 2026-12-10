@@ -149,7 +149,6 @@ export function createSessionRoomRouter(db: Db): Router {
         metadata: {
           viewerRole: user.role,
           hasCurriculumContext: payload.curriculumContext !== null,
-          phq9AssessmentsCount: payload.clientProgress.phq9Trend.length,
         },
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],

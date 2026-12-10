@@ -6,9 +6,6 @@ import {
 
 export interface RecommendationIntake {
   completedAt: string | null;
-  phq9Score?: number | null;
-  gad7Score?: number | null;
-  phq9Crisis?: boolean;
   formulation?: CaseFormulation | null;
   intakeText: string | null;
   ageGroup: string | null;
@@ -28,7 +25,7 @@ export interface RecommendationResult<T> {
   specialtyNeeded: string[];
 }
 
-function supportsIntake(c: MatchableCounselor, intake: RecommendationIntake): boolean {
+export function supportsIntake(c: MatchableCounselor, intake: RecommendationIntake): boolean {
   const formulation = intake.formulation!;
   // Unknown safety requires a clinician equipped to clarify it; it is never
   // interpreted as evidence of safety or as a reason to refuse care.

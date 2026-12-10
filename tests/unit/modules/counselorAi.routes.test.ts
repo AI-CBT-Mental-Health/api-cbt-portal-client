@@ -53,6 +53,20 @@ vi.mock('../../../src/modules/counselors/application/CounselorsService.js', () =
 }));
 vi.mock('../../../src/modules/ai/application/aiService.js', () => ({ selectCounselors: mocks.ai }));
 
+const FORMULATION = {
+  presentingProblems: ['Lo âu kéo dài'],
+  predisposingFactors: [],
+  precipitatingFactors: [],
+  perpetuatingFactors: [],
+  protectiveFactors: ['Có gia đình hỗ trợ'],
+  cbtHypothesis: 'Suy nghĩ thảm họa hóa duy trì lo âu.',
+  riskAssessment: { level: 'low', rationale: 'Không ghi nhận ý tưởng tự hại.', immediateDanger: false },
+  suggestedSpecialties: ['Lo âu'],
+  suggestedPopulations: ['adults'],
+  severity: 'moderate',
+  missingInformation: [],
+};
+
 const app = express();
 app.use('/counselors', createCounselorsRouter({} as Db));
 beforeEach(() => {
@@ -62,9 +76,7 @@ beforeEach(() => {
   mocks.role = 'client';
   mocks.intake.mockResolvedValue({
     completedAt: '2026-11-26',
-    phq9Score: 12,
-    gad7Score: 5,
-    phq9Crisis: false,
+    formulation: FORMULATION,
     intakeText: 'Lo âu',
     ageGroup: 'adult',
   });
@@ -86,10 +98,10 @@ beforeEach(() => {
 });
 describe('GET counselors/match/ai integration through router', () => {
   it('uses stored intake and own client ID, removes declined profiles before AI', async () => {
-    const response = await request(app).get('/counselors/match/ai?clientId=other&phq9Score=0');
+    const response = await request(app).get('/counselors/match/ai?clientId=other');
     expect(response.status).toBe(200);
     expect(mocks.intake).toHaveBeenCalledWith('client-own');
-    expect(mocks.ai.mock.calls[0]?.[0].intake.phq9Score).toBe(12);
+    expect(mocks.ai.mock.calls[0]?.[0].intake.formulation).toEqual(FORMULATION);
     expect(mocks.ai.mock.calls[0]?.[0].counselors.map((c: { id: string }) => c.id)).toEqual([
       't-1',
       't-2',
@@ -164,19 +176,16 @@ describe('GET counselors/match/ai integration through router', () => {
     await request(app).get('/counselors/match/ai');
     mocks.intake.mockResolvedValue({
       completedAt: '2026-11-26',
-      phq9Score: 3,
-      gad7Score: 0,
-      phq9Crisis: false,
+      formulation: { ...FORMULATION, severity: 'mild' },
       intakeText: 'Đã ổn hơn',
       ageGroup: 'adult',
-      assessmentId: 'new-phq9',
     });
     mocks.ai.mockResolvedValue({
       suggestedSpecialties: ['Tự chăm sóc'],
       recommendations: [{ counselorId: 't-1', explanation: 'Phù hợp với đánh giá mới.' }],
     });
     const response = await request(app).get('/counselors/match/ai');
-    expect(mocks.ai.mock.calls[1]?.[0].intake.phq9Score).toBe(3);
+    expect(mocks.ai.mock.calls[1]?.[0].intake.formulation.severity).toBe('mild');
     expect(response.body.counselors[0].id).toBe('t-1');
   });
 

@@ -26,7 +26,6 @@ const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const detectSchema = z.object({
   text: z.string().min(1).max(10_000),
   location: z.string().max(255).optional(),
-  phq9Score: z.coerce.number().int().min(0).max(27).optional(),
 });
 
 const savePlanSchema = z.object({
@@ -82,7 +81,6 @@ export function createCrisisRouter(db: Db): Router {
         actorId: req.user?.id ?? null,
         actorRole: req.user?.role,
         location: body.location,
-        phq9Score: body.phq9Score,
       });
 
       if (result.alertId) {

@@ -27,14 +27,11 @@ import {
   exercises,
   enrollments,
   exposureHierarchies,
-  gad7Assessments,
-  gad7Responses,
+  intakeVersions,
   maintenancePlans,
   moodLogs,
   notificationLogs,
   notificationPreferences,
-  phq9Assessments,
-  phq9Responses,
   problemLists,
   problemSolvingRecords,
   relaxationPracticeLogs,
@@ -63,6 +60,23 @@ function resolveCounselorId(counselorId: string, counselors: CounselorFixture[])
 }
 
 const DAY_MS = 86_400_000;
+
+/** Formulation 5P tối thiểu, hợp lệ — dùng cho dữ liệu demo intake. */
+function seedFormulation() {
+  return {
+    presentingProblems: ['Lo âu và khó ngủ kéo dài'],
+    predisposingFactors: ['Tiền sử căng thẳng trong gia đình'],
+    precipitatingFactors: ['Áp lực công việc gần đây'],
+    perpetuatingFactors: ['Né tránh tình huống gây lo'],
+    protectiveFactors: ['Có hỗ trợ gia đình', 'Duy trì vận động'],
+    cbtHypothesis: 'Suy nghĩ thảm họa hóa làm tăng lo âu và né tránh.',
+    riskAssessment: { level: 'low', rationale: 'Không ghi nhận ý tưởng tự hại.', immediateDanger: false },
+    suggestedSpecialties: ['CBT'],
+    suggestedPopulations: ['adults'],
+    severity: 'moderate',
+    missingInformation: [],
+  };
+}
 
 /**
  * Dịch ngày buổi trị liệu về quanh THỜI ĐIỂM SEED.
@@ -97,8 +111,6 @@ interface ClientFixture {
   occupation: string;
   status: string;
   assignedCounselorId: string;
-  phq9Score: number;
-  severity: string;
   totalSessions: number;
   anonCode: string;
 }
@@ -269,8 +281,6 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
       gender: client.gender,
       occupation: client.occupation,
       status: client.status,
-      phq9Score: client.phq9Score,
-      severity: client.severity.replace('_', '-'),
       // Buổi gần nhất đã hoàn thành — dashboard/sắp xếp "lâu chưa gặp" dùng cột này.
       lastSessionAt: sessions.some(
         (session) => session.clientId === client.id && session.status === 'completed',
@@ -409,59 +419,6 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         updatedAt: timestamp,
       })),
     );
-
-  const existingAssessments = await db.select({ id: phq9Assessments.id }).from(phq9Assessments);
-  if (!existingAssessments.length) {
-    await db.insert(phq9Assessments).values(
-      clients.map((client) => ({
-        id: `phq9-${client.id}`,
-        clientId: seedUserId(`seed-user-${client.id}`),
-        score: client.phq9Score,
-        severity: client.severity.replace('_', '-'),
-        crisis: false,
-        assessedAt: daysAgo(timestamp, 5) + 'T14:00:00.000Z',
-        assessedBy: resolveCounselorId(client.assignedCounselorId, counselors),
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      })),
-    );
-    await db.insert(phq9Responses).values(
-      clients.flatMap((client) =>
-        Array.from({ length: 9 }, (_, index) => ({
-          id: `phq9-${client.id}-r${index + 1}`,
-          assessmentId: `phq9-${client.id}`,
-          questionNumber: index + 1,
-          value: index < client.phq9Score % 9 ? 2 : index < 3 ? 1 : 0,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        })),
-      ),
-    );
-    await db.insert(gad7Assessments).values(
-      clients.map((client) => ({
-        id: `gad7-${client.id}`,
-        clientId: seedUserId(`seed-user-${client.id}`),
-        score: Math.min(21, Math.max(3, client.phq9Score - 1)),
-        severity: 'moderate',
-        assessedAt: daysAgo(timestamp, 5) + 'T14:10:00.000Z',
-        assessedBy: resolveCounselorId(client.assignedCounselorId, counselors),
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      })),
-    );
-    await db.insert(gad7Responses).values(
-      clients.flatMap((client) =>
-        Array.from({ length: 7 }, (_, index) => ({
-          id: `gad7-${client.id}-r${index + 1}`,
-          assessmentId: `gad7-${client.id}`,
-          questionNumber: index + 1,
-          value: index < 2 ? 2 : 1,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        })),
-      ),
-    );
-  }
 
   const existingClinical = await db.select({ id: thoughtRecords.id }).from(thoughtRecords);
   if (!existingClinical.length) {
@@ -790,8 +747,8 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         counselorId: seedUserId('seed-t-001'),
         severity: 'medium',
         type: 'clinical_review',
-        title: 'Cần rà soát tiến triển PHQ-9',
-        description: 'Điểm PHQ-9 còn ở mức trung bình nặng.',
+        title: 'Cần rà soát tiến triển lâm sàng',
+        description: 'Mức độ nghiêm trọng trong formulation vẫn ở mức trung bình nặng.',
         triggeredAt: timestamp,
         status: 'acknowledged',
         assignedTo: seedUserId('seed-t-001'),
@@ -806,7 +763,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         counselorId: seedUserId('seed-t-005'),
         severity: 'high',
         type: 'crisis',
-        title: 'Điểm PHQ-9 tăng nhanh trong 2 tuần',
+        title: 'Dấu hiệu nguy cơ tăng nhanh trong 2 tuần',
         description: 'Cần giám sát viên liên hệ và đánh giá nguy cơ trong 24 giờ.',
         triggeredAt: timestamp,
         status: 'pending',
@@ -836,7 +793,7 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         counselorId: seedUserId('seed-t-001'),
         severity: 'medium',
         type: 'clinical_review',
-        title: 'Điểm PHQ-9 chưa cải thiện sau 3 buổi',
+        title: 'Chưa cải thiện sau 3 buổi',
         description: 'Cân nhắc điều chỉnh kế hoạch trị liệu và bổ sung bài tập.',
         triggeredAt: timestamp,
         status: 'pending',
@@ -878,20 +835,32 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
         updatedAt: timestamp,
       })),
     ]);
+  if (!(await db.select({ id: intakeVersions.id }).from(intakeVersions)).length)
+    await db.insert(intakeVersions).values(
+      clients.map((client) => ({
+        id: `intake-version-${client.id}`,
+        clientId: seedUserId(`seed-user-${client.id}`),
+        intakeText: 'Muốn cải thiện sức khỏe tinh thần và thói quen hằng ngày.',
+        safetyAnswer: 'no',
+        consentRecordedAt: timestamp,
+        // `intake_versions.formulation` NOT NULL → luôn có chuỗi JSON hợp lệ.
+        formulation: JSON.stringify(seedFormulation()),
+        ageGroup: 'adult',
+        completedAt: timestamp,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })),
+    );
   if (!(await db.select({ id: clientIntakes.id }).from(clientIntakes)).length)
     await db.insert(clientIntakes).values(
       clients.map((client) => ({
         id: `intake-${client.id}`,
         clientId: seedUserId(`seed-user-${client.id}`),
-        phq9Score: client.phq9Score,
-        phq9Severity: client.severity.replace('_', '-'),
-        phq9Crisis: false,
-        gad7Score: 10,
+        versionId: `intake-version-${client.id}`,
         intakeText: 'Muốn cải thiện sức khỏe tinh thần và thói quen hằng ngày.',
-        broadGoal: 'Tăng khả năng tự quản lý cảm xúc.',
-        operationalGoals: json(['Ngủ đều', 'Giảm né tránh']),
-        lifestyle: json({ sleep: '6-7h' }),
-        suitability: json({ telehealth: true }),
+        safetyAnswer: 'no',
+        consentRecordedAt: timestamp,
+        formulation: json(seedFormulation()),
         ageGroup: 'adult',
         completedAt: timestamp,
         createdAt: timestamp,
@@ -989,7 +958,6 @@ export async function seedDomain(db: Db): Promise<Record<string, number>> {
     clientProfiles: clientRows.length,
     therapySessions: sessions.length,
     moods: moods.length,
-    phq9Assessments: clients.length,
     exercises: clients.length * 3,
     chatThreads: 4,
     supervisionThreads: supervisionThreadIds.length,

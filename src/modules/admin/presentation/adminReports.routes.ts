@@ -3,15 +3,14 @@
  *
  * Endpoint tổng hợp các chỉ số cho trang `/admin/reports` và
  * `/supervisor/reports` (supervisor dùng chung payload mở rộng):
- *   - KPIs (admin): tổng users, tăng trưởng 6 tháng, crisis alerts 30 ngày, PHQ-9 TB.
+ *   - KPIs (admin): tổng users, tăng trưởng 6 tháng, crisis alerts 30 ngày.
  *   - KPIs (supervisor, Phase 7): totalSessions30d, avgSessionDurationMin,
- *     homeworkCompletionPct, phq9ImprovementPct.
+ *     homeworkCompletionPct.
  *   - growth6m: số user mới theo tháng (6 tháng gần nhất) — admin.
  *   - weeklySessions: số phiên theo ngày trong tuần T2-CN — supervisor.
- *   - phq9Distribution: phân bố điểm PHQ-9 theo 5 band chuẩn Provider Guide.
- *   - curriculumCompletion: tỉ lệ hoàn thành + avgImprovement theo curriculum.
+ *   - curriculumCompletion: tỉ lệ hoàn thành theo curriculum.
  *
- * Không tạo bảng mới — tính trực tiếp từ `users`, `alerts`, `phq9_assessments`,
+ * Không tạo bảng mới — tính trực tiếp từ `users`, `alerts`,
  * `enrollments`, `treatment_curricula`, `therapy_sessions`, `handout_submissions`.
  * Logic ở controller là pure aggregate SQL (COUNT/SUM/AVG/GROUP BY) nên safe với
  * dữ liệu rỗng.
@@ -39,21 +38,12 @@ import { Router } from 'express';
 import { and, count, eq, gte, isNull, lte, sql as rawSql } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 // Chỉ import bảng dùng cho **query builder**; các aggregate raw SQL tự viết
-// tên bảng trong chuỗi SQL (xem `PHQ9_RANKED_CTE` và các `db.execute`).
-import { alerts, enrollments, users } from '../../../database/drizzle/schema.js';
+// tên bảng trong chuỗi SQL.
+import { alerts, users } from '../../../database/drizzle/schema.js';
 import { rawRows } from '../../../database/drizzle/mssqlResult.js';
 import { asyncHandler } from '../../../core/http/validate.js';
 import { cachedRead } from '../../../core/cache/index.js';
 import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
-
-/** Khoảng PHQ-9 — chuẩn Provider Guide p.59 (PHQ9_BANDS trong config/constants.ts). */
-const PHQ9_BUCKETS = [
-  { key: '0-4', min: 0, max: 4, label: '0–4 (không đáng kể)' },
-  { key: '5-9', min: 5, max: 9, label: '5–9 (nhẹ)' },
-  { key: '10-14', min: 10, max: 14, label: '10–14 (trung bình)' },
-  { key: '15-19', min: 15, max: 19, label: '15–19 (trung bình nặng)' },
-  { key: '20-27', min: 20, max: 27, label: '20–27 (nặng)' },
-] as const;
 
 /** Cửa sổ KPI "trong 30 ngày gần nhất" cho supervisor. */
 const SUPERVISOR_WINDOW_DAYS = 30;
@@ -68,33 +58,6 @@ const WEEKDAY_ORDER: ReadonlyArray<{ day: string; label: string; weekday: number
   { day: 'T7', label: 'T7', weekday: 6 },
   { day: 'CN', label: 'CN', weekday: 7 },
 ];
-
-/**
- * CTE chung: đánh số assessment của từng client theo `assessed_at` để lấy
- * assessment đầu (`rn_first = 1`) và cuối (`rn_last = 1`).
- *
- * Gộp vào 1 hằng số vì **2** aggregate dùng y hệt — trước đây copy-paste 3 lần
- * (lần thứ 3 chỉ khác điều kiện cuối), rất dễ lệch khi sửa.
- *
- * `WHERE deleted_at IS NULL` là **bổ sung so với bản TypeORM** (bản cũ quên):
- * assessment đã soft-delete không được tính vào chỉ số lâm sàng.
- */
-const PHQ9_RANKED_CTE = rawSql`
-  WITH ranked AS (
-    SELECT client_id, score, assessed_at,
-      ROW_NUMBER() OVER (PARTITION BY client_id ORDER BY assessed_at ASC)  AS rn_first,
-      ROW_NUMBER() OVER (PARTITION BY client_id ORDER BY assessed_at DESC) AS rn_last
-    FROM phq9_assessments
-    WHERE deleted_at IS NULL
-  )
-`;
-
-/** Shape row trả về từ các CTE PHQ-9 (first/last theo client). */
-interface Phq9FirstLastRow {
-  client_id: string;
-  first_score: number | string;
-  last_score: number | string;
-}
 
 /** Shape row aggregate session trong cửa sổ supervisor. */
 interface SessionAggRow {
@@ -116,28 +79,6 @@ interface CurriculumRow {
   completed: number | string | null;
 }
 
-/**
- * Trung bình % cải thiện `(first - last) / first * 100` trên danh sách row.
- *
- * `first_score <= 0` bị loại để tránh chia 0. Trả `null` khi không row nào đủ
- * điều kiện — caller tự quyết định fallback (`0` cho cả 2 call-site).
- */
-function averageImprovementPct(rows: Phq9FirstLastRow[]): number | null {
-  let totalPct = 0;
-  let counted = 0;
-  for (const row of rows) {
-    const first = Number(row.first_score);
-    const last = Number(row.last_score);
-    if (!Number.isFinite(first) || first <= 0) continue;
-    const pct = ((first - last) / first) * 100;
-    if (Number.isFinite(pct)) {
-      totalPct += pct;
-      counted += 1;
-    }
-  }
-  return counted > 0 ? totalPct / counted : null;
-}
-
 /** 0h00 (ISO) của tuần chứa `now`, Monday-first. */
 function weekStartIso(now: Date): string {
   const weekStart = new Date(now);
@@ -155,19 +96,6 @@ function weekEndIso(now: Date): string {
   return weekEnd.toISOString();
 }
 
-/** Gom danh sách `clientId` theo `curriculumId` từ rows enrollment. */
-function groupClientsByCurriculum(
-  rows: Array<{ curriculumId: string; clientId: string }>,
-): Map<string, string[]> {
-  const map = new Map<string, string[]>();
-  for (const row of rows) {
-    const list = map.get(row.curriculumId) ?? [];
-    list.push(row.clientId);
-    map.set(row.curriculumId, list);
-  }
-  return map;
-}
-
 export function createAdminReportsRouter(db: Db): Router {
   const router = Router();
 
@@ -177,9 +105,9 @@ export function createAdminReportsRouter(db: Db): Router {
    * Toàn bộ aggregate chạy song song qua `Promise.all`. Trả về các section
    * rỗng (count=0, mảng []) khi thiếu data — FE xử lý empty case.
    *
-   * Phase 7 (mở rộng): thêm `weeklySessions` và 4 KPI supervisor-only
-   * (`totalSessions30d`, `avgSessionDurationMin`, `homeworkCompletionPct`,
-   * `phq9ImprovementPct`), cùng `avgImprovement` trong `curriculumCompletion`.
+   * Phase 7 (mở rộng): thêm `weeklySessions` và 3 KPI supervisor-only
+   * (`totalSessions30d`, `avgSessionDurationMin`, `homeworkCompletionPct`),
+   * cùng `avgImprovement` trong `curriculumCompletion`.
    * AdminReportsPage chỉ đọc phần cũ — supervisor-specific field là superset
    * không break compatibility.
    */
@@ -210,13 +138,10 @@ export function createAdminReportsRouter(db: Db): Router {
             previousUserRows,
             crisisAlertRows,
             monthlyRaw,
-            latestScores,
             curriculumRows,
             sessionAgg,
             weeklyRaw,
             homeworkAgg,
-            phqFirstLast,
-            enrollmentClients,
           ] = await Promise.all([
             // 1. KPI: tổng user (chưa soft-delete).
             db.select({ n: count() }).from(users).where(isNull(users.deletedAt)),
@@ -262,17 +187,7 @@ export function createAdminReportsRouter(db: Db): Router {
           WHERE created_at >= ${sixMonthsAgo.toISOString()} AND deleted_at IS NULL
           GROUP BY YEAR(created_at), MONTH(created_at)`),
 
-            // 5. PHQ-9 distribution: điểm của assessment **mới nhất** mỗi client.
-            db.execute(rawSql`
-          WITH ranked AS (
-            SELECT client_id, score,
-              ROW_NUMBER() OVER (PARTITION BY client_id ORDER BY assessed_at DESC) AS rn
-            FROM phq9_assessments
-            WHERE deleted_at IS NULL
-          )
-          SELECT score FROM ranked WHERE rn = 1`),
-
-            // 6. Curriculum completion: GROUP BY curriculum, đếm enrolled + completed.
+            // 5. Curriculum completion: GROUP BY curriculum, đếm enrolled + completed.
             //    Lưu ý: bảng `enrollments` KHÔNG có cột completed_at —
             //    completed = status='completed'.
             db.execute(rawSql`
@@ -289,7 +204,7 @@ export function createAdminReportsRouter(db: Db): Router {
            GROUP BY c.id, c.title
            ORDER BY c.title ASC`),
 
-            // 7. totalSessions30d + avgSessionDurationMin.
+            // 6. totalSessions30d + avgSessionDurationMin.
             db.execute(rawSql`
           SELECT
               COUNT(*)                       AS total,
@@ -298,7 +213,7 @@ export function createAdminReportsRouter(db: Db): Router {
            WHERE scheduled_at >= ${supervisorWindowStart.toISOString()}
              AND deleted_at IS NULL`),
 
-            // 8. weeklySessions: COUNT(*) GROUP BY DATEPART(WEEKDAY, scheduled_at)
+            // 7. weeklySessions: COUNT(*) GROUP BY DATEPART(WEEKDAY, scheduled_at)
             //    trong tuần hiện tại (Monday → Sunday).
             db.execute(rawSql`
           SELECT DATEPART(WEEKDAY, scheduled_at) AS weekday, COUNT(*) AS value
@@ -307,7 +222,7 @@ export function createAdminReportsRouter(db: Db): Router {
              AND deleted_at IS NULL
            GROUP BY DATEPART(WEEKDAY, scheduled_at)`),
 
-            // 9. homeworkCompletionPct: tỉ lệ handout_submissions có status
+            // 8. homeworkCompletionPct: tỉ lệ handout_submissions có status
             //    'submitted' hoặc 'reviewed' trong 30 ngày gần nhất. Dựa trên
             //    `updated_at` làm proxy thời điểm hoàn thành (soft-update timestamp).
             db.execute(rawSql`
@@ -316,24 +231,6 @@ export function createAdminReportsRouter(db: Db): Router {
               SUM(CASE WHEN status IN ('submitted', 'reviewed') THEN 1 ELSE 0 END) AS done
            FROM handout_submissions
            WHERE updated_at >= ${supervisorWindowStart.toISOString()} AND deleted_at IS NULL`),
-
-            // 10. PHQ-9 first/last theo client — dùng cho `phq9ImprovementAvg` (điểm
-            //     tuyệt đối) VÀ `phq9ImprovementPct` (% cải thiện) VÀ
-            //     `avgImprovement` của từng curriculum.
-            db.execute(rawSql`${PHQ9_RANKED_CTE}
-          SELECT first.client_id,
-            CAST(first.score AS FLOAT) AS first_score,
-            CAST(last.score  AS FLOAT) AS last_score
-          FROM ranked first
-          JOIN ranked last ON first.client_id = last.client_id
-          WHERE first.rn_first = 1 AND last.rn_last = 1
-            AND first.client_id = last.client_id`),
-
-            // 11. Client ↔ curriculum để tính avgImprovement theo curriculum.
-            db
-              .select({ curriculumId: enrollments.curriculumId, clientId: enrollments.clientId })
-              .from(enrollments)
-              .where(isNull(enrollments.deletedAt)),
           ]);
 
           // ── 1–3: KPI đơn giản ──────────────────────────────────────────────
@@ -350,23 +247,7 @@ export function createAdminReportsRouter(db: Db): Router {
                 : 0
               : Math.round(((recentCount - previousCount) / previousCount) * 100);
 
-          // ── 4: phq9ImprovementAvg (điểm tuyệt đối) ───────────────────────────
-          const firstLastRows = rawRows<Phq9FirstLastRow>(phqFirstLast);
-          let phq9ImprovementAvg = 0;
-          if (firstLastRows.length > 0) {
-            let totalAbs = 0;
-            let countedAbs = 0;
-            for (const row of firstLastRows) {
-              const first = Number(row.first_score);
-              const last = Number(row.last_score);
-              if (!Number.isFinite(first) || !Number.isFinite(last)) continue;
-              totalAbs += first - last;
-              countedAbs += 1;
-            }
-            phq9ImprovementAvg = countedAbs > 0 ? Math.round((totalAbs / countedAbs) * 10) / 10 : 0;
-          }
-
-          // ── 5: growth6m (đệm đủ 6 tháng) ────────────────────────────────────
+          // ── 4: growth6m (đệm đủ 6 tháng) ────────────────────────────────────
           const monthValueMap = new Map<string, number>();
           for (const row of rawRows<{ y: number; m: number; value: number | string }>(monthlyRaw)) {
             const mNum = Number(row.m);
@@ -401,36 +282,7 @@ export function createAdminReportsRouter(db: Db): Router {
             });
           }
 
-          // ── 6: phq9Distribution ───────────────────────────────────────────────
-          const latestScoreRows = rawRows<{ score: number | string }>(latestScores);
-          const totalAssessments = latestScoreRows.length;
-          const phq9Distribution = PHQ9_BUCKETS.map((bucket) => {
-            const cnt = latestScoreRows.filter((row) => {
-              const s = Number(row.score);
-              return Number.isFinite(s) && s >= bucket.min && s <= bucket.max;
-            }).length;
-            const percent = totalAssessments === 0 ? 0 : Math.round((cnt / totalAssessments) * 100);
-            return { bucket: bucket.label, count: cnt, percent };
-          });
-
-          // ── 7: curriculumCompletion (+ avgImprovement) ───────────────────────
-          // Bản TypeORM chạy 1 query raw SQL **riêng cho từng curriculum** để tính
-          // avgImprovement (N+1). Ở đây dùng chung 1 bảng `firstLastRows` đã tải
-          // ở bước 10 → kết quả giống hệt, chỉ 1 vòng I/O.
-          const clientsByCurriculum = groupClientsByCurriculum(enrollmentClients);
-          const curriculumImprovementMap = new Map<string, number>();
-          for (const [cid, clientIds] of clientsByCurriculum.entries()) {
-            const firstLastByClient = new Map<string, Phq9FirstLastRow>();
-            for (const row of firstLastRows) firstLastByClient.set(row.client_id, row);
-            const rowsForCurriculum: Phq9FirstLastRow[] = [];
-            for (const clientId of clientIds) {
-              const row = firstLastByClient.get(clientId);
-              if (row) rowsForCurriculum.push(row);
-            }
-            const avgPct = averageImprovementPct(rowsForCurriculum);
-            curriculumImprovementMap.set(cid, avgPct === null ? 0 : Math.round(avgPct));
-          }
-
+          // ── 5: curriculumCompletion ──────────────────────────────────────────
           const curriculumCompletion = rawRows<CurriculumRow>(curriculumRows).map((row) => {
             const enrolled = Number(row.enrolled);
             const completed = Number(row.completed ?? 0);
@@ -441,11 +293,10 @@ export function createAdminReportsRouter(db: Db): Router {
               enrolled,
               completed,
               rate,
-              avgImprovement: curriculumImprovementMap.get(row.curriculum_id) ?? 0,
             };
           });
 
-          // ── 8: weeklySessions ────────────────────────────────────────────────
+          // ── 6: weeklySessions ────────────────────────────────────────────────
           // Map SQL SERVER DATEPART WEEKDAY (default: 1=Sun, 7=Sat) về Monday-first
           // (1=Mon). Phụ thuộc `@@DATEFIRST`; đa số cài mặc định US English = 7.
           // Công thức: sqlWd 1 (Sun) → 7; 2 (Mon) → 1; …; 7 (Sat) → 6.
@@ -463,7 +314,7 @@ export function createAdminReportsRouter(db: Db): Router {
               value: weekdayValueMap.get(w.weekday) ?? 0,
             }));
 
-          // ── 9: totalSessions30d + avgSessionDurationMin ──────────────────────
+          // ── 7: totalSessions30d + avgSessionDurationMin ──────────────────────
           const sessionAggRow = rawRows<SessionAggRow>(sessionAgg)[0];
           const totalSessions30d = Number(sessionAggRow?.total ?? 0);
           const avgDurationRaw = Number(sessionAggRow?.avg_duration ?? 0);
@@ -471,33 +322,24 @@ export function createAdminReportsRouter(db: Db): Router {
             ? Math.round(avgDurationRaw)
             : 0;
 
-          // ── 10: homeworkCompletionPct ────────────────────────────────────────
+          // ── 8: homeworkCompletionPct ─────────────────────────────────────────
           const homeworkRow = rawRows<HomeworkAggRow>(homeworkAgg)[0];
           const homeworkTotal = Number(homeworkRow?.total ?? 0);
           const homeworkDone = Number(homeworkRow?.done ?? 0);
           const homeworkCompletionPct =
             homeworkTotal === 0 ? 0 : Math.round((homeworkDone / homeworkTotal) * 100);
 
-          // ── 11: phq9ImprovementPct ───────────────────────────────────────────
-          const avgPct = averageImprovementPct(firstLastRows);
-          const phq9ImprovementPct = avgPct === null ? 0 : Math.round(avgPct);
-
           return {
             kpis: {
-              // Admin (giữ nguyên — AdminReportsPage không đổi)
               totalUsers,
               growthPct6m,
               crisisAlerts30d,
-              phq9ImprovementAvg,
-              // Supervisor (Phase 7 — superset, không break AdminReportsPage)
               totalSessions30d,
               avgSessionDurationMin,
               homeworkCompletionPct,
-              phq9ImprovementPct,
             },
             growth6m,
             weeklySessions,
-            phq9Distribution,
             curriculumCompletion,
           };
         },

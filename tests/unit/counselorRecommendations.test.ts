@@ -18,9 +18,6 @@ const formulation: CaseFormulation = {
 
 const intake = {
   completedAt: '2026-11-26',
-  phq9Score: 12,
-  gad7Score: 8,
-  phq9Crisis: false,
   intakeText: 'Tôi lo âu',
   ageGroup: 'adult',
   formulation,
@@ -103,14 +100,15 @@ describe('AI counselor recommendations', () => {
     expect(result.counselors).toHaveLength(1);
     expect(result.otherCounselors).toHaveLength(4);
   });
-  it('uses the 5P needs and not PHQ/GAD scores to determine capacity', async () => {
-    const ai = vi.fn().mockResolvedValue({ ...output, recommendations: [] });
-    await recommendCounselors(
+  it('returns no match when 5P severity exceeds every counselor capacity', async () => {
+    const ai = vi.fn();
+    const result = await recommendCounselors(
       counselors.map((c) => ({ ...c, maxSeverity: 'moderate' })),
-      { ...intake, phq9Score: 27, gad7Score: 21 },
+      { ...intake, formulation: { ...formulation, severity: 'severe' } },
       ai,
     );
-    expect(ai).toHaveBeenCalledOnce();
+    expect(result.status).toBe('no_match');
+    expect(ai).not.toHaveBeenCalled();
   });
   it('requires a formulation for legacy intakes without falling back to scores', async () => {
     const ai = vi.fn();

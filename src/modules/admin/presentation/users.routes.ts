@@ -3,9 +3,8 @@
  *
  * Endpoint `GET /api/v1/admin/users` trả về danh sách user theo role để admin
  * / supervisor quản lý toàn bộ tài khoản (client, therapist, supervisor,
- * admin). Kèm theo phq9_score + severity + hard_block của client (JOIN
- * `client_profiles`) để hỗ trợ lọc "high-risk" / "hard-block" ở FE
- * (AdminUsersPage).
+ * admin). Kèm theo thông tin counselor được gán của client (JOIN
+ * `client_profiles`).
  *
  * Lưu ý phân quyền:
  *  - Chỉ admin + supervisor mới được xem full list (bao gồm email).
@@ -17,7 +16,6 @@
  * Ba thứ query builder không diễn đạt trực tiếp:
  *  - `TOP (n)` — MSSQL không nhận placeholder ở vị trí này (đã validate số
  *    nguyên [1, 200] ở zod).
- *  - `CASE WHEN … END` cho `hardBlock` (so sánh `phq9_score >= 15`).
  *  - `LIKE … ESCAPE '\\'` — Drizzle không có API `ESCAPE`.
  *
  * Tham số chuyển từ `@0`, `@1` (TypeORM) sang `${}` interpolation của Drizzle —
@@ -42,7 +40,6 @@ import { requireAuth, roleGuard } from '../../auth/presentation/middleware.js';
  */
 const querySchema = z.object({
   page: z.coerce.number().int().min(1).max(1000000).default(1),
-  risk: z.enum(['highrisk', 'hardblock']).optional(),
   role: z.enum(['client', 'therapist', 'supervisor', 'admin']).optional(),
   search: z.string().trim().min(1).max(255).optional(),
   limit: z.preprocess(
@@ -62,9 +59,6 @@ interface AdminUserRow {
   role: string;
   status: string;
   createdAt: string;
-  phq9Score: number | null;
-  severity: string | null;
-  hardBlock: boolean | number | null;
   assignedCounselorId: string | null;
 }
 
@@ -90,11 +84,6 @@ export function createAdminUsersRouter(db: Db): Router {
       // Bản TypeORM dùng `@${params.length}` — ở đây dùng fragment `sql` của
       // Drizzle để driver tự sinh tên param, khỏi phải đếm thủ công.
       const conditions: SQL[] = [sql`u.deleted_at IS NULL`];
-      if (q.risk)
-        conditions.push(
-          sql`u.role = 'client' AND cp.phq9_score >= ${q.risk === 'hardblock' ? 15 : 10}`,
-        );
-
       if (q.role) conditions.push(sql`u.role = ${q.role}`);
 
       // Search full_name hoac email — MSSQL dung LIKE khong phan biet
@@ -115,13 +104,6 @@ export function createAdminUsersRouter(db: Db): Router {
           u.role,
           u.status,
           u.created_at AS createdAt,
-          cp.phq9_score AS phq9Score,
-          cp.severity,
-          CASE
-            WHEN u.role <> 'client' THEN CAST(0 AS BIT)
-            WHEN cp.phq9_score >= 15 THEN CAST(1 AS BIT)
-            ELSE CAST(0 AS BIT)
-          END AS hardBlock,
           cp.assigned_counselor_id AS assignedCounselorId
         FROM users u
         LEFT JOIN client_profiles cp ON cp.user_id = u.id
@@ -135,12 +117,7 @@ export function createAdminUsersRouter(db: Db): Router {
         ),
       );
 
-      const rows = rawRows<AdminUserRow>(result).map((u) => ({
-        ...u,
-        // Driver `mssql` trả `BIT` dạng `boolean` sau map, nhưng raw SQL có thể
-        // trả `0`/`1` — chuẩn hoá về boolean để FE không phải tự parse.
-        hardBlock: Boolean(u.hardBlock),
-      }));
+      const rows = rawRows<AdminUserRow>(result);
 
       // Therapist email được mask vì viewer không phải staff. Ở route này cả
       // admin/supervisor đều staff nên chỉ mask khi caller không phải staff

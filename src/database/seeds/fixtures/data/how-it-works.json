@@ -14,8 +14,8 @@
       "step": 2,
       "icon": "clipboard-list",
       "duration": "5 phút",
-      "title": "Làm bài đánh giá PHQ-9",
-      "description": "Trả lời 9 câu hỏi chuẩn quốc tế để hiểu rõ tình trạng. Hoàn toàn ẩn danh và bảo mật.",
+      "title": "Làm bài đánh giá ban đầu",
+      "description": "Chia sẻ câu chuyện của bạn để chuyên gia hiểu rõ tình trạng theo mô hình 5P. Hoàn toàn ẩn danh và bảo mật.",
       "cta": { "label": "Xem trước bài đánh giá", "href": "/about" }
     },
     {

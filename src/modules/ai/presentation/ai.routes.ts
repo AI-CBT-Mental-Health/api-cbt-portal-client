@@ -54,7 +54,6 @@ function sanitizeManagementKeys(value: unknown): unknown {
 
 const crisisDetectSchema = z.object({
   text: z.string().min(1).max(10_000),
-  phq9Score: z.coerce.number().int().min(0).max(27).optional(),
 });
 
 const chatAnalyzeSchema = z.object({
@@ -78,7 +77,7 @@ const thoughtRecordSchema = z.object({
 
 const matchingSchema = z.object({
   intakeText: z.string().min(1).max(5_000),
-  phq9Score: z.coerce.number().int().min(0).max(27).optional(),
+  severity: z.string().max(32).optional(),
   ageGroup: z.string().max(40).optional(),
   crisisFlag: z.boolean().optional(),
 });
@@ -226,7 +225,7 @@ export function createAiRouter(): Router {
       try {
         const body = req.body as z.infer<typeof crisisDetectSchema>;
         const result = await detectCrisisLlm(
-          { text: body.text, context: { phq9Score: body.phq9Score } },
+          { text: body.text },
           { userId: req.user?.id },
         );
         res.json({ result });
@@ -301,7 +300,7 @@ export function createAiRouter(): Router {
         const result = await suggestMatching(
           {
             intakeText: body.intakeText,
-            phq9Score: body.phq9Score,
+            severity: body.severity,
             ageGroup: body.ageGroup,
             crisisFlag: body.crisisFlag,
           },

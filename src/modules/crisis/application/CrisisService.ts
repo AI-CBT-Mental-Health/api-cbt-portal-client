@@ -206,14 +206,13 @@ export class CrisisService {
    */
   async detect(
     text: string,
-    options: CrisisActor & { location?: string; phq9Score?: number } = {},
+    options: CrisisActor & { location?: string } = {},
   ): Promise<CrisisDetection> {
     const hotlines = (await this.listHotlines()) as Hotline[];
 
     const result = detectCrisis(text, {
       hotlines,
       location: options.location,
-      phq9Score: options.phq9Score,
     });
 
     if (result.severity === 'high' || result.severity === 'medium') {

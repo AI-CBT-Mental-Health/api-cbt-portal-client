@@ -27,9 +27,9 @@ import { type Db } from '../../../database/db.js';
 import { rowsAffected } from '../../../database/drizzle/mssqlResult.js';
 import {
   alerts,
-  clientIntakes,
   clientProfiles,
   connectionRequests,
+  intakeVersions,
   users,
 } from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -65,6 +65,18 @@ import {
 import { logger } from '../../../core/logger/logger.js';
 import { ChatService } from '../../chat/domain/chatService.js';
 import { cacheInvalidate } from '../../../core/cache/index.js';
+import { IntakeService } from '../../intake/application/IntakeService.js';
+import { CounselorsService } from '../../counselors/application/CounselorsService.js';
+import { RecommendationHistoryService } from '../../matching/application/RecommendationHistoryService.js';
+import {
+  hasNewerIntake,
+  isLegacySource,
+  normalizePageLimit,
+  supportsIntake,
+  validateRecommendationSource,
+  type MatchableCounselorLike,
+} from '../domain/recommendationSource.js';
+import type { CaseFormulation } from '../../intake/domain/caseFormulation.js';
 
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 const CLIENT_ONLY = roleGuard('client');
@@ -72,6 +84,18 @@ const TRIAGE = roleGuard('supervisor', 'admin');
 
 const createSchema = z.object({
   counselorId: z.string().min(1).max(64),
+  /**
+   * Lượt gợi ý đã sinh ra lựa chọn counselor này.
+   *
+   * Bắt buộc: yêu cầu kết nối phải truy vết được về đúng intake version và
+   * đúng lựa chọn của AI mà client đã thấy, thay vì tin counselorId trần.
+   */
+  recommendationRunId: z.string().min(1).max(64),
+  /**
+   * Phiên bản đánh giá mà client đang xem lúc sinh gợi ý. Bắt buộc để yêu cầu
+   * không bị gắn nhầm sang một bản intake mới hơn.
+   */
+  intakeVersionId: z.string().min(1).max(64),
   message: z.string().max(1000).nullable().optional(),
   proposedAt: z.coerce.date().nullable().optional(),
 });
@@ -100,9 +124,32 @@ const supervisorApproveSchema = z.object({
  * Co `suggestedCounselorId` → tao request moi `origin='supervisor'`,
  * `status='awaiting_client'`, cho client xac nhan.
  */
-const supervisorRejectSchema = z.object({
-  reason: z.string().min(1, 'Vui lòng nhập lý do').max(1000),
-  suggestedCounselorId: z.string().min(1).max(64).optional(),
+const supervisorRejectSchema = z
+  .object({
+    reason: z.string().min(1, 'Vui lòng nhập lý do').max(1000),
+    suggestedCounselorId: z.string().min(1).max(64).optional(),
+    /**
+     * Lượt gợi ý chứa lựa chọn tham vấn viên được đề xuất.
+     *
+     * Tùy chọn cho yêu cầu legacy, nhưng BẮT BUỘC khi có `suggestedCounselorId`:
+     * đề xuất phải là một lựa chọn có thật trong lịch sử, không phải id tự do.
+     */
+    recommendationRunId: z.string().min(1).max(64).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.suggestedCounselorId && !value.recommendationRunId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['recommendationRunId'],
+        message: 'Cần recommendationRunId khi đề xuất tham vấn viên khác',
+      });
+    }
+  });
+
+/** Query của `GET /connection-requests/:id/recommendations`. */
+const recommendationHistoryQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
 });
 
 const idParamSchema = z.object({
@@ -218,6 +265,115 @@ export function createConnectionRequestsRouter(db: Db): Router {
   };
 
   /**
+   * Kiểm chứng một lựa chọn tham vấn viên có nguồn gốc thật trong lịch sử gợi ý
+   * AI của ĐÚNG client, ĐÚNG phiên bản đánh giá, và còn phù hợp hiện tại.
+   *
+   * `requireCurrent` true (tạo yêu cầu mới): lượt gợi ý phải đang hiện hành.
+   * `requireCurrent` false (duyệt/đề xuất một lựa chọn lịch sử): chấp nhận lượt
+   * cũ nhưng vẫn đối chiếu formulation HIỆN TẠI bằng `supportsIntake` để không
+   * gán một tham vấn viên không còn đủ năng lực.
+   */
+  const assertRecommendationSource = async (
+    target: Db,
+    input: {
+      clientId: string;
+      counselorId: string;
+      recommendationRunId: string;
+      intakeVersionId?: string | null;
+      requireCurrent: boolean;
+    },
+  ): Promise<{ runId: string; intakeVersionId: string }> => {
+    const { run, choice } = await new RecommendationHistoryService(target).findChoice({
+      clientId: input.clientId,
+      recommendationRunId: input.recommendationRunId,
+      intakeVersionId: input.intakeVersionId ?? undefined,
+      counselorId: input.counselorId,
+      requireCurrent: input.requireCurrent,
+    });
+
+    const current = await new IntakeService(target, { mode: 'review' }).findLatestForMatching(
+      input.clientId,
+    );
+    const sourceErr = validateRecommendationSource({
+      clientId: input.clientId,
+      counselorId: input.counselorId,
+      intakeVersionId: input.intakeVersionId,
+      recommendationRunId: input.recommendationRunId,
+      run,
+      choice,
+      currentIntakeVersionId: current?.versionId ?? null,
+      requireCurrent: input.requireCurrent,
+    });
+    if (sourceErr) throw new AppError(ERROR_CODES.CONFLICT, sourceErr);
+
+    const counselor = await new CounselorsService(target).findByUserOrProfileId(input.counselorId);
+    if (
+      !counselor ||
+      !supportsIntake(counselor as unknown as MatchableCounselorLike, {
+        formulation: current?.formulation ?? null,
+        ageGroup: current?.ageGroup ?? null,
+      })
+    ) {
+      throw new AppError(
+        ERROR_CODES.CONFLICT,
+        'Tham vấn viên không còn phù hợp với đánh giá hiện tại của khách hàng',
+      );
+    }
+
+    return { runId: run.id, intakeVersionId: run.intakeVersionId };
+  };
+
+  /**
+   * Tham vấn viên phải tồn tại, đúng vai trò và tài khoản đang hoạt động.
+   *
+   * Dùng cho yêu cầu legacy (không có `recommendationRunId` để đối chiếu với
+   * lịch sử gợi ý), và cho lần tạo yêu cầu mới.
+   */
+  const assertActiveTherapist = async (
+    therapistId: string,
+    resource = 'tham vấn viên',
+  ): Promise<void> => {
+    const rows = await db
+      .select({ id: users.id, role: users.role, status: users.status })
+      .top(1)
+      .from(users)
+      .where(and(eq(users.id, therapistId), isNull(users.deletedAt)));
+    const found = rows[0];
+    if (!found || found.role !== 'therapist') throw AppError.notFound(resource);
+    if (found.status !== 'active') {
+      throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE, `${resource} hiện không hoạt động`);
+    }
+  };
+
+  /**
+   * Kiểm tra lại tư cách của tham vấn viên ngay trước khi gán cho client.
+   *
+   * - Yêu cầu CÓ nguồn gốc (`recommendationRunId`): đối chiếu lại lịch sử gợi ý
+   *   với `currentOnly: false` — lựa chọn phải có thật trong lượt gợi ý đó,
+   *   đồng thời service kiểm tra chủ sở hữu, phiên bản đánh giá và tư cách hiện
+   *   tại của tham vấn viên.
+   * - Yêu cầu legacy (không có run): chỉ kiểm tra tài khoản đang hoạt động.
+   */
+  const recheckTherapistForAssignment = async (request: {
+    clientId: string;
+    counselorId: string;
+    recommendationRunId: string | null;
+    intakeVersionId?: string | null;
+  }): Promise<void> => {
+    if (!request.recommendationRunId) {
+      await assertActiveTherapist(request.counselorId);
+      return;
+    }
+    await assertRecommendationSource(db, {
+      clientId: request.clientId,
+      counselorId: request.counselorId,
+      recommendationRunId: request.recommendationRunId,
+      intakeVersionId: request.intakeVersionId ?? null,
+      requireCurrent: false,
+    });
+  };
+
+  /**
    * Xoá cache ranking của client khi trạng thái yêu cầu kết nối đổi.
    *
    * Vì sao cần: `GET /counselors/match/ranked` cache kết quả 5 phút và
@@ -264,16 +420,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const body = req.body as z.infer<typeof createSchema>;
       const clientId = req.user!.id;
 
-      // Counselor ton tai + role=therapist?
-      const counselorRows = await db
-        .select({ id: users.id, role: users.role })
-        .top(1)
-        .from(users)
-        .where(and(eq(users.id, body.counselorId), isNull(users.deletedAt)));
-      const counselor = counselorRows[0];
-      if (!counselor || counselor.role !== 'therapist') {
-        throw AppError.notFound('counselor');
-      }
+      // Counselor ton tai + role=therapist + tai khoan dang hoat dong?
+      await assertActiveTherapist(body.counselorId, 'counselor');
 
       const { id, now } = await db.transaction(
         async (tx) => {
@@ -321,6 +469,17 @@ export function createConnectionRequestsRouter(db: Db): Router {
             throw new AppError(ERROR_CODES.CONFLICT, validationMsg);
           }
 
+          // Lựa chọn phải thuộc lượt gợi ý của ĐÚNG client, ĐÚNG phiên bản đánh
+          // giá client gửi kèm, và tham vấn viên vẫn còn đủ năng lực phục vụ.
+          // Chạy trong transaction để run/version ghi xuống cùng lúc với yêu cầu.
+          const { intakeVersionId } = await assertRecommendationSource(tx as unknown as Db, {
+            clientId,
+            counselorId: body.counselorId,
+            recommendationRunId: body.recommendationRunId,
+            intakeVersionId: body.intakeVersionId,
+            requireCurrent: true,
+          });
+
           const id = generateConnectionRequestId();
           const now = new Date().toISOString();
           await tx.insert(connectionRequests).values({
@@ -333,6 +492,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
             respondedAt: null,
             declineReason: null,
             sessionId: null,
+            recommendationRunId: body.recommendationRunId,
+            intakeVersionId,
             createdAt: now,
             updatedAt: now,
           });
@@ -627,19 +788,44 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const hasMore = rows.length > q.limit;
       const pageRows = hasMore ? rows.slice(0, q.limit) : rows;
 
-      // Lay intake cho cac client trong danh sach — 1 query, khong N+1.
-      // Chỉ lấy client của `pageRows` (dòng thừa đã cắt khỏi response).
+      // Lay intake cho cac client trong danh sach — 1 query/client, khong N+1
+      // theo tung request. Chỉ lấy client của `pageRows` (dòng thừa đã cắt).
+      //
+      // Mỗi yêu cầu gắn với MỘT phiên bản đánh giá (`intakeVersionId`) tại lúc
+      // gợi ý. Giám sát viên phải thấy đúng phiên bản đó, không phải bản mới
+      // nhất — nếu client đã nộp lại, quyết định duyệt sẽ dựa trên dữ liệu cũ.
+      // Yêu cầu legacy (không có version) không có intake để đối chiếu.
+      const reviewIntakeService = new IntakeService(db, { mode: 'review' });
       const clientIds = [...new Set(pageRows.map((r) => r.request.clientId))];
-      const intakeRows =
-        clientIds.length > 0
-          ? await db
-              .select()
-              .from(clientIntakes)
-              .where(
-                and(inArray(clientIntakes.clientId, clientIds), isNull(clientIntakes.deletedAt)),
-              )
-          : [];
-      const intakeByClient = new Map(intakeRows.map((i) => [i.clientId, i] as const));
+      const currentIntakeByClient = new Map<
+        string,
+        Awaited<ReturnType<IntakeService['findForReview']>>
+      >();
+      for (const clientId of clientIds) {
+        try {
+          currentIntakeByClient.set(clientId, await reviewIntakeService.findForReview(clientId));
+        } catch {
+          // Client chưa đánh giá / chưa có bản ghi → không có gì để so sánh.
+        }
+      }
+      const intakeByVersion = new Map<string, Awaited<ReturnType<IntakeService['findForReview']>>>();
+      for (const row of pageRows) {
+        const versionId = row.request.intakeVersionId;
+        if (!versionId) continue;
+        const key = `${row.request.clientId}:${versionId}`;
+        if (intakeByVersion.has(key)) continue;
+        try {
+          intakeByVersion.set(
+            key,
+            await reviewIntakeService.findVersionForReview(row.request.clientId, versionId),
+          );
+        } catch (err) {
+          logger.warn(
+            { err, clientId: row.request.clientId, versionId },
+            'Connection review: intake version unavailable',
+          );
+        }
+      }
 
       // Counselor name cho context (supervisor duyet ai).
       const counselorIds = [...new Set(pageRows.map((r) => r.request.counselorId))];
@@ -653,7 +839,11 @@ export function createConnectionRequestsRouter(db: Db): Router {
       const counselorById = new Map(counselorRows.map((c) => [c.id, c.fullName] as const));
 
       const items = pageRows.map((row) => {
-        const intake = intakeByClient.get(row.request.clientId);
+        const versionId = row.request.intakeVersionId;
+        const intake = versionId
+          ? (intakeByVersion.get(`${row.request.clientId}:${versionId}`) ?? null)
+          : null;
+        const current = currentIntakeByClient.get(row.request.clientId) ?? null;
         return {
           id: row.request.id,
           clientId: row.request.clientId,
@@ -663,6 +853,18 @@ export function createConnectionRequestsRouter(db: Db): Router {
           counselorName: counselorById.get(row.request.counselorId) ?? null,
           status: row.request.status,
           origin: row.request.origin ?? 'client',
+          recommendationRunId: row.request.recommendationRunId ?? null,
+          intakeVersionId: versionId ?? null,
+          /**
+           * Yêu cầu tạo trước khi có versioning không gắn được với phiên bản
+           * nào → đánh dấu legacy để UI cảnh báo và bỏ trống phần intake.
+           */
+          legacySource: isLegacySource(versionId),
+          /**
+           * Client đã nộp đánh giá mới sau khi sinh gợi ý → giám sát viên đang
+           * duyệt trên dữ liệu cũ, cần biết trước khi quyết định.
+           */
+          hasNewerIntake: hasNewerIntake(versionId, current?.versionId ?? null),
           message: row.request.message ?? null,
           proposedAt: row.request.proposedAt ?? null,
           respondedAt: row.request.respondedAt ?? null,
@@ -673,14 +875,16 @@ export function createConnectionRequestsRouter(db: Db): Router {
           createdAt: row.request.createdAt,
           intake: intake
             ? {
-                phq9Score: intake.phq9Score,
-                phq9Severity: intake.phq9Severity,
-                phq9Crisis: Boolean(intake.phq9Crisis),
-                gad7Score: intake.gad7Score ?? null,
-                broadGoal: intake.broadGoal ?? null,
-                operationalGoals: intake.operationalGoals ?? null,
-                suitability: intake.suitability ?? null,
+                // Bản ghi version chỉ chứa dữ liệu đánh giá gốc; điểm PHQ-9 /
+                // GAD-7 thuộc bảng assessment riêng nên không còn ở đây.
+                versionId: intake.versionId,
+                intakeVersionId: intake.versionId,
+                intakeText: intake.intakeText,
+                safetyAnswer: intake.safetyAnswer,
                 ageGroup: intake.ageGroup ?? null,
+                formulation: intake.formulation,
+                consentRecordedAt: intake.consentRecordedAt,
+                createdAt: intake.createdAt,
                 completedAt: intake.completedAt ?? null,
               }
             : null,
@@ -699,6 +903,82 @@ export function createConnectionRequestsRouter(db: Db): Router {
           : null;
 
       res.json({ requests: items, nextCursor });
+    }),
+  );
+
+  /**
+   * GET /api/v1/connection-requests/:id/recommendations
+   * Supervisor/admin xem lịch sử gợi ý chuyên gia của yêu cầu.
+   *
+   * Trả các lượt gợi ý của ĐÚNG client, mới nhất trước, phân trang `page`/`limit`.
+   * Mỗi lượt giữ snapshot rank/explanation và `profileSnapshot` đã đóng băng, kèm
+   * `sourceIntakeVersionId` để đối chiếu với phiên bản đánh giá của yêu cầu, và
+   * eligibility HIỆN TẠI của từng lựa chọn (tham vấn viên còn đủ năng lực không).
+   */
+  router.get(
+    '/:id/recommendations',
+    requireAuth,
+    TRIAGE,
+    validate({ params: idParamSchema, query: recommendationHistoryQuery }),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      const q = (req as unknown as { validatedQuery: z.infer<typeof recommendationHistoryQuery> })
+        .validatedQuery;
+
+      const request = await findRequest(id);
+      if (!request) throw AppError.notFound('yêu cầu kết nối');
+
+      const { page, limit } = normalizePageLimit(q.page, q.limit);
+      const history = await new RecommendationHistoryService(db).listByClient(
+        request.clientId,
+        page,
+        limit,
+      );
+
+      const intakeService = new IntakeService(db, { mode: 'review' });
+      const counselorsService = new CounselorsService(db);
+      const currentIntake = await intakeService.findLatestForMatching(request.clientId);
+
+      /**
+       * Đánh giá hiện tại cho một counselor tại thời điểm gọi. Đọc từng người vì
+       * năng lực hồ sơ có thể đổi sau khi gợi ý được đóng băng.
+       */
+      const evaluateEligibility = async (counselorId: string) => {
+        const counselor = await counselorsService.findByUserOrProfileId(counselorId);
+        if (!counselor) return { current: false, reason: 'không tìm thấy hồ sơ tham vấn viên' };
+        const ok = supportsIntake(counselor as unknown as MatchableCounselorLike, {
+          formulation: currentIntake?.formulation ?? null,
+          ageGroup: currentIntake?.ageGroup ?? null,
+        });
+        return ok
+          ? { current: true, reason: null }
+          : { current: false, reason: 'không còn phù hợp với đánh giá hiện tại' };
+      };
+
+      const runs = [];
+      for (const run of history.runs) {
+        const choices = [];
+        for (const choice of run.choices) {
+          choices.push({ ...choice, eligibility: await evaluateEligibility(choice.counselorId) });
+        }
+        runs.push({
+          ...run,
+          choices,
+          // Đối chiếu lượt gợi ý với phiên bản đánh giá đã lưu trên yêu cầu.
+          sourceIntakeVersionId: run.intakeVersionId,
+          isSourceIntakeVersion: run.intakeVersionId === request.intakeVersionId,
+        });
+      }
+
+      res.json({
+        runs,
+        total: history.total,
+        page: history.page,
+        limit: history.limit,
+        // Nguồn gốc của yêu cầu để FE đối chiếu với từng lượt gợi ý.
+        recommendationRunId: request.recommendationRunId ?? null,
+        intakeVersionId: request.intakeVersionId ?? null,
+      });
     }),
   );
 
@@ -741,6 +1021,10 @@ export function createConnectionRequestsRouter(db: Db): Router {
         role: actor.role,
       });
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
+
+      // Tư cách tham vấn viên có thể đã đổi từ lúc client gửi yêu cầu (nghỉ,
+      // khoá tài khoản, đổi hồ sơ năng lực). Kiểm tra lại trước khi gán.
+      await recheckTherapistForAssignment(request);
 
       const nowIso = new Date().toISOString();
 
@@ -882,7 +1166,9 @@ export function createConnectionRequestsRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const { id } = req.params as { id: string };
       const actor = req.user!;
-      const { reason, suggestedCounselorId } = req.body as z.infer<typeof supervisorRejectSchema>;
+      const { reason, suggestedCounselorId, recommendationRunId } = req.body as z.infer<
+        typeof supervisorRejectSchema
+      >;
 
       const request = await findRequest(id);
       if (!request) throw AppError.notFound('yêu cầu kết nối');
@@ -895,59 +1181,86 @@ export function createConnectionRequestsRouter(db: Db): Router {
 
       const nowIso = new Date().toISOString();
 
-      // 1. Request goc -> declined.
-      await db
-        .update(connectionRequests)
-        .set({
-          status: 'declined',
-          respondedAt: nowIso,
-          declineReason: reason,
-          reviewedBy: actor.id,
-          reviewedAt: nowIso,
-          reviewNote: reason,
-          updatedAt: nowIso,
-        })
-        .where(eq(connectionRequests.id, id));
+      // 0. Đề xuất tham vấn viên: kiểm chứng lựa chọn trong lịch sử TRƯỚC khi
+      //    từ chối yêu cầu gốc. Nếu lựa chọn không có thật (sai chủ, sai lượt
+      //    gợi ý), yêu cầu gốc phải nguyên vẹn để giám sát viên thử lại.
+      //    `currentOnly: false` vì đây là lựa chọn đã ghi trong lịch sử.
+      let sourceIntakeVersionId: string | null = null;
+      if (suggestedCounselorId) {
+        if (recommendationRunId) {
+          const source = await assertRecommendationSource(db, {
+            clientId: request.clientId,
+            counselorId: suggestedCounselorId,
+            recommendationRunId,
+            requireCurrent: false,
+          });
+          sourceIntakeVersionId = source.intakeVersionId;
+        } else {
+          // Legacy: không có lượt gợi ý để đối chiếu → chỉ kiểm tra tài khoản.
+          await assertActiveTherapist(suggestedCounselorId, 'tham vấn viên được đề xuất');
+        }
+      }
+
+      // 1+2. Ghi nguyên tử: request gốc -> declined, và (nếu có) tạo request
+      //      đề xuất chờ client xác nhận.
+      const suggestionId = suggestedCounselorId ? generateConnectionRequestId() : null;
+      await db.transaction(async (tx) => {
+        await tx
+          .update(connectionRequests)
+          .set({
+            status: 'declined',
+            respondedAt: nowIso,
+            declineReason: reason,
+            reviewedBy: actor.id,
+            reviewedAt: nowIso,
+            reviewNote: reason,
+            updatedAt: nowIso,
+          })
+          .where(eq(connectionRequests.id, id));
+
+        if (suggestedCounselorId && suggestionId) {
+          await tx.insert(connectionRequests).values({
+            id: suggestionId,
+            clientId: request.clientId,
+            counselorId: suggestedCounselorId,
+            status: 'awaiting_client',
+            message: request.message ?? null,
+            proposedAt: request.proposedAt ?? null,
+            respondedAt: null,
+            declineReason: null,
+            sessionId: null,
+            origin: 'supervisor',
+            reviewedBy: actor.id,
+            reviewedAt: nowIso,
+            reviewNote: reason,
+            // Truy vết đề xuất về đúng lượt gợi ý + phiên bản đánh giá nguồn.
+            recommendationRunId: recommendationRunId ?? null,
+            intakeVersionId: sourceIntakeVersionId,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
+      });
 
       // Yêu cầu chuyển sang `declined` → client không được thấy counselor này
       // nữa trong danh sách gợi ý (§6.2). Xoá cache ranking tương ứng.
       await invalidateMatchCache(request.clientId);
 
-      // 2. Neu co de xuat bai sic → tao request moi cho client xac nhan.
-      let suggestion: { id: string; counselorId: string; status: ConnectionStatus } | null = null;
-      if (suggestedCounselorId) {
-        // Bai sic de xuat phai ton tai + role therapist.
-        const suggestedRows = await db
-          .select({ id: users.id, role: users.role })
-          .top(1)
-          .from(users)
-          .where(and(eq(users.id, suggestedCounselorId), isNull(users.deletedAt)));
-        if (!suggestedRows[0] || suggestedRows[0].role !== 'therapist') {
-          throw AppError.notFound('tham vấn viên được đề xuất');
-        }
-
-        const suggestionId = generateConnectionRequestId();
-        await db.insert(connectionRequests).values({
-          id: suggestionId,
-          clientId: request.clientId,
-          counselorId: suggestedCounselorId,
-          status: 'awaiting_client',
-          message: request.message ?? null,
-          proposedAt: request.proposedAt ?? null,
-          respondedAt: null,
-          declineReason: null,
-          sessionId: null,
-          origin: 'supervisor',
-          reviewedBy: actor.id,
-          reviewedAt: nowIso,
-          reviewNote: reason,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        });
+      // 2b. Đề xuất đã tạo → audit.
+      let suggestion: {
+        id: string;
+        counselorId: string;
+        status: ConnectionStatus;
+        recommendationRunId: string | null;
+        intakeVersionId: string | null;
+      } | null = null;
+      if (suggestedCounselorId && suggestionId) {
         suggestion = {
           id: suggestionId,
           counselorId: suggestedCounselorId,
           status: 'awaiting_client',
+          recommendationRunId: recommendationRunId ?? null,
+          intakeVersionId: sourceIntakeVersionId,
         };
 
         // Audit cho request de xuat.
@@ -960,6 +1273,8 @@ export function createConnectionRequestsRouter(db: Db): Router {
             clientId: request.clientId,
             counselorId: suggestedCounselorId,
             sourceRequestId: id,
+            recommendationRunId: recommendationRunId ?? null,
+            intakeVersionId: sourceIntakeVersionId,
           },
           ipAddress: req.ip,
           userAgent: req.headers['user-agent'],
@@ -1038,6 +1353,10 @@ export function createConnectionRequestsRouter(db: Db): Router {
 
       const err = assertCanClientAcceptSuggestion(request, actorId);
       if (err) throw new AppError(ERROR_CODES.FORBIDDEN, err);
+
+      // Đề xuất của giám sát viên có thể đã cũ: tham vấn viên nghỉ việc hoặc
+      // mất tư cách sau khi đề xuất. Kiểm tra lại trước khi gán.
+      await recheckTherapistForAssignment(request);
 
       const nowIso = new Date().toISOString();
 

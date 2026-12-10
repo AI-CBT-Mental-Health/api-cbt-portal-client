@@ -243,7 +243,7 @@ export class TreatmentService {
    * trước, Brief CBT không phải là can thiệp khủng hoảng).
    */
   async recommend(input: {
-    phq9Score?: number;
+    severity?: string;
     populations: string[];
     specialtyNeeded: string[];
     preferredFormat?: string;
@@ -251,7 +251,7 @@ export class TreatmentService {
     limit: number;
   }): Promise<{
     recommendations: Array<{ curriculum: unknown; score: number; validation: unknown }>;
-    sessionCount: ReturnType<typeof recommendSessionCount> | null;
+    sessionCount: ReturnType<typeof recommendSessionCount>;
   }> {
     const rows = await this.db
       .select()
@@ -262,7 +262,7 @@ export class TreatmentService {
     const recommendations = recommendCurricula(
       withSessions.map((c) => toShape(c)),
       {
-        phq9Score: input.phq9Score,
+        severity: input.severity,
         populations: input.populations,
         specialtyNeeded: input.specialtyNeeded,
         preferredFormat: input.preferredFormat,
@@ -277,7 +277,7 @@ export class TreatmentService {
         score: r.score,
         validation: r.validation,
       })),
-      sessionCount: input.phq9Score != null ? recommendSessionCount(input.phq9Score) : null,
+      sessionCount: recommendSessionCount(),
     };
   }
 

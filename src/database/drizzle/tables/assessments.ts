@@ -12,82 +12,80 @@ import { mssqlTable, nvarchar, datetime2, int, ntext, bit, primaryKey, foreignKe
 import { sql } from 'drizzle-orm';
 import { users } from './identity.js';
 
-export const phq9Assessments = mssqlTable("phq9_assessments", {
+/**
+ * Lịch sử đánh giá ban đầu — chỉ ghi thêm, không sửa.
+ *
+ * `client_intakes` giữ ảnh chụp hiện tại (một dòng/client) để matcher và màn
+ * hình duyệt đọc nhanh; bảng này giữ NGUYÊN VĂN từng lần nộp để truy vết.
+ * Không có UPDATE/DELETE: một bản đánh giá đã nộp là bằng chứng lâm sàng.
+ */
+export const intakeVersions = mssqlTable("intake_versions", {
 	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
 	clientId: nvarchar("client_id", { length: 64 }).notNull(),
-	score: int().notNull(),
-	severity: nvarchar({ length: 32 }).notNull(),
-	crisis: bit().default(false).notNull(),
-	sessionId: nvarchar("session_id", { length: 64 }),
-	assessedAt: datetime2("assessed_at", { mode: 'string', precision: 7 }).notNull(),
-	assessedBy: nvarchar("assessed_by", { length: 64 }),
+	intakeText: nvarchar("intake_text", { length: 4000 }).notNull(),
+	safetyAnswer: nvarchar("safety_answer", { length: 16 }).notNull(),
+	consentRecordedAt: datetime2("consent_recorded_at", { mode: 'string', precision: 7 }).notNull(),
+	/** Formulation 5P đã validate + overlay an toàn, dạng JSON. */
+	formulation: ntext().notNull(),
+	/**
+	 * Nhóm tuổi chỉ đến từ nguồn tin cậy phía server. NULL = chưa biết,
+	 * KHÔNG suy ra từ tuổi hay nội dung câu chuyện.
+	 */
+	ageGroup: nvarchar("age_group", { length: 32 }),
+	completedAt: datetime2("completed_at", { mode: 'string', precision: 7 }),
 }, (table) => [
-	primaryKey({ columns: [table.id], name: "PK_83bcc40884cd13a42ef1bcbf3c0"}),
-	foreignKey({
-		columns: [table.clientId],
-		foreignColumns: [users.id],
-		name: "FK_29532070fbbe7f8307ea1b4c1ec"
-	}),
-	index("IDX_cda504334a3c3585fdb28bbcb9").on(table.clientId, table.assessedAt),
-check("CK_phq9_score", sql`([score]>=(0) AND [score]<=(27))`),check("CK_phq9_sev", sql`([severity]='severe' OR [severity]='moderately-severe' OR [severity]='moderate' OR [severity]='mild' OR [severity]='minimal')`),]);
+	primaryKey({ columns: [table.id], name: "PK_intake_versions" }),
+	foreignKey({ columns: [table.clientId], foreignColumns: [users.id], name: "FK_intake_versions_client" }),
+	index("IDX_intake_versions_client_created").on(table.clientId, table.createdAt),
+check("CK_intake_versions_safety", sql`([safety_answer]='no' OR [safety_answer]='yes' OR [safety_answer]='unsure')`),]);
 
-export const phq9Responses = mssqlTable("phq9_responses", {
+/**
+ * Một lần chạy gợi ý chuyên gia cho một version intake.
+ *
+ * `superseded` = đã có intake mới hơn, kết quả cũ không còn là gợi ý hiện
+ * hành. Bảng chỉ giữ trạng thái; danh sách chuyên gia nằm ở
+ * `recommendation_choices`.
+ */
+export const recommendationRuns = mssqlTable("recommendation_runs", {
 	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
-	assessmentId: nvarchar("assessment_id", { length: 64 }).notNull(),
-	questionNumber: int("question_number").notNull(),
-	value: int().notNull(),
-}, (table) => [
-	primaryKey({ columns: [table.id], name: "PK_eda42a7580f1c4d41203ff46097"}),
-	foreignKey({
-		columns: [table.assessmentId],
-		foreignColumns: [phq9Assessments.id],
-		name: "FK_71a6c2258b4574ef32567153af9"
-	}),
-check("CK_pr_qnum", sql`([question_number]>=(1) AND [question_number]<=(9))`),check("CK_pr_value", sql`([value]>=(0) AND [value]<=(3))`),]);
-
-export const gad7Assessments = mssqlTable("gad7_assessments", {
-	id: nvarchar({ length: 64 }).notNull(),
-	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
 	clientId: nvarchar("client_id", { length: 64 }).notNull(),
-	score: int().notNull(),
-	severity: nvarchar({ length: 32 }).notNull(),
-	sessionId: nvarchar("session_id", { length: 64 }),
-	assessedAt: datetime2("assessed_at", { mode: 'string', precision: 7 }).notNull(),
-	assessedBy: nvarchar("assessed_by", { length: 64 }),
+	intakeVersionId: nvarchar("intake_version_id", { length: 64 }).notNull(),
+	status: nvarchar({ length: 16 }).notNull(),
+	/** Mảng chuyên môn cần bổ sung, dạng JSON text. */
+	specialtyNeeded: ntext("specialty_needed"),
 }, (table) => [
-	primaryKey({ columns: [table.id], name: "PK_2d43bedfc2a7ce8816976be0cb9"}),
-	foreignKey({
-		columns: [table.clientId],
-		foreignColumns: [users.id],
-		name: "FK_9b0c9a625391cfa5bc61dcdfcf8"
-	}),
-	index("IDX_adbd8ba7e359d823a79b1ebf6b").on(table.clientId, table.assessedAt),
-check("CK_gad7_score", sql`([score]>=(0) AND [score]<=(21))`),]);
+	primaryKey({ columns: [table.id], name: "PK_recommendation_runs" }),
+	foreignKey({ columns: [table.clientId], foreignColumns: [users.id], name: "FK_recommendation_runs_client" }),
+	foreignKey({ columns: [table.intakeVersionId], foreignColumns: [intakeVersions.id], name: "FK_recommendation_runs_intake" }),
+	index("IDX_recommendation_runs_client_created").on(table.clientId, table.createdAt),
+check("CK_recommendation_runs_status", sql`([status]='ready' OR [status]='no_match' OR [status]='failed' OR [status]='superseded')`),]);
 
-export const gad7Responses = mssqlTable("gad7_responses", {
+/**
+ * Chuyên gia được gợi ý trong một run, kèm lý do và ảnh chụp hồ sơ lúc chọn.
+ *
+ * `profile_snapshot` là JSON text: hồ sơ chuyên gia có thể đổi về sau, nhưng
+ * lý do gợi ý phải luôn đọc được theo đúng dữ kiện đã dùng khi chọn.
+ */
+export const recommendationChoices = mssqlTable("recommendation_choices", {
 	id: nvarchar({ length: 64 }).notNull(),
 	createdAt: datetime2("created_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
 	updatedAt: datetime2("updated_at", { mode: 'string', precision: 7 }).default(sql`getdate()`).notNull(),
-	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
-	assessmentId: nvarchar("assessment_id", { length: 64 }).notNull(),
-	questionNumber: int("question_number").notNull(),
-	value: int().notNull(),
+	runId: nvarchar("run_id", { length: 64 }).notNull(),
+	counselorId: nvarchar("counselor_id", { length: 64 }).notNull(),
+	rank: int().notNull(),
+	explanation: nvarchar({ length: 2000 }).notNull(),
+	profileSnapshot: ntext("profile_snapshot").notNull(),
 }, (table) => [
-	primaryKey({ columns: [table.id], name: "PK_71882a3da823a6878eb9e57b881"}),
-	foreignKey({
-		columns: [table.assessmentId],
-		foreignColumns: [gad7Assessments.id],
-		name: "FK_e7a644dbc36e19abab745d12076"
-	}),
-check("CK_gr_qnum", sql`([question_number]>=(1) AND [question_number]<=(7))`),check("CK_gr_value", sql`([value]>=(0) AND [value]<=(3))`),]);
+	primaryKey({ columns: [table.id], name: "PK_recommendation_choices" }),
+	foreignKey({ columns: [table.runId], foreignColumns: [recommendationRuns.id], name: "FK_recommendation_choices_run" }),
+	foreignKey({ columns: [table.counselorId], foreignColumns: [users.id], name: "FK_recommendation_choices_counselor" }),
+	uniqueIndex("UX_recommendation_choices_run_rank").on(table.runId, table.rank),
+	uniqueIndex("UX_recommendation_choices_run_counselor").on(table.runId, table.counselorId),
+check("CK_recommendation_choices_rank", sql`([rank]>=(1) AND [rank]<=(3))`),]);
 
 /**
  * Kết quả đánh giá ban đầu của client (wizard `/client/intake`).
@@ -122,22 +120,14 @@ export const clientIntakes = mssqlTable("client_intakes", {
 	deletedAt: datetime2("deleted_at", { mode: 'string', precision: 7 }),
 	clientId: nvarchar("client_id", { length: 64 }).notNull(),
 	/**
-	 * PHQ-9 chấm trong wizard. KHÔNG phải bản sao của `client_profiles.phq9_score`.
+	 * Trỏ tới bản ghi lịch sử trong `intake_versions`.
 	 *
-	 * NULLABLE từ luồng 5P: không có câu trả lời PHQ-9 thì không có điểm.
-	 * Client đã có PHQ-9 riêng vẫn giữ được kết quả ở `phq9_assessments`.
+	 * NULLABLE: dòng cũ chưa có version hợp lệ (migration chỉ backfill dòng
+	 * 5P hợp lệ) hoặc dòng đã xoá mềm. `id` của bảng này giữ ổn định theo
+	 * client nên FK phía connection_request vẫn đọc được.
 	 */
-	phq9Score: int("phq9_score"),
-	phq9Severity: nvarchar("phq9_severity", { length: 32 }),
-	/** Câu 9 PHQ-9 >= 1. Wizard chặn chuyển `/crisis-support` nên trong DB luôn = 0. */
-	phq9Crisis: bit("phq9_crisis").default(false).notNull(),
-	/** GAD-7 không nằm trong wizard nhưng matcher dùng khi có (0-21). */
-	gad7Score: int("gad7_score"),
+	versionId: nvarchar("version_id", { length: 64 }),
 	intakeText: nvarchar("intake_text", { length: 4000 }),
-	broadGoal: nvarchar("broad_goal", { length: 1000 }),
-	operationalGoals: ntext("operational_goals"),
-	lifestyle: ntext(),
-	suitability: ntext(),
 	ageGroup: nvarchar("age_group", { length: 32 }),
 	/**
 	 * Câu trả lời của client về an toàn: `no` | `yes` | `unsure`.
@@ -164,9 +154,10 @@ export const clientIntakes = mssqlTable("client_intakes", {
 		foreignColumns: [users.id],
 		name: "FK_client_intakes_client"
 	}),
+	foreignKey({ columns: [table.versionId], foreignColumns: [intakeVersions.id], name: "FK_client_intakes_version" }),
 	uniqueIndex("UX_client_intakes_client_id").on(table.clientId),
 index("IDX_client_intakes_client").on(table.clientId),
-check("CK_ci_phq9_score", sql`([phq9_score] IS NULL OR ([phq9_score]>=(0) AND [phq9_score]<=(27)))`),check("CK_ci_phq9_sev", sql`([phq9_severity] IS NULL OR [phq9_severity]='severe' OR [phq9_severity]='moderately-severe' OR [phq9_severity]='moderate' OR [phq9_severity]='mild' OR [phq9_severity]='minimal')`),check("CK_ci_gad7_score", sql`([gad7_score] IS NULL OR ([gad7_score]>=(0) AND [gad7_score]<=(21)))`),check("CK_ci_safety_answer", sql`([safety_answer] IS NULL OR [safety_answer]='no' OR [safety_answer]='yes' OR [safety_answer]='unsure')`),]);
+check("CK_ci_safety_answer", sql`([safety_answer] IS NULL OR [safety_answer]='no' OR [safety_answer]='yes' OR [safety_answer]='unsure')`),]);
 
 export const suicideRiskAssessments = mssqlTable("suicide_risk_assessments", {
 	id: nvarchar({ length: 64 }).notNull(),

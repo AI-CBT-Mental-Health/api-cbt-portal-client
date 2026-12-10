@@ -84,6 +84,35 @@ export const relations = defineRelations(schema, (r) => ({
     client: r.one.users({ from: r.connectionRequests.clientId, to: r.users.id }),
     counselor: r.one.users({ from: r.connectionRequests.counselorId, to: r.users.id }),
   },
+  intakeVersions: {
+    client: r.one.users({ from: r.intakeVersions.clientId, to: r.users.id }),
+    recommendationRuns: r.many.recommendationRuns({
+      from: r.intakeVersions.id,
+      to: r.recommendationRuns.intakeVersionId,
+    }),
+    clientIntakes: r.many.clientIntakes({
+      from: r.intakeVersions.id,
+      to: r.clientIntakes.versionId,
+    }),
+  },
+  recommendationRuns: {
+    client: r.one.users({ from: r.recommendationRuns.clientId, to: r.users.id }),
+    intakeVersion: r.one.intakeVersions({
+      from: r.recommendationRuns.intakeVersionId,
+      to: r.intakeVersions.id,
+    }),
+    choices: r.many.recommendationChoices({
+      from: r.recommendationRuns.id,
+      to: r.recommendationChoices.runId,
+    }),
+  },
+  recommendationChoices: {
+    run: r.one.recommendationRuns({
+      from: r.recommendationChoices.runId,
+      to: r.recommendationRuns.id,
+    }),
+    counselor: r.one.users({ from: r.recommendationChoices.counselorId, to: r.users.id }),
+  },
   counselorKeys: {
     counselor: r.one.users({ from: r.counselorKeys.counselorId, to: r.users.id }),
   },
@@ -108,19 +137,6 @@ export const relations = defineRelations(schema, (r) => ({
   exposureHierarchies: {
     client: r.one.users({ from: r.exposureHierarchies.clientId, to: r.users.id }),
   },
-  gad7Assessments: {
-    client: r.one.users({ from: r.gad7Assessments.clientId, to: r.users.id }),
-    gad7Responses: r.many.gad7Responses({
-      from: r.gad7Assessments.id,
-      to: r.gad7Responses.assessmentId,
-    }),
-  },
-  gad7Responses: {
-    assessment: r.one.gad7Assessments({
-      from: r.gad7Responses.assessmentId,
-      to: r.gad7Assessments.id,
-    }),
-  },
   handoutDefinitions: {
     handoutSubmissions: r.many.handoutSubmissions({
       from: r.handoutDefinitions.id,
@@ -142,19 +158,6 @@ export const relations = defineRelations(schema, (r) => ({
   },
   notificationPreferences: {
     user: r.one.users({ from: r.notificationPreferences.userId, to: r.users.id }),
-  },
-  phq9Assessments: {
-    client: r.one.users({ from: r.phq9Assessments.clientId, to: r.users.id }),
-    phq9Responses: r.many.phq9Responses({
-      from: r.phq9Assessments.id,
-      to: r.phq9Responses.assessmentId,
-    }),
-  },
-  phq9Responses: {
-    assessment: r.one.phq9Assessments({
-      from: r.phq9Responses.assessmentId,
-      to: r.phq9Assessments.id,
-    }),
   },
   problemLists: {
     client: r.one.users({ from: r.problemLists.clientId, to: r.users.id }),
@@ -293,7 +296,6 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.users.id,
       to: r.exposureHierarchies.clientId,
     }),
-    gad7Assessments: r.many.gad7Assessments({ from: r.users.id, to: r.gad7Assessments.clientId }),
     handoutSubmissions: r.many.handoutSubmissions({
       from: r.users.id,
       to: r.handoutSubmissions.clientId,
@@ -307,7 +309,6 @@ export const relations = defineRelations(schema, (r) => ({
       from: r.users.id,
       to: r.notificationPreferences.userId,
     }),
-    phq9Assessments: r.many.phq9Assessments({ from: r.users.id, to: r.phq9Assessments.clientId }),
     problemLists: r.many.problemLists({ from: r.users.id, to: r.problemLists.clientId }),
     problemSolvingRecords: r.many.problemSolvingRecords({
       from: r.users.id,

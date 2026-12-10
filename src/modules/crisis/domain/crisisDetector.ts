@@ -152,17 +152,6 @@ export function detectCrisis(text: string, options: CrisisDetectorOptions = {}):
   };
 }
 
-export interface Phq9CrisisInput {
-  score: number;
-  crisis: boolean;
-}
-
-/** PHQ-9 hard-block khi Q9 >= 1 hoac tong >= 15. */
-export function shouldHardBlockFromPhq(phqResult: Phq9CrisisInput | null | undefined): boolean {
-  if (!phqResult) return false;
-  return phqResult.crisis || phqResult.score >= 15;
-}
-
 /** Gop nhieu doan text roi detect mot lan. */
 export function detectCrisisFromMultiple(
   texts: readonly (string | null | undefined)[],

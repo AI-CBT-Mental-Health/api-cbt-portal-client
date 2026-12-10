@@ -247,8 +247,6 @@ export const clientProfiles = mssqlTable(
     gender: nvarchar({ length: 20 }),
     occupation: nvarchar({ length: 255 }),
     status: nvarchar({ length: 20 }).default('active').notNull(),
-    phq9Score: int('phq9_score'),
-    severity: nvarchar({ length: 32 }),
     lastSessionAt: datetime2('last_session_at', { mode: 'string', precision: 7 }),
     totalSessions: int('total_sessions').default(0).notNull(),
     anonCode: nvarchar('anon_code', { length: 32 }).notNull(),
@@ -271,10 +269,6 @@ export const clientProfiles = mssqlTable(
       .where(sql`([user_id] IS NOT NULL)`),
     unique('UQ_32d8d3224fec89ec191c4617f8e').on(table.anonCode),
     unique('UQ_542bfcd136b7ef76af7e4edf1d7').on(table.userId),
-    check(
-      'CK_client_profiles_sev',
-      sql`([severity] IS NULL OR ([severity]='severe' OR [severity]='moderately-severe' OR [severity]='moderate' OR [severity]='mild' OR [severity]='minimal'))`,
-    ),
   ],
 );
 
@@ -384,6 +378,8 @@ export const connectionRequests = mssqlTable(
     reviewedAt: datetime2('reviewed_at', { mode: 'string', precision: 7 }),
     /** Lý do từ chối / ghi chú kèm khi đề xuất bác sĩ khác. */
     reviewNote: nvarchar('review_note', { length: 1000 }),
+    recommendationRunId: nvarchar('recommendation_run_id', { length: 64 }),
+    intakeVersionId: nvarchar('intake_version_id', { length: 64 }),
   },
   (table) => [
     primaryKey({ columns: [table.id], name: 'PK_a10611f5c871549e66b94f9f252' }),

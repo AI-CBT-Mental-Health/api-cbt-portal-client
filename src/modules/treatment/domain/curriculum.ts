@@ -6,8 +6,7 @@
  * tung benh nhan, bac si quyet dinh o tung buoi.
  */
 
-import { SEVERITY_RANK, type Severity } from '../../../config/constants.js';
-import { normalizeSeverity, phq9SeverityFromScore } from '../../phq9/domain/scoring.js';
+import { SEVERITY_RANK, normalizeSeverity, type Severity } from '../../../config/constants.js';
 
 export interface CurriculumSession {
   number: number;
@@ -29,7 +28,8 @@ export interface Curriculum {
 }
 
 export interface CurriculumClient {
-  phq9Score?: number;
+  /** Mức độ nghiêm trọng lâm sàng từ 5P case formulation. */
+  severity?: string | null;
   populations?: string[];
   specialtyNeeded?: string[];
   preferredFormat?: string;
@@ -81,8 +81,7 @@ export function validateCurriculumForClient(
     );
   }
 
-  const clientSeverity =
-    client?.phq9Score != null ? phq9SeverityFromScore(client.phq9Score).severity : 'mild';
+  const clientSeverity = normalizeSeverity(client?.severity) ?? 'mild';
 
   if (!severityInRange(clientSeverity, curriculum.minSeverity, curriculum.maxSeverity)) {
     reasons.push(
@@ -113,8 +112,7 @@ export function validateCurriculumForClient(
 
 /** Diem curriculum cho client, 0-100. Severity 40 + specialty 30 + pop 20 + format 10. */
 export function scoreCurriculumForClient(curriculum: Curriculum, client: CurriculumClient): number {
-  const clientSeverity: Severity =
-    client?.phq9Score != null ? phq9SeverityFromScore(client.phq9Score).severity : 'mild';
+  const clientSeverity: Severity = normalizeSeverity(client?.severity) ?? 'mild';
 
   let score = 0;
 
@@ -270,17 +268,14 @@ export interface SessionCountRecommendation {
   source: string;
 }
 
-/** The manuals describe a flexible framework, not a PHQ-9 dosing algorithm. */
-export function recommendSessionCount(
-  _phq9Score: number,
-  _population = 'adults',
-): SessionCountRecommendation {
+/** The manuals describe a flexible framework, not a dosing algorithm. */
+export function recommendSessionCount(_population = 'adults'): SessionCountRecommendation {
   return {
     recommended: null,
     min: 4,
     max: 8,
     reason:
-      'Khung CBT ngắn hạn tham khảo gồm 4–8 buổi; tham vấn viên cùng thân chủ quyết định số buổi theo đánh giá, mục tiêu và tiến triển. Điểm PHQ-9 không quyết định số buổi.',
+      'Khung CBT ngắn hạn tham khảo gồm 4–8 buổi; tham vấn viên cùng thân chủ quyết định số buổi theo đánh giá, mục tiêu và tiến triển.',
     source: 'Provider Guide 2021, tr. 7–8; Therapist Guide 2008, tr. 6–7',
   };
 }
