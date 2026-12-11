@@ -75,13 +75,42 @@ describe('worksheet snapshot with table layout', () => {
           tables: [
             {
               ...LAYOUT.tables[0],
-              columns: [{ id: 'invented', label: 'Bịa' }],
-              rows: [],
+              rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['situation', 'invented', null] }],
             },
           ],
         },
       }),
     ).toThrow();
+  });
+
+  it('keeps printed text cells out of the field references', () => {
+    const snapshot = buildWorksheetSnapshot({
+      ...entry,
+      layout: {
+        ...LAYOUT,
+        tables: [
+          {
+            ...LAYOUT.tables[0],
+            columns: [
+              { id: 'col-1', label: 'Sự kiện' },
+              { id: 'col-2', label: 'Danh sách tâm trạng' },
+            ],
+            rows: [
+              {
+                id: 'row-1',
+                label: '1. Sự kiện',
+                cells: ['situation', { text: 'Lo âu (Anxious)' }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(snapshot.layout?.tables[0]?.rows[0]?.cells).toEqual([
+      'situation',
+      { text: 'Lo âu (Anxious)' },
+    ]);
   });
 
   it('keeps working without a layout (legacy handout)', () => {

@@ -13,7 +13,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { HandoutCatalogService } from '../../src/modules/handout-catalog/application/HandoutCatalogService.js';
+import { HandoutCatalogService, MAX_HANDOUT_FIELDS } from '../../src/modules/handout-catalog/application/HandoutCatalogService.js';
 import type { Db } from '../../src/database/db.js';
 
 const ACTOR = 'u-actor';
@@ -171,8 +171,8 @@ describe('createPersonal', () => {
             {
               id: 'table-1',
               title: '',
-              columns: [{ id: 'invented', label: 'Bịa' }],
-              rows: [],
+              columns: [{ id: 'col-1', label: 'Bịa' }],
+              rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['invented'] }],
             },
           ],
         } as never,
@@ -188,7 +188,7 @@ describe('createPersonal', () => {
   });
 
   it('rejects too many fields (422)', async () => {
-    const tooMany = Array.from({ length: 101 }, (_unused, index) => ({
+    const tooMany = Array.from({ length: MAX_HANDOUT_FIELDS + 1 }, (_unused, index) => ({
       id: `f-${index}`,
       label: `F${index}`,
       type: 'text',
@@ -309,7 +309,12 @@ describe('updateForCounselor', () => {
           layout: {
             type: 'table',
             tables: [
-              { id: 'table-1', title: '', columns: [{ id: 'invented', label: 'Bịa' }], rows: [] },
+              {
+                id: 'table-1',
+                title: '',
+                columns: [{ id: 'col-1', label: 'Bịa' }],
+                rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['invented'] }],
+              },
             ],
           } as never,
         },

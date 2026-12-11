@@ -93,10 +93,11 @@ describe('HandoutCatalogService.createPersonal', () => {
       title: 'Có bảng',
       fields: [{ id: 'situation', label: 'Tình huống', type: 'text' }],
       layout: {
-        ...LAYOUT,
+        type: 'table',
         tables: [
           {
-            ...LAYOUT.tables[0],
+            id: 'table-1',
+            title: 'Bản ghi suy nghĩ',
             columns: [{ id: 'situation', label: 'Tình huống' }],
             rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['situation'] }],
           },
@@ -432,15 +433,19 @@ describe('HandoutCatalogService.updateForCounselor', () => {
         OWNER,
         {
           layout: {
-            ...LAYOUT,
+            type: 'table',
             tables: [
               {
-                ...LAYOUT.tables[0],
-                columns: [{ id: 'invented', label: 'Bịa' }],
-                rows: [],
+                id: 'table-1',
+                title: 'Bản ghi suy nghĩ',
+                columns: [
+                  { id: 'situation', label: 'Tình huống' },
+                  { id: 'thought', label: 'Suy nghĩ' },
+                ],
+                rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['situation', 'invented'] }],
               },
             ],
-          },
+          } as never,
         },
         'therapist',
       ),

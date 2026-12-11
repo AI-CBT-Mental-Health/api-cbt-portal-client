@@ -123,17 +123,30 @@ describe('worksheet layout schema', () => {
     expect(duplicateRow.success).toBe(false);
   });
 
-  it('rejects a cell that does not belong to the matching column', () => {
+  it('accepts per-cell fields that differ from the column id (multi-row book tables)', () => {
+    // Bảng nhiều dòng của giáo trình (SOLVED, Pros/Cons): mỗi ô một field
+    // riêng, cột chỉ là tiêu đề hiển thị — cell không buộc phải bằng id cột.
     const result = worksheetLayoutSchema.safeParse({
-      ...tablesLayout,
+      type: 'table',
       tables: [
         {
-          ...tablesLayout.tables[0],
-          rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['thought', 'situation'] }],
+          id: 'table-1',
+          title: 'SOLVED',
+          columns: [
+            { id: 'col-1', label: 'Ưu điểm' },
+            { id: 'col-2', label: 'Nhược điểm' },
+          ],
+          rows: [
+            { id: 'row-1', label: '1.', cells: ['pros-1', 'cons-1'] },
+            { id: 'row-2', label: '2.', cells: [null, 'cons-2'] },
+          ],
         },
       ],
     });
-    expect(result.success).toBe(false);
+    expect(result.success).toBe(true);
+    expect(() =>
+      parseWorksheetLayout(result.data, ['pros-1', 'cons-1', 'cons-2']),
+    ).not.toThrow();
   });
 
   it('rejects references to field ids that are not in the snapshot', () => {
@@ -145,8 +158,7 @@ describe('worksheet layout schema', () => {
           tables: [
             {
               ...tablesLayout.tables[0],
-              columns: [{ id: 'invented', label: 'Bịa' }],
-              rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['invented'] }],
+              rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['invented', 'thought'] }],
             },
           ],
         },

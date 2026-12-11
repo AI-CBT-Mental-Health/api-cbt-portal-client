@@ -198,7 +198,14 @@ describe('handout-catalog HTTP integration', () => {
       fields: FIELDS,
       layout: {
         type: 'table',
-        tables: [{ id: 'table-1', title: '', columns: [{ id: 'invented', label: 'Bịa' }], rows: [] }],
+        tables: [
+          {
+            id: 'table-1',
+            title: '',
+            columns: [{ id: 'col-1', label: 'Bịa' }],
+            rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['invented'] }],
+          },
+        ],
       },
     });
     expect(res.status).toBe(422);

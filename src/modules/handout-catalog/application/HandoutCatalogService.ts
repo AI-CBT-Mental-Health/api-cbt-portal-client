@@ -28,7 +28,11 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { type Db } from '../../../database/db.js';
 import { handoutDefinitions } from '../../../database/drizzle/schema.js';
 import type { Role } from '../../../config/constants.js';
-import { parseWorksheetLayout, type WorksheetLayout } from '../../exercises/domain/worksheetLayout.js';
+import {
+  parseWorksheetLayout,
+  type WorksheetCellStyle,
+  type WorksheetLayout,
+} from '../../exercises/domain/worksheetLayout.js';
 import { parseHandoutFields, serializeHandoutFields } from '../domain/handoutFields.js';
 
 /**
@@ -91,13 +95,15 @@ export interface HandoutFieldSchema {
   placeholder?: string;
   min?: number;
   max?: number;
+  /** Định dạng ô của field — xem `worksheetCellStyleSchema`. */
+  style?: WorksheetCellStyle;
 }
 
 /**
  * Giới hạn input field[] — cùng giới hạn với `worksheetFieldSchema` dùng khi
  * giao bài, để catalog không nhận dữ liệu mà snapshot giao bài sẽ cắt bỏ.
  */
-export const MAX_HANDOUT_FIELDS = 100;
+export const MAX_HANDOUT_FIELDS = 200;
 /** Số option tối đa của một field select/radio/multiselect. */
 export const MAX_FIELD_OPTIONS = 200;
 /** Độ dài tối đa của một option. */

@@ -27,6 +27,7 @@ import { DrizzleAuditService } from '../../audit/application/DrizzleAuditService
 import type { Db } from '../../../database/db.js';
 import { HandoutCatalogService } from '../application/HandoutCatalogService.js';
 import {
+  worksheetCellStyleSchema,
   worksheetLayoutSchema,
   type WorksheetLayout,
 } from '../../exercises/domain/worksheetLayout.js';
@@ -44,6 +45,8 @@ const fieldSchema = z
     placeholder: z.string().max(500).optional(),
     min: z.number().int().optional(),
     max: z.number().int().optional(),
+    // Định dạng ô (in đậm, cỡ chữ, màu…) tham vấn viên đặt trên bảng worksheet.
+    style: worksheetCellStyleSchema.optional(),
   })
   .strict();
 
@@ -54,7 +57,7 @@ const createSchema = z
     duration: z.string().max(100).nullable().optional(),
     source: z.string().max(500).nullable().optional(),
     description: z.string().max(2000).nullable().optional(),
-    fields: z.array(fieldSchema).max(100).optional(),
+    fields: z.array(fieldSchema).max(200).optional(),
     layout: worksheetLayoutSchema.nullable().optional(),
   })
   .strict();
@@ -66,7 +69,7 @@ const updateSchema = z
     duration: z.string().max(100).nullable().optional(),
     source: z.string().max(500).nullable().optional(),
     description: z.string().max(2000).nullable().optional(),
-    fields: z.array(fieldSchema).max(100).optional(),
+    fields: z.array(fieldSchema).max(200).optional(),
     layout: worksheetLayoutSchema.nullable().optional(),
   })
   .strict();

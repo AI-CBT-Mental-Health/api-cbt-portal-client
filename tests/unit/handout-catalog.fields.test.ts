@@ -161,18 +161,18 @@ describe('layout compatibility with the FE static worksheets', () => {
     expect(worksheetLayoutSchema.safeParse(parsed.layout).success).toBe(true);
   });
 
-  it('rejects a modern layout whose cells do not match the columns', () => {
-    expect(
-      worksheetLayoutSchema.safeParse({
-        type: 'table',
-        tables: [
-          {
-            ...MODERN_LAYOUT.tables[0],
-            rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['field-2', 'field-1'] }],
-          },
-        ],
-      }).success,
-    ).toBe(false);
+  it('accepts cells that carry per-cell fields instead of the column ids', () => {
+    // Cột chỉ là tiêu đề hiển thị (`col-1`, `record-col-2`…), field nằm ở ô.
+    const result = worksheetLayoutSchema.safeParse({
+      type: 'table',
+      tables: [
+        {
+          ...MODERN_LAYOUT.tables[0],
+          rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['field-2', 'field-1'] }],
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
   });
 
   it('feeds the FE legacy layout into a worksheet snapshot without losing columns', () => {
@@ -201,7 +201,12 @@ describe('layout compatibility with the FE static worksheets', () => {
         layout: {
           type: 'table',
           tables: [
-            { id: 'table-1', title: '', columns: [{ id: 'invented', label: 'Bịa' }], rows: [] },
+            {
+              id: 'table-1',
+              title: '',
+              columns: [{ id: 'col-1', label: 'Bịa' }],
+              rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['invented'] }],
+            },
           ],
         },
       }),

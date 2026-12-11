@@ -223,7 +223,12 @@ describe('POST /handout-catalog', () => {
         layout: {
           type: 'table',
           tables: [
-            { id: 'table-1', title: '', columns: [{ id: 'invented', label: 'Bịa' }], rows: [] },
+            {
+              id: 'table-1',
+              title: '',
+              columns: [{ id: 'col-1', label: 'Bịa' }],
+              rows: [{ id: 'row-1', label: 'Dòng 1', cells: ['invented'] }],
+            },
           ],
         },
       });

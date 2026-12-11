@@ -34,9 +34,41 @@ export const MAX_TABLE_COLUMNS = 20;
 export const MAX_TABLE_ROWS = 100;
 
 const idSchema = z.string().min(1).max(100);
-const labelSchema = z.string().min(1).max(500);
+const labelSchema = z.string().max(500);
 
-/** Một cột của bảng. `id` là field id phẳng trong `fields`. */
+/** Cỡ chữ nhỏ nhất / lớn nhất của một ô (px) — chặn giá trị vô lý từ client. */
+export const MIN_CELL_FONT_SIZE = 8;
+export const MAX_CELL_FONT_SIZE = 32;
+
+/** Màu của ô: chỉ nhận `#rrggbb` để không có `url()`, `var()` hay CSS injection. */
+const cellColorSchema = z
+  .string()
+  .regex(/^#[0-9a-f]{6}$/i, { error: 'Màu ô phải ở dạng #rrggbb.' });
+
+/**
+ * Định dạng của một ô — tập con của "Format Cells" trong Excel.
+ *
+ * Chỉ những thuộc tính có ý nghĩa với tờ bài tập giấy: đậm/nghiêng/gạch chân/
+ * gạch ngang, căn ngang, cỡ chữ, màu chữ, màu nền. Không line-height, không
+ * tuỳ ý CSS: snapshot được lưu và render lại ở nhiều nơi (form bệnh nhân, bản
+ * duyệt bài nộp), nên mọi giá trị phải nằm trong danh sách đóng.
+ */
+export const worksheetCellStyleSchema = z
+  .object({
+    bold: z.boolean().optional(),
+    italic: z.boolean().optional(),
+    underline: z.boolean().optional(),
+    strike: z.boolean().optional(),
+    align: z.enum(['left', 'center', 'right']).optional(),
+    fontSize: z.number().int().min(MIN_CELL_FONT_SIZE).max(MAX_CELL_FONT_SIZE).optional(),
+    color: cellColorSchema.optional(),
+    background: cellColorSchema.optional(),
+  })
+  .strict();
+
+export type WorksheetCellStyle = z.infer<typeof worksheetCellStyleSchema>;
+
+/** Một cột của bảng. `id` là khoá hiển thị của cột (không phải field). */
 export const worksheetTableColumnSchema = z
   .object({
     id: idSchema,
@@ -46,18 +78,45 @@ export const worksheetTableColumnSchema = z
 
 export type WorksheetTableColumn = z.infer<typeof worksheetTableColumnSchema>;
 
+/** Độ dài tối đa của chữ in sẵn trong một ô. */
+export const MAX_TABLE_CELL_TEXT = 500;
+
 /**
- * Một dòng của bảng.
+ * Một ô của worksheet.
  *
- * `cells[i]` là field id của ô ở cột `i`, hoặc `null` (ô trống). Mảng phải
- * **đúng bằng** số cột của bảng — lệch nghĩa là layout hỏng, không phải layout
- * linh hoạt.
+ * `cells[i]` là field id của ô ở cột `i` — hoặc một trong hai dạng ô chỉ để
+ * đọc:
+ *  - `null`: ô trống hoàn toàn (không nhập, không chữ),
+ *  - `{ text }`: chữ in sẵn của sách (VD lưới "Danh sách tâm trạng" in 6
+ *    tâm trạng mỗi dòng), không phải ô nhập.
+ *
+ * `{ text, style? }` giữ định dạng của chữ in sẵn (căn giữa, in đậm, nền màu)
+ * — tham vấn viên sửa được ngay trên bảng như Excel.
+ *
+ * Mảng phải **đúng bằng** số cột của bảng — lệch nghĩa là layout hỏng, không
+ * phải layout linh hoạt.
  */
+export const worksheetTableCellSchema = z.union([
+  idSchema,
+  z
+    .object({
+      /** `''` cho phép: ô chỉ có định dạng, chưa có chữ (Excel cũng vậy). */
+      text: z.string().max(MAX_TABLE_CELL_TEXT),
+      style: worksheetCellStyleSchema.optional(),
+    })
+    .strict()
+    .refine((cell) => cell.text.trim() !== '' || cell.style != null, {
+      error: 'Ô không có chữ thì phải có định dạng, hoặc là ô trống.',
+    }),
+]);
+
+export type WorksheetTableCell = z.infer<typeof worksheetTableCellSchema>;
+
 export const worksheetTableRowSchema = z
   .object({
     id: idSchema,
     label: labelSchema,
-    cells: z.array(idSchema.nullable()).max(MAX_TABLE_COLUMNS),
+    cells: z.array(worksheetTableCellSchema.nullable()).max(MAX_TABLE_COLUMNS),
   })
   .strict();
 
@@ -104,18 +163,10 @@ export const worksheetTableSchema = z
         });
         return;
       }
-      // Ô ở vị trí i phải là field của cột i (hoặc null): `cells` xếp theo cột,
-      // nên tham chiếu chéo cột là layout mơ hồ, không phải layout linh hoạt.
-      row.cells.forEach((cell, cellIndex) => {
-        const columnId = table.columns[cellIndex]?.id;
-        if (cell !== null && cell !== columnId) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['rows', index, 'cells', cellIndex],
-            message: `Ô "${cell}" không khớp cột "${columnId}" của bảng "${table.id}".`,
-          });
-        }
-      });
+      // `cells[i]` là field riêng của ô (hàng i, cột i) — bảng nhiều dòng như
+      // SOLVED hay Pros/Cons mỗi ô một field, nên cell không buộc phải bằng
+      // id của cột. Cột chỉ là tiêu đề hiển thị; tham chiếu field được kiểm
+      // ở `parseWorksheetLayout`.
     });
   });
 
@@ -242,10 +293,15 @@ export function parseWorksheetLayout(
 
   const known = new Set(fieldIds);
   const unknownIds = new Set<string>();
+  // Chỉ `cells` dạng chuỗi là tham chiếu field. Id của cột là tiêu đề hiển
+  // thị — dữ liệu cũ dùng id cột trùng field, dữ liệu mới (bảng nhiều dòng)
+  // dùng id cột riêng như `col-1`, nên không buộc cột phải có trong `fields`.
+  // Ô `{ text }` là chữ in sẵn của sách, không phải tham chiếu.
   for (const table of layout.tables) {
-    for (const column of table.columns) if (!known.has(column.id)) unknownIds.add(column.id);
     for (const row of table.rows) {
-      for (const cell of row.cells) if (cell !== null && !known.has(cell)) unknownIds.add(cell);
+      for (const cell of row.cells) {
+        if (typeof cell === 'string' && !known.has(cell)) unknownIds.add(cell);
+      }
     }
   }
   if (unknownIds.size > 0) {

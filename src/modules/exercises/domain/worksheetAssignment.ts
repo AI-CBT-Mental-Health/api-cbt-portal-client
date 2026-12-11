@@ -34,15 +34,17 @@ import { z } from 'zod';
 import {
   cloneWorksheetLayout,
   parseWorksheetLayout,
+  worksheetCellStyleSchema,
   worksheetLayoutSchema,
   type WorksheetLayout,
 } from './worksheetLayout.js';
 
-/** Số field tối đa trong một worksheet — chặn payload phình to. */
-export const MAX_WORKSHEET_FIELDS = 100;
+/** Số field tối đa trong một worksheet — chặn payload phình to.
+ * 200 đủ cho bảng giáo trình lớn nhất (Mood Monitoring 105 ô = 15 khung giờ × 7 ngày). */
+export const MAX_WORKSHEET_FIELDS = 200;
 
 /** Số dòng trả lời tối đa — mỗi field một dòng. */
-export const MAX_WORKSHEET_ROWS = 100;
+export const MAX_WORKSHEET_ROWS = 200;
 
 /** Độ dài tối đa của một ô trả lời (ký tự). */
 export const MAX_WORKSHEET_CELL_LENGTH = 20_000;
@@ -75,6 +77,12 @@ export const worksheetFieldSchema = z
     placeholder: z.string().max(500).optional(),
     min: z.number().optional(),
     max: z.number().optional(),
+    /**
+     * Định dạng của ô khi bệnh nhân điền (đậm, cỡ chữ, màu nền, căn ngang…).
+     * Tham vấn viên chỉnh ngay trên bảng lúc giao bài — như "Format Cells"
+     * của Excel — để tờ bài tập in ra giống tài liệu giấy của giáo trình.
+     */
+    style: worksheetCellStyleSchema.optional(),
   })
   .strict();
 
@@ -336,6 +344,7 @@ function normalizeField(item: unknown): unknown {
     placeholder: source.placeholder,
     min: source.min,
     max: source.max,
+    style: source.style,
   };
 }
 
