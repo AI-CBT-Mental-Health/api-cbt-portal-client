@@ -68,11 +68,26 @@ export const worksheetCellStyleSchema = z
 
 export type WorksheetCellStyle = z.infer<typeof worksheetCellStyleSchema>;
 
-/** Một cột của bảng. `id` là khoá hiển thị của cột (không phải field). */
+/** Bề rộng cột (px) — chặn giá trị vô lý từ client. */
+export const MIN_TABLE_COLUMN_WIDTH = 32;
+export const MAX_TABLE_COLUMN_WIDTH = 900;
+
+/** Chiều cao dòng (px). */
+export const MIN_TABLE_ROW_HEIGHT = 24;
+export const MAX_TABLE_ROW_HEIGHT = 900;
+
+/**
+ * Một cột của bảng. `id` là khoá hiển thị của cột (không phải field).
+ *
+ * `width` là bề rộng **cố định** tham vấn viên kéo trên bảng (px). Thiếu
+ * `width` thì cột chia đều theo nội dung như bảng thường — nên chỉ lưu khi
+ * người dùng thật sự kéo, để layout in của sách không bị đóng băng kích thước.
+ */
 export const worksheetTableColumnSchema = z
   .object({
     id: idSchema,
     label: labelSchema,
+    width: z.number().int().min(MIN_TABLE_COLUMN_WIDTH).max(MAX_TABLE_COLUMN_WIDTH).optional(),
   })
   .strict();
 
@@ -116,6 +131,8 @@ export const worksheetTableRowSchema = z
   .object({
     id: idSchema,
     label: labelSchema,
+    /** Chiều cao cố định của dòng (px), giống `width` của cột. */
+    height: z.number().int().min(MIN_TABLE_ROW_HEIGHT).max(MAX_TABLE_ROW_HEIGHT).optional(),
     cells: z.array(worksheetTableCellSchema.nullable()).max(MAX_TABLE_COLUMNS),
   })
   .strict();

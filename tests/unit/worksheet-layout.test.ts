@@ -238,8 +238,48 @@ describe('worksheet layout schema', () => {
     ).toBe(false);
   });
 
-  it('clones the layout so later edits to the source cannot mutate the snapshot', () => {
-    const source = worksheetLayoutSchema.parse(tablesLayout);
+  it('keeps the fixed column width and row height the therapist dragged', () => {
+    const sized = {
+      type: 'table' as const,
+      tables: [
+        {
+          id: 'table-1',
+          title: 'Bảng',
+          columns: [
+            { id: 'col-1', label: 'A', width: 220 },
+            { id: 'col-2', label: 'B' },
+          ],
+          rows: [{ id: 'row-1', label: '', height: 72, cells: [null, null] }],
+        },
+      ],
+    };
+    const parsed = worksheetLayoutSchema.parse(sized);
+    expect(parsed.tables[0]?.columns[0]?.width).toBe(220);
+    expect(parsed.tables[0]?.columns[1]).not.toHaveProperty('width');
+    expect(parsed.tables[0]?.rows[0]?.height).toBe(72);
+  });
+
+  it('rejects sizes outside the accepted pixel bounds', () => {
+    const build = (width: number, height: number) => ({
+      type: 'table' as const,
+      tables: [
+        {
+          id: 'table-1',
+          title: 'Bảng',
+          columns: [{ id: 'col-1', label: 'A', width }],
+          rows: [{ id: 'row-1', label: '', height, cells: [null] }],
+        },
+      ],
+    });
+
+    expect(worksheetLayoutSchema.safeParse(build(0, 48)).success).toBe(false);
+    expect(worksheetLayoutSchema.safeParse(build(5000, 48)).success).toBe(false);
+    expect(worksheetLayoutSchema.safeParse(build(220, 0)).success).toBe(false);
+    expect(worksheetLayoutSchema.safeParse(build(220, 5000)).success).toBe(false);
+    expect(worksheetLayoutSchema.safeParse(build(220, 48)).success).toBe(true);
+  });
+
+  it('clones the layout so later edits to the source cannot mutate the snapshot', () => {    const source = worksheetLayoutSchema.parse(tablesLayout);
     const clone = cloneWorksheetLayout(source);
 
     expect(clone).toEqual(source);
