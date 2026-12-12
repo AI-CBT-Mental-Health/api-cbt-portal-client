@@ -62,6 +62,8 @@ export interface ClientListRow {
   uniqueCode: string;
   /** Tên hiển thị dựng sẵn: `Biệt danh (@mã)`. */
   displayName: string;
+  /** Avatar người dùng (URL hoặc spec DiceBear) — `null` khi chưa đặt. */
+  avatar: string | null;
   status: string;
   anonCode: string;
   totalSessions: number;
@@ -448,6 +450,7 @@ export class ClientsService {
         fullName: users.fullName,
         nickname: users.nickname,
         uniqueCode: users.uniqueCode,
+        avatar: users.avatar,
       })
       // `limit + 1` → dòng thừa biết ngay còn trang sau hay không.
       .top(top + 1)
@@ -467,6 +470,7 @@ export class ClientsService {
         nickname: u.nickname,
         uniqueCode: u.uniqueCode,
         displayName: formatDisplayIdentity(u.nickname, u.uniqueCode),
+        avatar: u.avatar ?? null,
         status: profile?.status ?? 'active',
         anonCode: profile?.anonCode ?? '',
         totalSessions: profile?.totalSessions ?? 0,

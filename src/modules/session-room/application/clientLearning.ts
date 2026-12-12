@@ -94,12 +94,39 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
   const cancellerIds = [
     ...new Set(enrolled.map((row) => row.cancelledBy).filter((id): id is string => !!id)),
   ];
-  const cancellers = cancellerIds.length
-    ? await db
-        .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
-        .from(users)
-        .where(inArray(users.id, cancellerIds))
-    : [];
+  /**
+   * Tham vấn viên phụ trách từng chương trình: ưu tiên người ghi danh
+   * (`enrollments.counselorId`), fallback tác giả chương trình. Trả kèm
+   * danh tính hiển thị (biệt danh + `@mã`) và avatar để thẻ chương trình
+   * phía client cho biết ai đang đồng hành — trước đây chỉ có tên chương
+   * trình nên client không biết tham vấn viên nào phụ trách.
+   */
+  const counselorIds = [
+    ...new Set(
+      enrolled
+        .map((row) => row.counselorId ?? courses.find((c) => c.id === row.curriculumId)?.authorCounselorId)
+        .filter((id): id is string => !!id),
+    ),
+  ];
+  const [cancellers, counselors] = await Promise.all([
+    cancellerIds.length
+      ? db
+          .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
+          .from(users)
+          .where(inArray(users.id, cancellerIds))
+      : Promise.resolve([]),
+    counselorIds.length
+      ? db
+          .select({
+            id: users.id,
+            nickname: users.nickname,
+            uniqueCode: users.uniqueCode,
+            avatar: users.avatar,
+          })
+          .from(users)
+          .where(inArray(users.id, counselorIds))
+      : Promise.resolve([]),
+  ]);
   return {
     client: { ...identity[0], ...profileRows[0] },
     programs: enrolled.map((enrollment) => {
@@ -113,7 +140,20 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
       ).map((appointment) => appointment.sessionNumber));
       const progress = currentNumbers.size === 0 ? 0
         : enrollmentProgressPercent(currentNumbers.size, completedNumbers.size);
-      return ({ 
+      const curriculum = courses.find((c) => c.id === enrollment.curriculumId);
+      const counselorId = enrollment.counselorId ?? curriculum?.authorCounselorId ?? null;
+      const counselor = counselorId
+        ? counselors.find((user) => user.id === counselorId) ?? null
+        : null;
+      return ({
+      counselor: counselor
+        ? {
+            id: counselor.id,
+            nickname: counselor.nickname,
+            uniqueCode: counselor.uniqueCode,
+            avatar: counselor.avatar,
+          }
+        : null,
       enrollment: {
         ...enrollment,
         progress,
@@ -124,7 +164,7 @@ async function loadClientLearning(db: Db, clientId: string, viewer: { id: string
         cancelledByUniqueCode:
           cancellers.find((user) => user.id === enrollment.cancelledBy)?.uniqueCode ?? null,
       },
-      curriculum: courses.find((c) => c.id === enrollment.curriculumId),
+      curriculum,
       sessions: lessons
         .filter((l) => l.curriculumId === enrollment.curriculumId)
         .map((l) => ({
