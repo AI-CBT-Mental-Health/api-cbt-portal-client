@@ -1,0 +1,1 @@
+ALTER TABLE [counselor_profiles] ADD [weekly_availability] ntext;

@@ -82,6 +82,34 @@ const updateProfileSchema = z
     sessionFormats: z.array(z.string().max(64)).max(20).optional(),
     crisisCompetent: z.boolean().optional(),
     maxSeverity: z.string().max(32).optional(),
+    // Tệp minh chứng do `<FileUpload scope="profile">` tải lên Cloudinary.
+    // URL phải là tuyệt đối (http/https) để tránh ghi chuỗi lạ vào DB.
+    credentialDocuments: z
+      .array(
+        z.object({
+          id: z.string().max(255),
+          name: z.string().max(255),
+          url: z.string().url().max(1000),
+          publicId: z.string().max(500),
+          mime: z.string().max(120),
+          size: z.number().int().min(0),
+          width: z.number().int().min(0).optional(),
+          height: z.number().int().min(0).optional(),
+        }),
+      )
+      .max(30)
+      .optional(),
+    // Mẫu lịch rảnh hằng tuần. `weekday` theo `Date.getDay()` (0 = Chủ nhật).
+    weeklyAvailability: z
+      .array(
+        z.object({
+          weekday: z.number().int().min(0).max(6),
+          startMinute: z.number().int().min(0).max(1439),
+          durationMin: z.number().int().min(5).max(480),
+        }),
+      )
+      .max(200)
+      .optional(),
   })
   .strict();
 
@@ -134,6 +162,8 @@ function toPublicCounselor(
     location: p.location,
     responseTime: p.responseTime,
     courseCount: p.courseCount,
+    credentialDocuments: p.credentialDocuments,
+    weeklyAvailability: p.weeklyAvailability,
   };
   // `p.userId` luon co (khoa chinh entity), nen khong can null-check o day.
   return maskCounselorForAudience(raw, viewerRole);

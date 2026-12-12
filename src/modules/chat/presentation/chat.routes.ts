@@ -612,6 +612,13 @@ interface SerializedThread {
   clientName: string | null;
   counselorName: string | null;
   supervisorName: string | null;
+  /**
+   * Ảnh đại diện của từng bên (`users.avatar`) — URL ảnh hoặc spec DiceBear.
+   * `clientAvatar` chỉ trả cho nhân viên, cùng quy tắc với `clientName`.
+   */
+  clientAvatar: string | null;
+  counselorAvatar: string | null;
+  supervisorAvatar: string | null;
   /** `member` = được gửi tin; `observer` = supervisor/admin chỉ đọc. */
   access: 'member' | 'observer';
   /** Preview tin nhắn cuối (≤ 80 ký tự) — `null` khi thread chưa có tin. */
@@ -663,6 +670,9 @@ function serializeThreadFor(
     clientName: isStaff ? t.clientName : null,
     counselorName: t.counselorName,
     supervisorName: t.supervisorName,
+    clientAvatar: isStaff ? t.clientAvatar : null,
+    counselorAvatar: t.counselorAvatar,
+    supervisorAvatar: t.supervisorAvatar,
     access: resolveThreadAccess(t, viewerId, viewerRole) ?? 'observer',
     lastMessagePreview: t.lastMessagePreview,
     lastMessageSenderRole: t.lastMessageSenderRole,
@@ -671,11 +681,14 @@ function serializeThreadFor(
 
 function serializeThread(
   t: ChatThreadRecord,
-): Omit<
+):   Omit<
   SerializedThread,
   | 'clientName'
   | 'counselorName'
   | 'supervisorName'
+  | 'clientAvatar'
+  | 'counselorAvatar'
+  | 'supervisorAvatar'
   | 'access'
   | 'lastMessagePreview'
   | 'lastMessageSenderRole'

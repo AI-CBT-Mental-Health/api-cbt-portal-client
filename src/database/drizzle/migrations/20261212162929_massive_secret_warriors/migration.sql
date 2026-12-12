@@ -1,0 +1,1 @@
+ALTER TABLE [counselor_profiles] ADD [credential_documents] ntext;

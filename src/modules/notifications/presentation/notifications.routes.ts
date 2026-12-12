@@ -13,7 +13,7 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import { type Db } from '../../../database/db.js';
 import { notificationLogs, notificationPreferences } from '../../../database/drizzle/schema.js';
 import { asyncHandler, validate } from '../../../core/http/validate.js';
@@ -52,6 +52,17 @@ const subscribeSchema = z.object({
       auth: z.string().min(1),
     }),
   }),
+});
+
+/**
+ * Query của `GET /logs` — phân trang server-side.
+ *
+ * `limit` chặn trên 200 để một request không kéo cả bảng log qua mạng, đồng
+ * thời khớp bộ lựa chọn "mục / trang" của `ListPagination` ở FE (20–200).
+ */
+const logsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(20),
 });
 
 /** Prefs mặc định khi user chưa có row. */
@@ -288,19 +299,32 @@ export function createNotificationsRouter(db: Db): Router {
     }),
   );
 
-  // GET /logs — xem log cua chinh minh (read-only, 30 ngay gan nhat)
+  // GET /logs — xem log cua chinh minh (read-only), phan trang server-side
   router.get(
     '/logs',
     requireAuth,
+    validate({ query: logsQuerySchema }),
     asyncHandler(async (req, res) => {
       const userId = req.user!.id;
-      const logs = await db
-        .select()
-        .top(100)
-        .from(notificationLogs)
-        .where(and(eq(notificationLogs.userId, userId), isNull(notificationLogs.deletedAt)))
-        .orderBy(desc(notificationLogs.createdAt));
-      res.json({ logs });
+      const { page, limit } = (req as unknown as { validatedQuery: z.infer<typeof logsQuerySchema> })
+        .validatedQuery;
+      const where = and(eq(notificationLogs.userId, userId), isNull(notificationLogs.deletedAt));
+
+      // Đếm và lấy trang chạy song song: `count()` dùng được index còn window
+      // function thì không (driver mssql không map khi có `.top()`).
+      const [logs, totals] = await Promise.all([
+        db
+          .select()
+          .from(notificationLogs)
+          .where(where)
+          .orderBy(desc(notificationLogs.createdAt), desc(notificationLogs.id))
+          .offset((page - 1) * limit)
+          .fetch(limit),
+        db.select({ n: count() }).from(notificationLogs).where(where),
+      ]);
+
+      const total = Number(totals[0]?.n ?? 0);
+      res.json({ logs, total, page, limit, hasMore: page * limit < total });
     }),
   );
 

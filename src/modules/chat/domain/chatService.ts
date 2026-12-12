@@ -112,6 +112,16 @@ export interface ChatThreadWithNames extends ChatThreadRecord {
   counselorName: string | null;
   supervisorName: string | null;
   /**
+   * Ảnh đại diện của từng bên — chính là cột `users.avatar` (URL ảnh, spec
+   * DiceBear, hoặc `null`). FE hiển thị avatar thay cho chữ cái đầu khi có.
+   *
+   * `clientAvatar` chỉ trả cho nhân viên (giống `clientName`): khách hàng
+   * không cần thấy avatar của chính mình trong danh sách thread.
+   */
+  clientAvatar: string | null;
+  counselorAvatar: string | null;
+  supervisorAvatar: string | null;
+  /**
    * Preview tin nhắn cuối (tối đa 80 ký tự) — `null` khi thread chưa có tin.
    *
    * Additive field: FE dùng để hiển thị dòng preview trong hộp thư.
@@ -367,15 +377,24 @@ export class ChatService {
       if (t.supervisorId) ids.add(t.supervisorId);
     }
     const nameById = new Map<string, string>();
+    const avatarById = new Map<string, string>();
     if (ids.size > 0) {
       const rows = await this.db
-        .select({ id: users.id, nickname: users.nickname, uniqueCode: users.uniqueCode })
+        .select({
+          id: users.id,
+          nickname: users.nickname,
+          uniqueCode: users.uniqueCode,
+          avatar: users.avatar,
+        })
         .from(users)
         .where(inArray(users.id, [...ids]));
       for (const r of rows) {
         // Chat chi dung `Bien danh (@ma)` — tên phap ly KHONG duoc lo ra.
         // Ma dinh danh phan biet hai nguoi cung bien danh.
         nameById.set(r.id, formatDisplayIdentity(r.nickname, r.uniqueCode));
+        // Avatar là dữ liệu công khai theo thiết kế (khách hàng thấy ảnh bác
+        // sĩ) — trả kèm để FE vẽ ảnh thay cho chữ cái đầu.
+        if (r.avatar) avatarById.set(r.id, r.avatar);
       }
     }
 
@@ -393,6 +412,9 @@ export class ChatService {
         clientName,
         counselorName,
         supervisorName,
+        clientAvatar: avatarById.get(t.clientId) ?? null,
+        counselorAvatar: t.counselorId ? avatarById.get(t.counselorId) ?? null : null,
+        supervisorAvatar: t.supervisorId ? avatarById.get(t.supervisorId) ?? null : null,
         lastMessagePreview: preview?.preview ?? null,
         lastMessageSenderRole: preview?.senderRole ?? null,
       };

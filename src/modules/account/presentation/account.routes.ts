@@ -44,6 +44,11 @@ const profilePatchSchema = z
     age: z.number().int().min(1).max(120).nullable().optional(),
     gender: z.string().trim().max(20).nullable().optional(),
     occupation: z.string().trim().max(255).nullable().optional(),
+    /**
+     * Avatar: URL ảnh (Cloudinary) hoặc spec nhân vật hoạt hình do FE sinh
+     * (`dicebear:<style>:<seed>:<bg>`). Cột `users.avatar` là `nvarchar(500)`.
+     */
+    avatar: z.string().trim().max(500).nullable().optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0);
@@ -86,6 +91,7 @@ export function createAccountRouter(db: Db): Router {
           nicknameChangedAt: users.nicknameChangedAt,
           uniqueCodeChangedAt: users.uniqueCodeChangedAt,
           phone: users.phone,
+          avatar: users.avatar,
           role: users.role,
         })
         .top(1)
@@ -127,6 +133,7 @@ export function createAccountRouter(db: Db): Router {
         Object.entries({
           fullName: patch.fullName,
           phone: patch.phone,
+          avatar: patch.avatar,
         }).filter(([, value]) => value !== undefined),
       );
       if (Object.keys(userPatch).length > 0) {
@@ -166,6 +173,7 @@ export function createAccountRouter(db: Db): Router {
           nicknameChangedAt: users.nicknameChangedAt,
           uniqueCodeChangedAt: users.uniqueCodeChangedAt,
           phone: users.phone,
+          avatar: users.avatar,
           role: users.role,
         })
         .top(1)

@@ -87,6 +87,33 @@ export interface CounselorView {
   location: string | null;
   responseTime: string | null;
   courseCount: number;
+  /** Tệp minh chứng bằng cấp / chứng chỉ đã tải lên Cloudinary. */
+  credentialDocuments: CounselorCredentialDocument[];
+  /** Mẫu lịch rảnh hằng tuần do tham vấn viên tự khai. */
+  weeklyAvailability: WeeklyAvailabilitySlot[];
+}
+
+/**
+ * 1 slot trong mẫu lịch rảnh hằng tuần.
+ *
+ * `weekday` theo `Date.getDay()` (0 = Chủ nhật), `startMinute` tính từ 00:00.
+ */
+export interface WeeklyAvailabilitySlot {
+  weekday: number;
+  startMinute: number;
+  durationMin: number;
+}
+
+/** 1 tệp minh chứng đính kèm hồ sơ (khớp item của `<FileUpload>`). */
+export interface CounselorCredentialDocument {
+  id: string;
+  name: string;
+  url: string;
+  publicId: string;
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
 }
 
 /**
@@ -114,6 +141,8 @@ const JSON_COLUMNS = [
   'populationSuitability',
   'treatmentModalities',
   'sessionFormats',
+  'credentialDocuments',
+  'weeklyAvailability',
 ] as const;
 
 /** Serialize các cột `ntext` của hồ sơ trước khi ghi. */
@@ -159,6 +188,8 @@ const PROFILE_COLUMNS = {
   location: counselorProfiles.location,
   responseTime: counselorProfiles.responseTime,
   courseCount: counselorProfiles.courseCount,
+  credentialDocuments: counselorProfiles.credentialDocuments,
+  weeklyAvailability: counselorProfiles.weeklyAvailability,
   userFullName: users.fullName,
   userNickname: users.nickname,
   userUniqueCode: users.uniqueCode,
@@ -191,6 +222,8 @@ type RawProfileRow = {
   sessionFormats: string | null;
   location: string | null;
   responseTime: string | null;
+  credentialDocuments: string | null;
+  weeklyAvailability: string | null;
   userFullName: string;
   userNickname: string;
   userUniqueCode: string;
@@ -232,6 +265,10 @@ function toView(row: RawProfileRow): CounselorView {
     location: row.location,
     responseTime: row.responseTime,
     courseCount: row.courseCount,
+    credentialDocuments: parseCounselorJson<CounselorCredentialDocument>(
+      row.credentialDocuments,
+    ),
+    weeklyAvailability: parseCounselorJson<WeeklyAvailabilitySlot>(row.weeklyAvailability),
   };
 }
 

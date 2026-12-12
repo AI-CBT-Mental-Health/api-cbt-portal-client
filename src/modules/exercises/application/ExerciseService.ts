@@ -26,7 +26,7 @@
  * Timestamp là **chuỗi ISO** (cột `datetime2({ mode: 'string' })`) — khi
  * `res.json()` serialize ra cũng là ISO nên client không nhận thấy khác biệt.
  */
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import {
   parseMaterials,
@@ -134,12 +134,74 @@ export class ExerciseService {
    *   route chịu trách nhiệm ép, xem `listForCaller`.
    */
   async list(filter: ListExercisesFilter): Promise<ExerciseRecord[]> {
+    const conditions = await this.buildConditions(filter);
+    // Không có điều kiện nào khả thi (vd counselor chưa có bệnh nhân) → rỗng,
+    // không chạy query thừa.
+    if (!conditions) return [];
+
+    const rows = await this.db
+      .select()
+      .from(exercises)
+      .where(and(...conditions))
+      .orderBy(desc(exercises.createdAt), desc(exercises.id))
+      .offset(((filter.page ?? 1) - 1) * filter.limit)
+      .fetch(filter.limit);
+
+    return this.attachSessionNumbers(rows);
+  }
+
+  /**
+   * Tổng số bài khớp bộ lọc — cho phân trang phía FE.
+   *
+   * Dùng **cùng** `buildConditions` với `list` để trang và tổng luôn khớp
+   * nhau; nếu đếm bằng câu điều kiện riêng thì chỉ cần sửa một bên là FE thấy
+   * số trang sai.
+   */
+  async count(filter: ListExercisesFilter): Promise<number> {
+    const conditions = await this.buildConditions(filter);
+    if (!conditions) return 0;
+
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(exercises)
+      .where(and(...conditions));
+    // MSSQL: `count()` trả string → ép Number trước khi trả JSON.
+    return Number(row?.total ?? 0);
+  }
+
+  /**
+   * Số bài theo từng trạng thái — bỏ qua bộ lọc `status` để đếm trên **toàn
+   * bộ** danh sách của bệnh nhân (dòng "x/y bài đã hoàn thành" phải khớp tổng,
+   * không phải khớp trang đang xem).
+   */
+  async counts(filter: ListExercisesFilter): Promise<Record<string, number>> {
+    const conditions = await this.buildConditions({ ...filter, status: undefined });
+    if (!conditions) return {};
+
+    const rows = await this.db
+      .select({ status: exercises.status, total: count() })
+      .from(exercises)
+      .where(and(...conditions))
+      .groupBy(exercises.status);
+
+    const counts: Record<string, number> = {};
+    for (const row of rows) counts[row.status] = Number(row.total);
+    return counts;
+  }
+
+  /**
+   * Điều kiện WHERE dùng chung cho `list` và `count`.
+   *
+   * `null` nghĩa là bộ lọc chắc chắn không khớp bài nào (counselor không phụ
+   * trách bệnh nhân nào) — caller trả rỗng thay vì dựng `inArray` rỗng (SQL sai).
+   */
+  private async buildConditions(filter: ListExercisesFilter): Promise<SQL[] | null> {
     const conditions = [
       // Soft delete: TypeORM tự thêm, Drizzle phải viết tường minh.
       isNull(exercises.deletedAt),
     ];
     if (filter.ids) {
-      if (filter.ids.length === 0) return [];
+      if (filter.ids.length === 0) return null;
       conditions.push(inArray(exercises.id, filter.ids));
     }
     if (filter.search?.trim()) {
@@ -164,19 +226,10 @@ export class ExerciseService {
     if (filter.counselorScopeId) {
       const scopedIds = await this.listAssignedClientIds(filter.counselorScopeId);
       // `inArray` rỗng sinh SQL sai → không có bệnh nhân nào thì không có bài nào.
-      if (scopedIds.length === 0) return [];
+      if (scopedIds.length === 0) return null;
       conditions.push(inArray(exercises.clientId, scopedIds));
     }
-
-    const rows = await this.db
-      .select()
-      .from(exercises)
-      .where(and(...conditions))
-      .orderBy(desc(exercises.createdAt), desc(exercises.id))
-      .offset(((filter.page ?? 1) - 1) * filter.limit)
-      .fetch(filter.limit);
-
-    return this.attachSessionNumbers(rows);
+    return conditions;
   }
 
   /**
@@ -360,6 +413,7 @@ export class ExerciseService {
       description?: string | null;
       dueDate?: string | null;
       allowLateSubmission?: boolean;
+      materials?: SessionMaterial[];
       worksheetSnapshot?: WorksheetSnapshot | null;
     },
   ): Promise<ExerciseRecord> {
@@ -375,6 +429,11 @@ export class ExerciseService {
     if (input.dueDate !== undefined) updates.dueDate = input.dueDate;
     if (input.allowLateSubmission !== undefined) {
       updates.allowLateSubmission = input.allowLateSubmission;
+    }
+    if (input.materials !== undefined) {
+      // `materials` là ntext JSON — dùng lại serializer của domain session để
+      // dạng lưu giống hệt lúc tạo bài.
+      updates.materials = serializeMaterials(input.materials);
     }
     if (input.worksheetSnapshot !== undefined) {
       // Bài đã nộp → khoá schema worksheet (xem giải thích ở trên).

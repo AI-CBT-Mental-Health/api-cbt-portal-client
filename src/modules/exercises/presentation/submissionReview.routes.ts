@@ -2,15 +2,19 @@ import { Router } from 'express';
 import { z } from 'zod';
 type Review = z.infer<typeof reviewSchema>;
 type Submission = z.infer<typeof submissionSchema>;
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../../../database/db.js';
 import {
+  curriculumSessions,
   exerciseVersions,
   exerciseRubrics,
   exerciseFiles,
   exercises,
+  users,
 } from '../../../database/drizzle/schema.js';
+import { formatDisplayIdentity } from '../../identity/domain/displayIdentity.js';
+import { parseMaterials } from '../../treatment/domain/sessionContent.js';
 import { exerciseAccess } from '../application/submissionAccess.js';
 import {
   reviewSchema,
@@ -53,6 +57,32 @@ function isWorksheetSubmission(body: unknown): body is { worksheetRows: unknown[
   );
 }
 
+/**
+ * Tên hiển thị của người nộp — `Biệt danh (@mã)`, không bao giờ là tên pháp lý.
+ *
+ * Trả `null` khi user đã bị xoá cứng (bài tập vẫn còn trong lịch sử lâm sàng);
+ * FE hiện nhãn trung tính thay vì tên rỗng.
+ */
+async function clientNameOf(db: Db, clientId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ nickname: users.nickname, uniqueCode: users.uniqueCode })
+    .from(users)
+    .where(eq(users.id, clientId));
+  return row ? formatDisplayIdentity(row.nickname, row.uniqueCode) : null;
+}
+
+/** Số buổi trong chương trình — `null` khi bài không gắn buổi hoặc buổi đã xoá. */
+async function sessionContextOf(
+  db: Db,
+  sessionId: string,
+): Promise<{ number: number; curriculumId: string } | null> {
+  const [row] = await db
+    .select({ number: curriculumSessions.number, curriculumId: curriculumSessions.curriculumId })
+    .from(curriculumSessions)
+    .where(and(eq(curriculumSessions.id, sessionId), isNull(curriculumSessions.deletedAt)));
+  return row ?? null;
+}
+
 export function submissionReviewRouter(db: Db): Router {
   const router = Router();
   router.use(requireAuth, clinicalLimiter);
@@ -78,15 +108,52 @@ export function submissionReviewRouter(db: Db): Router {
         })
         .from(exerciseFiles)
         .where(eq(exerciseFiles.exerciseId, exercise.id));
+
+      /**
+       * Ngữ cảnh hiển thị cho trang chấm bài riêng của tham vấn viên: tên thân
+       * chủ (đúng chuẩn `Biệt danh (@mã)`, không phải tên pháp lý) và ngữ cảnh
+       * chương trình (`courseId` + `sessionNumber`). Trang danh sách đã có các
+       * field này từ `GET /exercises`, nhưng trang chi tiết mở bằng URL trực
+       * tiếp thì không — và không nên bắt FE gọi thêm request chỉ để lấy nhãn.
+       *
+       * Mọi role đều nhận `clientName`: client xem lại bài của chính mình nên
+       * đây là tên của họ; tham vấn viên đã qua `exerciseAccess` (chỉ chủ bài).
+       */
+      const clientName = await clientNameOf(db, exercise.clientId);
+      const session = exercise.sessionId ? await sessionContextOf(db, exercise.sessionId) : null;
+      const sessionNumber = session?.number ?? null;
+      const courseId = session?.curriculumId ?? null;
       res.set('Cache-Control', 'private, no-store');
       res.json({
         assignment: {
+          id: exercise.id,
           title: exercise.title,
           description: exercise.description,
           dueDate: exercise.dueDate,
           status: exercise.status,
-          answer: exercise.answer ? JSON.parse(exercise.answer) : null,
+          /**
+           * Tài liệu đính kèm + chính sách nộp trễ: trang sửa chi tiết đề bài
+           * dựng lại đúng form soạn bài từ những field này, nên phải trả kèm.
+           */
+          materials: parseMaterials(exercise.materials),
+          allowLateSubmission: exercise.allowLateSubmission,
+          createdAt: exercise.createdAt,
+          updatedAt: exercise.updatedAt,
+          /**
+           * Danh tính người nộp theo đúng chính sách hiển thị
+           * (`Biệt danh (@mã)`) — không bao giờ là tên pháp lý.
+           */
+          clientId: exercise.clientId,
+          clientName,
+          counselorId: exercise.counselorId,
+          sessionId: exercise.sessionId,
+          sessionNumber,
+          courseId,
+          answer: exercise.answer ? (JSON.parse(exercise.answer) as unknown) : null,
           submittedAt: exercise.submittedAt,
+          /** Điểm + nhận xét đã công bố (bài nộp một lượt kiểu cũ). */
+          gradeScore: exercise.gradeScore,
+          gradeFeedback: exercise.gradeFeedback,
           /**
            * Ảnh chụp worksheet lúc giao — FE dựng form có cấu trúc từ đây.
            * `null` khi bài tập chỉ nộp tệp.

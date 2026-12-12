@@ -15,7 +15,14 @@ import {
 } from '../infrastructure/cloudinaryClient.js';
 
 /** Scope hợp lệ. Mỗi scope map với 1 folder con trong Cloudinary. */
-export const UPLOAD_SCOPES = ['avatars', 'content', 'handouts', 'quiz', 'misc'] as const;
+export const UPLOAD_SCOPES = [
+  'avatars',
+  'content',
+  'handouts',
+  'quiz',
+  'profile',
+  'misc',
+] as const;
 export type UploadScope = (typeof UPLOAD_SCOPES)[number];
 
 /** Mime type được phép upload. Tách theo resource_type để Cloudinary xử lý đúng. */

@@ -186,6 +186,25 @@ export const counselorProfiles = mssqlTable(
     location: nvarchar({ length: 255 }),
     responseTime: nvarchar('response_time', { length: 100 }),
     courseCount: int('course_count').default(0).notNull(),
+    /**
+     * Minh chứng bằng cấp / chứng chỉ dạng JSON array
+     * (`[{ id, name, url, publicId, mime, size }]`).
+     *
+     * Tách khỏi `certifications` (danh sách TÊN chứng chỉ dạng chuỗi) vì đây
+     * là tệp đính kèm có metadata riêng; trộn chung sẽ làm hỏng shape mà
+     * `certifications` đang được đọc ở nhiều nơi.
+     */
+    credentialDocuments: ntext('credential_documents'),
+    /**
+     * Lịch rảnh hằng tuần dạng JSON array
+     * (`[{ weekday: 0-6, startMinute: 0-1439, durationMin: 50 }]`, `weekday`
+     * theo `Date.getDay()` nên 0 = Chủ nhật).
+     *
+     * Vì sao JSON chứ không phải bảng riêng: đây là cấu hình hồ sơ cỡ vài chục
+     * dòng, đọc/ghi cùng lúc với phần còn lại của hồ sơ, không cần truy vấn
+     * theo từng slot. Cùng lý do với `specialty`/`languages`.
+     */
+    weeklyAvailability: ntext('weekly_availability'),
   },
   (table) => [
     primaryKey({ columns: [table.id], name: 'PK_8bb35f9923ab6d90f982b399cd5' }),

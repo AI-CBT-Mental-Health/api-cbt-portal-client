@@ -28,7 +28,7 @@ import { NotificationService } from '../../notifications/domain/notificationServ
 import { logger } from '../../../core/logger/logger.js';
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
-import { exerciseVersions } from '../../../database/drizzle/schema.js';
+import { exerciseRubrics, exerciseVersions } from '../../../database/drizzle/schema.js';
 import { AppError } from '../../../core/errors/AppError.js';
 import { z } from 'zod';
 
@@ -43,7 +43,6 @@ import { submissionReviewRouter } from './submissionReview.routes.js';
 import { exerciseAccess } from '../application/submissionAccess.js';
 import { rubricSchema } from '../domain/submissionPolicy.js';
 import { worksheetSnapshotSchema } from '../domain/worksheetAssignment.js';
-import { exerciseRubrics } from '../../../database/drizzle/schema.js';
 
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
@@ -110,8 +109,10 @@ const gradeSchema = z.object({
  * `answer`, `gradeScore`, `clientId`… để tự chấm điểm hoặc chuyển bài sang
  * người khác.
  *
- * `title`/`description`/`dueDate` là **field sửa được**. `worksheetSnapshot`
- * cũng sửa được nhưng **bị khoá khi bài đã nộp** (xem `ExerciseService.update`).
+ * Sửa được **chi tiết** đề bài: `title` / `description` / `dueDate` /
+ * `allowLateSubmission` / `materials` / `rubric` / `worksheetSnapshot`.
+ * Hai field cuối bị khoá khi bài **đã có bài nộp** — xem `ExerciseService.update`
+ * (worksheet) và route PATCH (rubric), vì cả hai là thoả thuận với bài nộp cũ.
  */
 const updateSchema = z
   .object({
@@ -119,6 +120,8 @@ const updateSchema = z
     description: z.string().max(2000).nullable().optional(),
     dueDate: z.iso.date().nullable().optional(),
     allowLateSubmission: z.boolean().optional(),
+    materials: z.array(materialSchema).max(MAX_MATERIALS_PER_SESSION).optional(),
+    rubric: rubricSchema.optional(),
     worksheetSnapshot: worksheetSnapshotSchema.nullable().optional(),
   })
   .strict()
@@ -150,7 +153,7 @@ export function createExercisesRouter(db: Db): Router {
 
       // Therapist chỉ thấy bài của bệnh nhân đã được giám sát viên gán cho mình
       // (bệnh nhân chưa duyệt không được lộ). Supervisor/admin xem toàn bộ.
-      const rows = await service.list({
+      const filter = {
         clientId,
         status: q.status,
         counselorScopeId: role === 'therapist' ? req.user!.id : undefined,
@@ -159,11 +162,25 @@ export function createExercisesRouter(db: Db): Router {
         search: q.search,
         sessionNumber: q.sessionNumber,
         ids: q.ids,
-      });
+      };
+      // Đếm + lấy trang chạy song song: FE cần `total` để dựng `ListPagination`
+      // và `counts` để hiện "x/y bài đã hoàn thành" trên toàn bộ danh sách.
+      const [rows, total, counts] = await Promise.all([
+        service.list(filter),
+        service.count(filter),
+        service.counts(filter),
+      ]);
 
       // Tên bệnh nhân do service dựng sẵn ở dạng `Biệt danh (@mã)` — không
       // mask thêm ở route (mask lần 2 sẽ phá vỡ chuỗi đã đúng).
-      res.json({ exercises: rows, page: q.page, limit: q.limit, hasMore: rows.length === q.limit });
+      res.json({
+        exercises: rows,
+        total,
+        counts,
+        page: q.page,
+        limit: q.limit,
+        hasMore: q.page * q.limit < total,
+      });
     }),
   );
 
@@ -220,8 +237,9 @@ export function createExercisesRouter(db: Db): Router {
    * PATCH /api/v1/exercises/:id — tham vấn viên sửa bài tập mình giao.
    *
    * Chỉ sửa được `title` / `description` / `dueDate` / `allowLateSubmission` /
-   * `worksheetSnapshot` (khi bài chưa nộp). Bài đã nộp giữ nguyên `answer` /
-   * `submittedAt` / điểm đã chấm.
+   * `materials` / `rubric` / `worksheetSnapshot`. Bài đã nộp giữ nguyên
+   * `answer` / `submittedAt` / điểm đã chấm; `worksheetSnapshot` và `rubric`
+   * bị **khoá** vì chúng là thoả thuận với bài nộp cũ.
    *
    * Sau khi sửa thành công → bệnh nhân nhận **một** thông báo in-app
    * (`exercise_updated`) + email/web-push theo ma trận kênh. Nội dung thông
@@ -238,14 +256,42 @@ export function createExercisesRouter(db: Db): Router {
       const id = req.params.id as string;
       const body = req.body as z.infer<typeof updateSchema>;
 
+      /**
+       * Tiêu chí chấm là hợp đồng với bài nộp: chấm theo rubric đã chốt. Đã có
+       * bài nộp thì không đổi được nữa — cùng lý do với `worksheetSnapshot`
+       * (xem `submissionReview.routes.ts` PUT rubric). Kiểm tra **trước** khi
+       * update để không ghi nửa vời.
+       */
+      if (body.rubric !== undefined) {
+        const versions = await db
+          .select({ id: exerciseVersions.id })
+          .from(exerciseVersions)
+          .where(eq(exerciseVersions.exerciseId, id));
+        if (versions.length)
+          throw AppError.conflict('Không đổi tiêu chí chấm sau khi đã có bài nộp.');
+      }
+
       const updated = await service.update(id, {
         actor: { id: req.user!.id, role: req.user!.role },
         title: body.title,
         description: body.description,
         dueDate: body.dueDate,
         allowLateSubmission: body.allowLateSubmission,
+        materials: body.materials,
         worksheetSnapshot: body.worksheetSnapshot,
       });
+
+      // Rubric nằm ở bảng riêng — ghi sau khi update bài thành công.
+      if (body.rubric !== undefined) {
+        await db.transaction(async (tx) => {
+          await tx.delete(exerciseRubrics).where(eq(exerciseRubrics.exerciseId, updated.id));
+          if (body.rubric && body.rubric.length) {
+            await tx
+              .insert(exerciseRubrics)
+              .values({ exerciseId: updated.id, criteria: JSON.stringify(body.rubric) });
+          }
+        });
+      }
 
       await audit.record({
         actorId: req.user?.id ?? null,
