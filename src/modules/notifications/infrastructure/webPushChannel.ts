@@ -127,6 +127,7 @@ function getPushTitle(event: NotificationEvent): string {
     exercise_updated: 'Bài tập của bạn vừa được cập nhật',
     exercise_deleted: 'Bài tập của bạn đã được huỷ',
     exercise_due_soon: 'Bài tập sắp đến hạn nộp',
+    exercise_revision_requested: 'Cần nộp lại bài tập',
     curriculum_invited: 'Lời mời tham gia chương trình điều trị',
     session_invited: 'Lời mời vào buổi trị liệu',
     curriculum_updated: 'Chương trình vừa được cập nhật',
@@ -153,6 +154,8 @@ function getPushBody(event: NotificationEvent, ctx: NotificationContext): string
       return 'Tham vấn viên vừa huỷ một bài tập của bạn. Bài nộp cũ (nếu có) vẫn được giữ trong lịch sử.';
     case 'exercise_due_soon':
       return 'Bạn có bài tập chưa nộp sẽ đến hạn trong 24 giờ tới.';
+    case 'exercise_revision_requested':
+      return `${safe('exerciseTitle')}: tham vấn viên yêu cầu bạn chỉnh sửa và nộp lại. ${safe('reason')}`.trim();
     case 'curriculum_invited':
       return 'Tham vấn viên mời bạn tham gia chương trình điều trị. Mở để xem lời mời.';
     case 'session_invited':

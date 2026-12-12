@@ -32,7 +32,12 @@ export type SessionRoomSessionStatus =
   'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'no-show';
 
 /** Trạng thái bài tập — khớp `CK_ex_status`. */
-export type SessionRoomExerciseStatus = 'assigned' | 'in_progress' | 'submitted' | 'graded';
+export type SessionRoomExerciseStatus =
+  | 'assigned'
+  | 'in_progress'
+  | 'submitted'
+  | 'graded'
+  | 'revision_requested';
 
 export interface SessionRoomPayload {
   session: {

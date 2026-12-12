@@ -48,7 +48,13 @@ import {
 } from '../domain/worksheetAssignment.js';
 
 /** Trạng thái vòng đời bài tập — khớp `CK_ex_status` ở DB. */
-export type ExerciseStatus = 'assigned' | 'in_progress' | 'submitted' | 'graded';
+export type ExerciseStatus =
+  | 'assigned'
+  | 'in_progress'
+  | 'submitted'
+  | 'graded'
+  /** Tham vấn viên đã yêu cầu thân chủ nộp lại (lạc đề/thiếu nội dung…). */
+  | 'revision_requested';
 
 /** Bài tập + `sessionNumber` đã enrich (null khi không có/đã xoá session). */
 export interface ExerciseRecord {
@@ -344,7 +350,14 @@ export class ExerciseService {
   ): Promise<ExerciseRecord> {
     const existing = await this.getById(id);
     if (!existing) throw AppError.notFound('exercise');
+    /**
+     * Bài đang ở trạng thái `revision_requested` là **tham vấn viên tự yêu cầu**
+     * thân chủ nộp lại — không được chặn bằng hạn nộp gốc, nếu không thân chủ
+     * rơi vào ngõ cụt: thầy yêu cầu sửa nhưng hệ thống khoá nộp bài.
+     */
+    const awaitingRevision = existing.status === 'revision_requested';
     if (
+      !awaitingRevision &&
       existing.allowLateSubmission === false &&
       existing.dueDate &&
       Date.now() > new Date(`${existing.dueDate}T23:59:59.999+07:00`).getTime()
@@ -379,6 +392,43 @@ export class ExerciseService {
       gradeFeedback: input.feedback ?? null,
       gradedBy: input.graderId,
       status: 'graded',
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * Tham vấn viên yêu cầu thân chủ **nộp lại** bài (đường nộp cũ, một lượt).
+   *
+   * ## Vì sao cần endpoint riêng
+   *
+   * Bài nộp kiểu cũ (`exercises.answer` + `gradeScore`) không có
+   * `exercise_versions` để gắn `review`. Đường nộp có phiên bản đã có
+   * `action: 'revision'` trong `POST /:id/work/review`; bài cũ thì cần một
+   * thao tác tương đương mà **không** đụng tới `answer` (bài nộp vẫn phải còn
+   * để thân chủ xem lại và sửa).
+   *
+   * ## Trạng thái sau khi gọi
+   *
+   * `status = 'revision_requested'`, `gradeScore = null` (không còn điểm cũ
+   * gây hiểu nhầm là đã chấm), `gradeFeedback` = lý do yêu cầu nộp lại,
+   * `gradedBy` = người yêu cầu. Khi thân chủ nộp lại, `markSubmitted` đưa
+   * trạng thái về `submitted` như bình thường.
+   */
+  async requestRevision(
+    id: string,
+    input: { actor: { id: string; role: string }; feedback: string },
+  ): Promise<ExerciseRecord> {
+    const existing = await this.getById(id);
+    if (!existing) throw AppError.notFound('exercise');
+    assertExerciseOwner(existing, input.actor);
+    if (!existing.submittedAt || !existing.answer) {
+      throw AppError.validation({}, 'Bài tập này chưa có bài nộp để yêu cầu nộp lại.');
+    }
+    return this.updateReturning(id, {
+      status: 'revision_requested',
+      gradeScore: null,
+      gradeFeedback: input.feedback,
+      gradedBy: input.actor.id,
       updatedAt: new Date().toISOString(),
     });
   }
@@ -437,7 +487,12 @@ export class ExerciseService {
     }
     if (input.worksheetSnapshot !== undefined) {
       // Bài đã nộp → khoá schema worksheet (xem giải thích ở trên).
-      if (existing.submittedAt || existing.status === 'submitted' || existing.status === 'graded') {
+      if (
+        existing.submittedAt ||
+        existing.status === 'submitted' ||
+        existing.status === 'graded' ||
+        existing.status === 'revision_requested'
+      ) {
         throw AppError.conflict(
           'Không thể đổi worksheet sau khi bệnh nhân đã nộp bài. Hãy xoá bài và giao lại.',
         );

@@ -1,0 +1,2 @@
+ALTER TABLE [exercises] DROP CONSTRAINT [CK_ex_status];--> statement-breakpoint
+ALTER TABLE [exercises] ADD CONSTRAINT [CK_ex_status] CHECK (([status]='revision_requested' OR [status]='graded' OR [status]='submitted' OR [status]='in_progress' OR [status]='assigned'));

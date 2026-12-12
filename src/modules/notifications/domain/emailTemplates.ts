@@ -99,6 +99,16 @@ const TEMPLATES: Record<
         `<p>Bạn có bài tập chưa nộp sẽ đến hạn trong 24 giờ tới.</p>${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở bài tập') : ''}`,
       ),
   },
+  exercise_revision_requested: {
+    subject: 'Tham vấn viên yêu cầu bạn nộp lại bài tập',
+    body: (ctx) =>
+      WRAPPER(
+        'Cần nộp lại bài tập',
+        `<p>Tham vấn viên đã xem bài làm và đề nghị bạn chỉnh sửa rồi nộp lại. Bài nộp trước vẫn được giữ trong lịch sử.</p>
+        <p style="background:#f3f4f6;padding:12px;border-radius:6px;margin:16px 0"><strong>Lý do:</strong> {{reason}}</p>
+        ${ctx.actionUrl ? ACTION_BUTTON(ctx.actionUrl, 'Mở bài tập để nộp lại') : ''}`,
+      ),
+  },
   curriculum_invited: {
     subject: 'Lời mời tham gia chương trình điều trị',
     body: (ctx) =>

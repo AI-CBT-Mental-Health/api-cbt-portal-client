@@ -233,7 +233,18 @@ describe('private versioned homework and published feedback', () => {
     const draft = await request(app).get(endpoint).set('Authorization', auth(clientId, 'client'));
     expect(draft.body.versions[0].review).toBeNull();
     expect((await review('revision', 1)).status).toBe(200);
+    // Yêu cầu nộp lại đưa bài về trạng thái chờ thân chủ — không phải "đã nộp".
+    const afterRevision = await request(app)
+      .get(endpoint)
+      .set('Authorization', auth(clientId, 'client'));
+    expect(afterRevision.body.assignment.status).toBe('revision_requested');
+    expect(afterRevision.body.assignment.gradeScore).toBeNull();
+    expect(afterRevision.body.assignment.gradeFeedback).toBe('Practice feedback');
     expect((await submit()).status).toBe(201);
+    const afterResubmission = await request(app)
+      .get(endpoint)
+      .set('Authorization', auth(clientId, 'client'));
+    expect(afterResubmission.body.assignment.status).toBe('submitted');
     expect((await review('publish', 1)).status).toBe(409);
     expect((await review('publish', 2)).status).toBe(200);
     const published = await request(app)
@@ -256,7 +267,21 @@ describe('private versioned homework and published feedback', () => {
     expect(withdrawn.body.versions).toHaveLength(0);
     expect(withdrawn.body.assignment.status).toBe('assigned');
     expect(withdrawn.body.assignment.answer).toBeNull();
-    expect(notify).toHaveBeenCalledTimes(3);
+    // 3 lần nộp (exercise_submitted) + 1 lần yêu cầu nộp lại.
+    expect(notify).toHaveBeenCalledTimes(4);
+    expect(notify).toHaveBeenCalledWith(
+      'exercise_revision_requested',
+      expect.objectContaining({
+        userId: clientId,
+        actorId: therapistId,
+        actionUrl: `/client/assignments/${exerciseId}/work`,
+        data: expect.objectContaining({
+          exerciseId,
+          exerciseTitle: 'Private practice',
+          reason: 'Practice feedback',
+        }),
+      }),
+    );
     expect(notify).toHaveBeenCalledWith(
       'exercise_submitted',
       expect.objectContaining({

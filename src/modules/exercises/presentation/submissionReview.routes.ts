@@ -200,7 +200,13 @@ export function submissionReviewRouter(db: Db): Router {
     asyncHandler(async (req, res) => {
       const exercise = await exerciseAccess(db, req.params.id as string, req.user!);
       if (req.user!.role !== 'client') throw AppError.forbidden();
+      /**
+       * Bài đang `revision_requested` là tham vấn viên **yêu cầu** thân chủ nộp
+       * lại — không được chặn bằng hạn nộp gốc, nếu không thân chủ bị khoá
+       * đúng lúc cần sửa bài.
+       */
       if (
+        exercise.status !== 'revision_requested' &&
         exercise.allowLateSubmission === false &&
         exercise.dueDate &&
         Date.now() > new Date(`${exercise.dueDate}T23:59:59.999+07:00`).getTime()
@@ -357,6 +363,12 @@ export function submissionReviewRouter(db: Db): Router {
       if (req.user!.role !== 'therapist' || exercise.counselorId !== req.user!.id)
         throw AppError.forbidden();
       const body = reviewSchema.parse(req.body);
+      /**
+       * Yêu cầu nộp lại **phải kèm lý do**: thân chủ cần biết sửa gì (lạc đề,
+       * thiếu cột, sai yêu cầu…). Không có lý do thì yêu cầu vô nghĩa.
+       */
+      if (body.action === 'revision' && !body.feedback.trim())
+        throw AppError.validation({}, 'Vui lòng nêu lý do cần nộp lại bài.');
       await db.transaction(async (tx) => {
         const [latest] = await tx
           .select()
@@ -396,7 +408,19 @@ export function submissionReviewRouter(db: Db): Router {
           await tx
             .update(exercises)
             .set({
-              status: body.action === 'publish' ? 'graded' : 'submitted',
+              /**
+               * `publish` → đã chấm; `revision` → **chờ thân chủ nộp lại**;
+               * `draft` không đổi trạng thái nên không tới được nhánh này.
+               *
+               * `revision` từng set `submitted` → thân chủ thấy bài "đã nộp"
+               * và mất dấu là mình phải làm lại.
+               */
+              status:
+                body.action === 'publish'
+                  ? 'graded'
+                  : body.action === 'revision'
+                    ? 'revision_requested'
+                    : 'submitted',
               gradeScore: body.action === 'publish' ? score : null,
               gradeFeedback: body.feedback,
               gradedBy: req.user!.id,
@@ -404,6 +428,28 @@ export function submissionReviewRouter(db: Db): Router {
             })
             .where(eq(exercises.id, exercise.id));
       });
+
+      /**
+       * Thông báo gửi **sau** khi transaction commit — chỉ khi thực sự có yêu
+       * cầu nộp lại, và lỗi thông báo không được làm fail thao tác đã ghi DB.
+       */
+      if (body.action === 'revision' && exercise.clientId) {
+        try {
+          await new NotificationService(db).dispatch('exercise_revision_requested', {
+            userId: exercise.clientId,
+            actorId: req.user!.id,
+            actionUrl: `/client/assignments/${encodeURIComponent(exercise.id)}/work`,
+            data: {
+              exerciseId: exercise.id,
+              exerciseTitle: exercise.title,
+              reason: body.feedback.slice(0, 300),
+            },
+          });
+        } catch (err) {
+          logger.error({ err, exerciseId: exercise.id }, 'Resubmission request notification failed');
+        }
+      }
+
       res.json({ saved: true });
     }),
   );

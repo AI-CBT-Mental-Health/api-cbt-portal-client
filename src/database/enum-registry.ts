@@ -224,7 +224,10 @@ export const ENUM_CHECKS: readonly EnumCheck[] = [
     table: 'exercises',
     constraint: 'CK_ex_status',
     column: 'status',
-    values: ['assigned', 'in_progress', 'submitted', 'graded'],
+    // `revision_requested` — tham vấn viên đã yêu cầu thân chủ nộp lại bài
+    // (bài lạc đề, thiếu nội dung…). Vẫn là bài "đang chờ thân chủ", không
+    // phải đã hoàn thành.
+    values: ['assigned', 'in_progress', 'submitted', 'graded', 'revision_requested'],
   },
   {
     table: 'quiz_assignments',

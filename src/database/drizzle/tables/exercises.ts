@@ -70,7 +70,7 @@ export const exercises = mssqlTable(
     index('IDX_c4608b7182718a55bb2ca76fd2').on(table.clientId, table.status),
     check(
       'CK_ex_status',
-      sql`([status]='graded' OR [status]='submitted' OR [status]='in_progress' OR [status]='assigned')`,
+      sql`([status]='revision_requested' OR [status]='graded' OR [status]='submitted' OR [status]='in_progress' OR [status]='assigned')`,
     ),
   ],
 );

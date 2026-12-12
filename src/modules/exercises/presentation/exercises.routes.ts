@@ -47,7 +47,13 @@ import { worksheetSnapshotSchema } from '../domain/worksheetAssignment.js';
 const ALL_ROLES = roleGuard('client', 'therapist', 'supervisor', 'admin');
 const COUNSELOR_UP = roleGuard('therapist', 'supervisor', 'admin');
 
-const statusEnum = z.enum(['assigned', 'in_progress', 'submitted', 'graded']);
+const statusEnum = z.enum([
+  'assigned',
+  'in_progress',
+  'submitted',
+  'graded',
+  'revision_requested',
+]);
 
 const listSchema = z.object({
   search: z.string().max(200).optional(),
@@ -100,6 +106,16 @@ const submitSchema = z.object({
 const gradeSchema = z.object({
   score: z.number().int().min(0).max(100),
   feedback: z.string().max(2000).nullable().optional(),
+});
+
+/**
+ * Lý do yêu cầu nộp lại — **bắt buộc**.
+ *
+ * Yêu cầu nộp lại mà không nói lý do thì thân chủ không biết sửa gì; đây là
+ * thông tin lâm sàng, không phải ghi chú tuỳ chọn.
+ */
+const revisionSchema = z.object({
+  feedback: z.string().trim().min(1).max(2000),
 });
 
 /**
@@ -442,6 +458,62 @@ export function createExercisesRouter(db: Db): Router {
       });
 
       res.json(graded);
+    }),
+  );
+
+  /**
+   * POST /api/v1/exercises/:id/request-resubmission — tham vấn viên yêu cầu
+   * thân chủ nộp lại **bài nộp một lượt** (đường cũ, không có
+   * `exercise_versions`).
+   *
+   * Bài nộp có phiên bản dùng `POST /:id/work/review` với `action: 'revision'`
+   * — route đó gắn lý do vào đúng phiên bản đang chấm. Route này dành cho bài
+   * cũ còn `exercises.answer`, để thao tác "yêu cầu nộp lại" có mặt ở cả hai
+   * đường nộp thay vì chỉ một.
+   */
+  router.post(
+    '/:id/request-resubmission',
+    requireAuth,
+    COUNSELOR_UP,
+    clinicalLimiter,
+    validate({ body: revisionSchema }),
+    asyncHandler(async (req, res) => {
+      const id = req.params.id as string;
+      const body = req.body as z.infer<typeof revisionSchema>;
+      const updated = await service.requestRevision(id, {
+        actor: { id: req.user!.id, role: req.user!.role },
+        feedback: body.feedback,
+      });
+
+      await audit.record({
+        actorId: req.user?.id ?? null,
+        action: 'update',
+        entity: 'exercise',
+        entityId: updated.id,
+        metadata: { status: 'revision_requested', clientId: updated.clientId },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      try {
+        await new NotificationService(db).dispatch('exercise_revision_requested', {
+          userId: updated.clientId,
+          actorId: req.user!.id,
+          actionUrl: `/client/assignments/${encodeURIComponent(updated.id)}/work`,
+          data: {
+            exerciseId: updated.id,
+            exerciseTitle: updated.title,
+            reason: body.feedback.slice(0, 300),
+          },
+        });
+      } catch (err) {
+        logger.error(
+          { err, exerciseId: updated.id },
+          'Resubmission request notification failed',
+        );
+      }
+
+      res.json(updated);
     }),
   );
 
